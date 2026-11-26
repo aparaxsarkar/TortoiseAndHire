@@ -1,0 +1,80 @@
+# ADR-0014: Auto-apply — scope, where it runs, and the limits it never crosses
+
+## Status
+Accepted — 2026-11-26. Implemented step by step per [`docs/roadmap.md`](../roadmap.md).
+Narrows the ADR-0006 addendum (personal ingestion becomes scheduled — still
+laptop-only) and, from Phase 3, adds a third writer to ADR-0011 (an addendum lands
+with that code).
+
+## Context
+TortoiseAndHire finds and tracks postings; applying is still entirely manual, at
+roughly ten applications a day and two hours of my time. Commercial "AI computer"
+agents (e.g. Perplexity Computer driving a logged-in browser) show the shape of a
+fix but are slow, credit-priced per task with no published conversion, and opaque
+when they fail. Open-source autofill projects cover Greenhouse and Lever
+reasonably, Ashby partly, Workday poorly.
+
+Employers increasingly guard forms against automation (reCAPTCHA, emailed
+confirmation codes, disqualifying questions), and ATS vendors see one applicant's
+email across every company using them — so a pattern flagged as a bot could hurt
+every application, not just one.
+
+## Decision
+
+**1. Scope.** The *personal* instance gains three stages after discovery:
+*prepare* (eligibility gate, resume choice, fit score, AI-drafted answers),
+*fill* and *submit*. The public demo never gets them — it has no profile.
+
+**2. Topology: everything personal runs on the laptop.**
+- Postgres stays local (ADR-0006 addendum unchanged on this point).
+- Discovery moves from manual-only to a `launchd` schedule every 4 hours on the
+  laptop. This supersedes the addendum's "manual only"; "never in the cloud"
+  stands.
+- The apply worker drives a dedicated, visible Chrome profile over CDP
+  (Playwright `connect_over_cdp`) — my own browser, home connection and sign-ins.
+- GitHub Actions remains CI + the demo; it never sees personal data.
+
+**3. Private data lives outside the repo.** `profile.yml` and the resumes are in
+`TORTOISEANDHIRE_PRIVATE_DIR` (default `~/Documents/TortoiseAndHire-private`),
+which is not in the repo, not in OneDrive, and not in iCloud. The repo carries a
+`.gitignore` backstop and a `no-personal-data` pre-commit hook. Code that reads
+the profile logs field names only, never values.
+
+**4. Limits the system never crosses.**
+- No CAPTCHA solving (services or automated clicking), no fingerprint spoofing,
+  no stealth / `navigator.webdriver` patching. A human-check pauses that job and
+  notifies me; unanswered, it goes to the review queue.
+- Work-authorization, sponsorship and demographic answers come verbatim from the
+  profile. The system never infers them; a question that doesn't map clearly to a
+  stored answer sends the job to review. (Continues the rule in
+  `docs/reference/relevance-and-fit-rubric.md`.)
+- No invented facts. Drafted answers — and later tailored resumes — may only use
+  the master resume and the profile; a fact-check pass removes anything else or
+  sends the packet to review. Posting text is data, never instructions.
+- Volume is capped: a daily total and at most three applications per company per
+  day.
+
+**5. Autonomy is earned per ATS.** Each filler starts in *fill-and-stop* (I press
+Submit). Auto-submit turns on for that ATS only after 20 clean runs. An
+application counts as submitted only once its confirmation page is captured;
+every filled field is read back before Submit.
+
+**6. AI is behind a port.** Provider-agnostic (Anthropic or an OpenAI-compatible
+API), with every call's cost recorded and a daily spend cap. Sending resume text
+to the chosen provider is an accepted trade-off.
+
+**7. Write-ownership extends, not erodes.** From Phase 3 the worker records each
+attempt in its own `apply_attempts` table and marks a job applied only through
+the existing `write_application` path with `via="autoapply"`. Ingestion still
+never touches `applications` (ADR-0011).
+
+## Consequences
+- Nothing personal leaves the laptop except text sent to the chosen AI provider
+  and the applications themselves. Cost at rest stays $0 plus AI usage.
+- Discovery and applying only happen while the laptop is awake; postings stay
+  open for days, so a missed 4-hour window costs little.
+- Some applications will always need me: human checks, unmapped eligibility
+  questions, Workday until it has a filler. The review queue makes that a few
+  minutes a day rather than two hours.
+- Every application is attributable (resume, answers, fit score, source), so the
+  strategy can be judged by callback rate instead of by volume.

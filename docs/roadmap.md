@@ -1,0 +1,112 @@
+# Roadmap: from discovery to auto-apply
+
+**Status:** agreed 2026-11-26. The *why* behind the locked choices is
+[ADR-0014](adr/0014-auto-apply-scope-topology-and-limits.md); this file is the
+*what and in which order*. Tick a step off in the same commit that finishes it.
+
+**Goal:** the personal instance finds relevant postings every 4 hours, picks the
+right resume, drafts answers, and fills + submits applications from a browser on
+my laptop — around 60+ a day — with my own time limited to the occasional
+"I'm not a robot" click and a short review queue. Every application is logged
+with what was sent, so callback rates can be measured per resume / source.
+
+## How the work is delivered
+
+- **One branch per phase** (`phase-0`, `phase-1`, …), **one commit per step**.
+  A branch is merged to `main` only when the whole phase is done.
+- **Every commit passes every check:** `ruff` + `ruff format --check`, `mypy`
+  (strict), `lint-imports`, and `pytest -m 'not live'` — with Postgres up, so
+  the integration tests run instead of skipping.
+- New code follows the existing layer rules (`docs/architecture.md` §3); each new
+  package gets an import-linter contract in the same commit that creates it.
+- Tests never contain real personal data — fixtures are made up.
+- `docs/architecture.md` is updated in the commit that changes the shape it
+  describes (ADR-0001 practice).
+
+## Where things run (ADR-0014)
+
+| Piece | Where |
+|---|---|
+| Postgres (jobs, applications, attempts) | Laptop only — never a cloud database |
+| Discovery, every 4h | Laptop, macOS `launchd` (catches up after sleep) |
+| Preparing applications (resume choice, AI-drafted answers) | Laptop |
+| Filling + submitting | Laptop, a dedicated visible Chrome profile driven over CDP |
+| Profile + resumes | `~/Documents/TortoiseAndHire-private/` — outside the repo and OneDrive |
+| GitHub Actions | CI + the public demo only (unchanged) |
+
+## Phase 0 — groundwork *(branch `phase-0`)*
+
+| # | Step | Done when |
+|---|---|---|
+| 0.1 ✓ | Commit the pending personal/demo environment split | committed, all checks green |
+| 0.2 ✓ | Personal-data guard: `.gitignore` + `no-personal-data` pre-commit hook | a test file under `resumes/`, a `profile.yml`, a `.pdf` are all rejected |
+| 0.3 ✓ | This roadmap + ADR-0014 | committed |
+| 0.4 | `app/profile/`: typed loader for `profile.yml` (pure, import-linter contract), `TORTOISEANDHIRE_PRIVATE_DIR` setting, `scripts/check_profile.py` that reports unknown (`___`) fields and missing resume files **without printing any values** | unit tests on a made-up profile; `check_profile` passes on the real one |
+
+**Needs from me:** nothing further — profile and resumes are in place.
+
+## Phase 1 — discovery in production on the laptop *(branch `phase-1`)*
+
+| # | Step | Done when |
+|---|---|---|
+| 1.1 | Local Postgres that's always up (Docker Desktop on login, or Postgres.app); `make migrate && make seed` | integration tests run (not skip) and pass |
+| 1.2 | Relevance ruleset: add computer-vision / research titles (`computer vision`, `perception`, `research scientist`, …) to `config/discovery.yml`; re-check the experience cap and locations. **No start-date rule, ever.** | unit tests for the new titles; version bumped |
+| 1.3 | Board expansion: `scripts/discover_boards.py` validates candidate Greenhouse / Lever / Ashby tokens against their public APIs and writes the good ones to `config/sources.yml`; curated Workday tenants by hand | hundreds of boards, every one returning 200 |
+| 1.4 | Ingestion at that scale: bounded concurrency across targets within a source, per-target failure isolation, run time measured | a full run finishes well inside 4h |
+| 1.5 | `launchd` job every 4h (`--trigger scheduled`), logs to `~/Library/Logs/TortoiseAndHire/`, a macOS notification on a failed run; `make schedule-install / schedule-remove` | survives sleep / reboot; a forced failure notifies |
+| 1.6 | Runbook + architecture docs: personal ingestion is now scheduled (on the laptop) | docs match reality |
+
+## Phase 2 — profile, matching, resume choice *(branch `phase-2`)*
+
+| # | Step | Done when |
+|---|---|---|
+| 2.1 | **Eligibility gate** (deterministic, quotes the posting verbatim): "US citizens only", ITAR / export control, clearance, "will not sponsor" → `blocked` / `unverified` / `ok`, compared against `profile.yml` answers — never inferred | fixture postings for each phrase family |
+| 2.2 | **Resume selection** (deterministic first): title + description signals → `sde` / `ml` / `cv` / `research`, with the reason recorded | labelled fixture set, accuracy reported |
+| 2.3 | **Fit score**: deterministic score (function match, skills overlap with the profile, seniority); optional AI score later behind the same port | ranking is stable and explainable |
+| 2.4 | `application_packets` table (job, resume key, fit score, eligibility, reasons, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
+| 2.5 | **AI port** (`app/llm/`): provider-agnostic client (Anthropic or an OpenAI-compatible API such as DeepSeek), `llm_calls` cost ledger, daily spend cap, response caching by job content hash | a fake provider in tests; cap stops drafting when hit |
+| 2.6 | **Answer drafting**: per job, prompt = job description + master resume + profile; drafter → fact-check pass; anything unverifiable is removed or the packet goes to review. Posting text is data, never instructions. Greenhouse exposes its form questions through the public board API, so its answers can be drafted before the form is opened | grounding test: an answer citing a fact not in the sources is rejected |
+| 2.7 | **Review queue + daily digest**: ranked packets with resume choice, eligibility notes, direct apply links (Excel export column or a small local HTML page) | usable by itself before any autofill exists |
+
+## Phase 3 — the apply worker *(branch `phase-3`)*
+
+| # | Step | Done when |
+|---|---|---|
+| 3.1 | Browser harness: dedicated Chrome profile launched with a remote-debugging port, Playwright `connect_over_cdp`, one job per tab, screenshot + per-field audit log; `apply_attempts` table (`queued → filled → needs_review → submitted / failed / skipped`); writes `applications` only through `write_application(via="autoapply")` (new enum value, migration, ADR-0011 addendum) | an attempt on a saved fixture form is fully logged |
+| 3.2 | **Human-challenge handling**: detect a CAPTCHA / "verify you're human", pause that tab, macOS notification + sound, continue other jobs; resume after I click; time out to the review queue | simulated challenge pauses and resumes |
+| 3.3 | **Lever** filler (single-page form) — *fill-and-stop* mode: fills everything, I press Submit | 20 real applications with zero wrong fields |
+| 3.4 | **Greenhouse** filler, incl. the emailed security code (read from my own Gmail if I connect it, otherwise pause for me) | same bar |
+| 3.5 | **Ashby** filler | same bar |
+| 3.6 | **Auto-submit**, per ATS, only after its 20 clean runs; read-back verification of every field before Submit; confirmation-page capture required to count as submitted; caps — N per day total, 3 per company per day | a run of auto-submits with zero silent failures |
+| 3.7 | `launchd` for the worker during chosen hours + `caffeinate`; end-of-run summary notification | runs unattended for a week |
+| 3.8 | **Workday** (needs an account per company) — last; until then Workday jobs land in the review queue fully prepared | — |
+
+## Phase 4 — tailoring and learning what works *(branch `phase-4`)*
+
+| # | Step | Done when |
+|---|---|---|
+| 4.1 | **Outcome analytics**: callback rate by resume, source, fit score, eligibility status, time-to-apply; weekly report | numbers I can act on |
+| 4.2 | **Resume tailoring** behind a flag: reorder / emphasise facts from the master resume only, drafter → fresh-context reviewer → grounding check, render to PDF | no claim outside the master resume survives |
+| 4.3 | Optional outreach drafts (recruiter / referral messages), always human-approved | — |
+
+## Fixed rules (ADR-0014)
+
+- No CAPTCHA solving or automated clicking, no fingerprint spoofing, no stealth
+  patches. A challenge is mine to click; if I'm away it goes to the review queue.
+- Work-authorization, sponsorship and demographic answers come verbatim from
+  `profile.yml`. A question that doesn't clearly map to a stored answer → review.
+- No invented facts: resumes, answers and tailoring use only the master resume
+  and the profile.
+- Start date never filters a job out.
+- Personal data never enters the repo, logs (field names only, never values), or
+  a cloud database.
+
+## Open decisions (needed before the step named)
+
+| Decision | Needed by |
+|---|---|
+| Postings that say "will not sponsor": skip, or apply anyway? | 2.1 |
+| AI provider + monthly budget | 2.5 |
+| Daily application cap to start with | 3.6 |
+| Connect Gmail for confirmation codes, or pause for me? | 3.4 |
+| Master resume in an editable source format (LaTeX / Word / JSON) for tailoring | 4.2 |

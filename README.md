@@ -41,6 +41,10 @@ the CI/CD + testing plan — is in [`docs/architecture.md`](docs/architecture.md
 with each locked decision recorded in [`docs/adr/`](docs/adr/). Operations live
 in [`docs/runbook.md`](docs/runbook.md).
 
+**What's next:** the phased plan for turning discovery into prepared and
+submitted applications is [`docs/roadmap.md`](docs/roadmap.md)
+([ADR-0014](docs/adr/0014-auto-apply-scope-topology-and-limits.md)).
+
 ## Development (the personal instance)
 
 ```bash
