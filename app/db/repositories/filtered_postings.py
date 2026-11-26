@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, null
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,11 @@ class FilteredPostingRepository:
     """Writes the reject ledger (ADR-0009). Same `(source_id, dedup_key)`
     idempotency as `source_postings`; a re-seen reject just bumps `last_seen_at`
     and refreshes the reasons/ruleset it was last judged against.
+
+    `raw_payload` is written once, when the reject is first seen (or filled in if
+    it was missing) - never rewritten. At ~240k rejects per run every 4 hours,
+    rewriting every payload was most of the database's write volume; a later
+    real fetch re-judges the current content anyway.
     """
 
     def __init__(self, session: Session) -> None:
@@ -38,14 +43,20 @@ class FilteredPostingRepository:
             "company_name": company_name,
             "reasons": reasons,
             "ruleset_version": ruleset_version,
-            "raw_payload": raw_payload,
+            # SQL NULL, not a JSON `null`, so the fill-in below can see it's missing.
+            "raw_payload": raw_payload if raw_payload is not None else null(),
         }
-        stmt = (
-            pg_insert(FilteredPosting)
-            .values({"source_id": source_id, "dedup_key": dedup_key, **mutable})
-            .on_conflict_do_update(
-                index_elements=["source_id", "dedup_key"],
-                set_={**mutable, "last_seen_at": func.now()},
-            )
+        insert_stmt = pg_insert(FilteredPosting).values(
+            {"source_id": source_id, "dedup_key": dedup_key, **mutable}
+        )
+        stmt = insert_stmt.on_conflict_do_update(
+            index_elements=["source_id", "dedup_key"],
+            set_={
+                **mutable,
+                "raw_payload": func.coalesce(
+                    FilteredPosting.raw_payload, insert_stmt.excluded.raw_payload
+                ),
+                "last_seen_at": func.now(),
+            },
         )
         self.session.execute(stmt)

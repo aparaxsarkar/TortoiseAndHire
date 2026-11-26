@@ -80,7 +80,7 @@ TortoiseAndHire/
 │   │   ├── registry.py          slug → adapter factory (available() · get_source())
 │   │   └── greenhouse.py · lever.py · ashby.py · workday.py
 │   ├── ingestion/               ORM-free: persists only through the ports in ports.py
-│   │   ├── runner.py            IngestionRunner — advisory lock, retry-around-fetch, relevance gate, partial failure, run tally
+│   │   ├── runner.py            IngestionRunner — advisory lock, per-target fetch + retry, relevance gate, partial failure, run tally
 │   │   ├── pipeline.py          prepare(raw): parse → identity → relevance → content_hash; PipelineError tags the failing stage
 │   │   ├── ports.py             SourcePostingSink · FilteredPostingSink · RunStore Protocols; PersistOutcome
 │   │   └── results.py           IngestionRunResult (also the ingestion_runs.stats shape) · PostingError
@@ -194,7 +194,7 @@ and import only `schemas/canonical` + `core/`. No DB, no relevance, no dedup, no
 | Symbol | Signature | Notes |
 |---|---|---|
 | `sources.base.JobSource` | `Protocol` | `slug: ClassVar[str]`; `fetch(SourceQuery) -> AsyncIterator[RawPosting]`; `parse(RawPosting) -> CanonicalPosting`; `async aclose()` (the caller that built the adapter owns its lifecycle — day 7). `runtime_checkable`. |
-| `sources.base.SourceQuery` | pydantic model | `targets: list[str]` — per-adapter identifiers: Greenhouse board tokens, Lever account slugs, Ashby board names, Workday `tenant:shard:site`. |
+| `sources.base.SourceQuery` | pydantic model | `targets: list[str]` — per-adapter identifiers: Greenhouse board tokens, Lever account slugs, Ashby board names, Workday `tenant:shard:site`. `wanted_title: Callable[[str], bool] \| None` — a hint from the runner (`discovery.rules.title_could_match`): an adapter may skip an extra per-posting call for a title that is already a reject, but must still yield the posting. |
 | `sources.base.BaseSource` | class | Shared HTTP lifecycle: `__init__(http=None)`, `_make_http()` (override for per-source rate limit / base URL), `aclose()`, async context manager. |
 | `sources.http.HttpClient` | `(*, base_url, rate_limit=None, timeout=20, user_agent=UA, retry_attempts=4, retry_backoff=0.5)` | One `httpx.AsyncClient`; honest UA + `Accept-Language: en-US`; per-source `TokenBucket`; `tenacity` retry on `SourceUnavailable`; `Retry-After` ≤ 30 s honoured once. `get_json(url, *, params=None)` and `post_json(url, *, json_body, params=None)` — both through the same retry / status-mapping path. |
 | `sources.errors.SourceError` | `TortoiseError` | Base. `SourceUnavailable` (5xx/timeout — retry), `SourceRateLimited(*, retry_after)` (429), `SourceAuthError` (401/403 — abort run), `SourcePayloadError` (unparseable — skip one). The runner maps each to a pipeline stage (day 6). |
@@ -203,7 +203,7 @@ and import only `schemas/canonical` + `core/`. No DB, no relevance, no dedup, no
 | `sources.greenhouse.GreenhouseSource` | `slug="greenhouse"` | `boards-api.greenhouse.io/v1/boards/{token}` (+ `/jobs?content=true`). Entity-decodes `content`, derives `remote`/`department` best-effort. |
 | `sources.lever.LeverSource` | `slug="lever"` | `api.lever.co/v0/postings/{account}?mode=json`. Uses `descriptionPlain`/`additionalPlain` directly; `workplaceType` → `remote`. |
 | `sources.ashby.AshbySource` | `slug="ashby"` | `api.ashbyhq.com/posting-api/job-board/{board}` — one GET, `{apiVersion, jobs:[…]}`. UUID `id`, both description formats, structured `address` → city/region/country. No company name in the feed → derived from the board token. |
-| `sources.workday.WorkdaySource` | `slug="workday"` | Target `tenant:shard:site` (or a `wday/cxs` URL). `POST {base}/jobs` (paged, `limit ≤ 20`) for the list, then one `GET {base}{externalPath}` per posting for the description + real `startDate`. A failed detail GET is isolated (posting kept, list-only). Capped at 300 postings/target. |
+| `sources.workday.WorkdaySource` | `slug="workday"` | Target `tenant:shard:site` (or a `wday/cxs` URL). `POST {base}/jobs` (paged, `limit ≤ 20`) for the list, then one `GET {base}{externalPath}` per posting for the description + real `startDate`. A failed detail GET is isolated (posting kept, list-only); the detail GET is skipped when `wanted_title` says no. Capped at 2,000 postings/target. |
 
 ### `ingestion/` (day 6)
 
@@ -214,7 +214,7 @@ repository-backed port implementations are in `app/services/ingestion.py`.
 |---|---|---|
 | `ingestion.pipeline.prepare` | `(RawPosting, JobSource, Ruleset) -> PreparedPosting` | `parse → derive identity → evaluate relevance → content_hash`. Raises `PipelineError(stage, ...)` on any stage that can't complete. Pure. |
 | `ingestion.pipeline.PreparedPosting` | frozen dataclass | `posting`, `identity`, `verdict`, `content_hash`. |
-| `ingestion.runner.IngestionRunner` | `dataclass(source, ruleset, posting_sink, filtered_sink, run_store, trigger="scheduled", fetch_retry_attempts=3, fetch_retry_backoff=1.0)` | `await run(SourceQuery) -> IngestionRunResult`. Skips (no run row) if the advisory lock is held; retries `fetch()` on `SourceUnavailable`; routes each posting to a sink; isolates a per-posting failure into `ingestion_errors` and finishes `partial`. |
+| `ingestion.runner.IngestionRunner` | `dataclass(source, ruleset, posting_sink, filtered_sink, run_store, trigger="scheduled", fetch_retry_attempts=3, fetch_retry_backoff=1.0, target_concurrency=8)` | `await run(SourceQuery) -> IngestionRunResult`. Skips (no run row) if the advisory lock is held. Fetches **each target on its own** (`target_concurrency` at a time, each with its own retry on `SourceUnavailable`) and handles its postings as it finishes; a target that fails is one `fetch` row in `ingestion_errors` (`source_ref` = the target). Routes each posting to a sink; isolates a per-posting failure the same way. Finishes `partial` on any target or posting failure, `failed` only when every target failed. |
 | `ingestion.results.IngestionRunResult` | dataclass | Per-run tally (`fetched/matched/filtered_out/inserted/updated/unchanged/failed`) + `status` + `errors[]`. `as_stats()` is the `ingestion_runs.stats` JSONB blob. |
 | `ingestion.ports.SourcePostingSink` | `Protocol.persist(*, identity, posting, raw_payload, content_hash, run_id) -> PersistOutcome` | May write `companies`/`jobs`/`source_postings`. |
 | `ingestion.ports.FilteredPostingSink` | `Protocol.record(*, identity, posting, verdict, raw_payload) -> None` | Writes `filtered_postings` only. |
@@ -230,7 +230,7 @@ return schema DTOs — an ORM object never leaves this layer.
 |---|---|---|
 | `services.ingestion.IngestionService` | `(*, settings=None, session_factory=session_scope, source_factory=get_source, ruleset=None)` | Composes one run. `session_factory` / `source_factory` are injectable seams for tests. |
 | `IngestionService.run_source` | `async (slug, *, targets, trigger="scheduled") -> SourceRunResult` | Resolves the adapter, opens one transaction, wires the repository sinks, runs, maps to a DTO. `session_scope` commits a finished run (incl. `partial`); a runner crash rolls back. `aclose()`s the adapter in a `finally`. Raises `SourceError` (unknown slug) / `IngestionSetupError` (slug not in `sources`). |
-| `IngestionService.run_all` | `async (*, plan: Mapping[str, Sequence[str]], trigger=...) -> IngestionReport` | One `run_source` per entry; a source that fails outright becomes a `failed` result rather than aborting the batch. |
+| `IngestionService.run_all` | `async (*, plan: Mapping[str, Sequence[str]], trigger=...) -> IngestionReport` | One `run_source` per entry, **all side by side** (each its own transaction and rate limit); a source that fails outright becomes a `failed` result rather than aborting the batch. Results keep the plan's order. |
 | `services.jobs.JobService` | `(session)` | Read-side. |
 | `JobService.search` | `(JobFilters) -> JobSearchResult` | Filters: `q` (title), `company`, `source` slug, `remote`, `status`; `limit` (1–200) / `offset`. Order: `posted_at desc nulls last`, then `first_seen_at desc`. One count query + one page query + one batch query for source links (no N+1). |
 | `JobService.get` | `(uuid) -> JobSummary \| None` | Single job + its company name + source links. |
@@ -279,7 +279,7 @@ persistence crosses the port seam into `services/ingestion.py`. See §4 for the 
 - **Idempotency anchor (ADR-0002):** `source_postings.dedup_key = coalesce(source_job_id, canonical_url)`, `NOT NULL`, `UNIQUE (source_id, dedup_key)`, plus a partial unique index on `(source_id, source_job_id) WHERE source_job_id IS NOT NULL`. `INSERT … ON CONFLICT … DO UPDATE` classifies inserted / updated / unchanged via `xmax = 0` + `content_hash` comparison.
 - **Relevance filter (ADR-0009):** a core pipeline stage, not an AI-layer add-on. Deterministic `evaluate(posting, ruleset)` combining title function-match + title-only seniority tokens + parsed minimum experience — never a body substring scan. Rejects go to `filtered_postings` (its own `(source_id, dedup_key)` uniqueness, no FK into `jobs`) and never reach the `jobs` table. Bias: keep on ambiguity, marked `weak`.
 - **Write-ownership invariant (ADR-0011):** ingestion may insert/update `companies`, `jobs`, `source_postings`, `filtered_postings`, `ingestion_*` — and must never create, update, or delete an `applications` row. `app/ingestion/` cannot even import `app/db` (import-linter); it writes through ports whose only ORM implementations (`services/ingestion.py`) touch canonical tables. Also enforced by FK `ON DELETE RESTRICT`, zero database triggers, and an integration test that double-runs ingestion over a job with an `applications` row and asserts the row is unchanged.
-- **Reliability:** per-source `pg_try_advisory_xact_lock` (a run that doesn't get it finishes `skipped`, no run row), `tenacity` retry around `fetch()` on `SourceUnavailable` (the `HttpClient` also retries individual requests and honours a small `Retry-After`), per-source token-bucket rate limiting inside the adapter, per-posting failure isolation via a `SAVEPOINT` per posting → `ingestion_errors` row, run finishes `partial`.
+- **Reliability:** per-source `pg_try_advisory_xact_lock` (a run that doesn't get it finishes `skipped`, no run row), `tenacity` retry around each target's `fetch()` on `SourceUnavailable` (the `HttpClient` also retries individual requests and honours a small `Retry-After`), per-target failure isolation (a dead board is one error row, never a failed source), per-source token-bucket rate limiting inside the adapter, per-posting failure isolation via a `SAVEPOINT` per posting → `ingestion_errors` row, run finishes `partial`.
 
 ## 7. API design
 

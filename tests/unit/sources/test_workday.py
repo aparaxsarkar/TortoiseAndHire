@@ -252,3 +252,30 @@ async def test_stops_at_the_max_postings_cap(
         await src.aclose()
 
     assert len(raws) == 2  # list.json has 4, cap is 2
+
+
+@respx.mock
+async def test_unwanted_titles_skip_the_detail_call_but_are_still_yielded(
+    load_fixture: Callable[[str], Any],
+) -> None:
+    _wire(load_fixture)
+    src = _source()
+    query = SourceQuery(targets=[TARGET], wanted_title=lambda title: title == "ML Engineer")
+    try:
+        raws = [raw async for raw in src.fetch(query)]
+    finally:
+        await src.aclose()
+
+    assert [r.payload["title"] for r in raws] == [
+        "ML Engineer",
+        "Staff Data Engineer",
+        "Old Role (detail unavailable)",
+        "Broken - no path",
+    ]
+    assert respx.get(DETAIL_1).called
+    assert not respx.get(DETAIL_2).called
+    assert not respx.get(DETAIL_3).called
+    assert raws[0].payload["_detail"] is not None
+    assert raws[1].payload["_detail"] is None
+    # a list-only posting still parses (identity from the req id + built URL)
+    assert src.parse(raws[1]).title == "Staff Data Engineer"

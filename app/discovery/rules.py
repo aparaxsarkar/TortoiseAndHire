@@ -155,21 +155,39 @@ def _strip_exempt_phrases(title_norm: str, phrases: list[str]) -> str:
     return title_norm
 
 
+def _matched_function(title_norm: str, ruleset: Ruleset) -> str | None:
+    return next((fn for fn in ruleset.target_functions if _norm(fn) in title_norm), None)
+
+
+def _detected_seniority(title_norm: str, ruleset: Ruleset) -> str | None:
+    seniority_title = _strip_exempt_phrases(title_norm, ruleset.seniority_exempt_phrases)
+    return next(
+        (tok for tok in ruleset.exclude_title_tokens if _title_has_word(seniority_title, tok)),
+        None,
+    )
+
+
+def title_could_match(title: str, ruleset: Ruleset) -> bool:
+    """False only when the title alone already makes `evaluate` reject the
+    posting (no target function, or a seniority token). Lets an adapter skip an
+    expensive per-posting detail call it would only spend on a reject - the
+    posting is still evaluated, and recorded, in full."""
+    title_norm = _norm(title)
+    return (
+        _matched_function(title_norm, ruleset) is not None
+        and _detected_seniority(title_norm, ruleset) is None
+    )
+
+
 def evaluate(posting: CanonicalPosting, ruleset: Ruleset) -> RelevanceVerdict:
     title_norm = _norm(posting.title)
     reasons: list[str] = []
     signals: dict[str, Any] = {}
 
-    matched_function = next(
-        (fn for fn in ruleset.target_functions if _norm(fn) in title_norm), None
-    )
+    matched_function = _matched_function(title_norm, ruleset)
     signals["matched_function"] = matched_function
 
-    seniority_title = _strip_exempt_phrases(title_norm, ruleset.seniority_exempt_phrases)
-    detected_seniority = next(
-        (tok for tok in ruleset.exclude_title_tokens if _title_has_word(seniority_title, tok)),
-        None,
-    )
+    detected_seniority = _detected_seniority(title_norm, ruleset)
     signals["detected_seniority"] = detected_seniority
 
     min_years = parse_min_years(posting.description_text)

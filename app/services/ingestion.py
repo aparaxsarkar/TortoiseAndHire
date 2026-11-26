@@ -14,6 +14,7 @@ result to a DTO.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 import uuid
@@ -298,6 +299,7 @@ class IngestionService:
                     filtered_sink=RepositoryFilteredPostingSink(session, source_id=source_row.id),
                     run_store=RepositoryRunStore(session),
                     trigger=trigger,
+                    target_concurrency=self._settings.ingest_target_concurrency,
                 )
                 result = await runner.run(SourceQuery(targets=list(targets)))
             return _to_dto(result)
@@ -310,22 +312,24 @@ class IngestionService:
         plan: Mapping[str, Sequence[str]],
         trigger: str = RunTrigger.SCHEDULED.value,
     ) -> IngestionReport:
-        """Run every source in `plan` ({slug: targets}). One source failing
-        outright doesn't stop the others - it becomes a `failed` result."""
-        results: list[SourceRunResult] = []
-        for slug, targets in plan.items():
+        """Run every source in `plan` ({slug: targets}), side by side - they are
+        different hosts with their own rate limits and their own transactions.
+        One source failing outright doesn't stop the others - it becomes a
+        `failed` result. Results keep the plan's order."""
+
+        async def _one(slug: str, targets: Sequence[str]) -> SourceRunResult:
             try:
-                results.append(await self.run_source(slug, targets=targets, trigger=trigger))
+                return await self.run_source(slug, targets=targets, trigger=trigger)
             except Exception as exc:
                 log.exception("ingestion.service.source_failed", source=slug)
-                results.append(
-                    SourceRunResult(
-                        source=slug,
-                        status="failed",
-                        error_summary=f"{type(exc).__name__}: {exc}",
-                    )
+                return SourceRunResult(
+                    source=slug,
+                    status="failed",
+                    error_summary=f"{type(exc).__name__}: {exc}",
                 )
-        return IngestionReport(results=results)
+
+        results = await asyncio.gather(*(_one(s, t) for s, t in plan.items()))
+        return IngestionReport(results=list(results))
 
     def recent_runs(self, *, limit: int = 20) -> list[IngestionRunSummary]:
         with self._session_factory() as session:

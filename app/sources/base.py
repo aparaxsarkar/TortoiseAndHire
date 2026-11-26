@@ -11,10 +11,10 @@ rather than lose a whole batch.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import ClassVar, Protocol, Self, runtime_checkable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.canonical import CanonicalPosting, RawPosting
 from app.sources.errors import (
@@ -40,9 +40,16 @@ __all__ = [
 
 
 class SourceQuery(BaseModel):
-    """What to pull. `targets` is Greenhouse board tokens / Lever account slugs."""
+    """What to pull. `targets` is Greenhouse board tokens / Lever account slugs.
+
+    `wanted_title` is an optional hint from the caller: an adapter that pays an
+    extra request per posting (Workday's detail page) may skip that request when
+    it returns False for the title. The posting must still be yielded - the hint
+    saves a call, it never decides what is kept.
+    """
 
     targets: list[str]
+    wanted_title: Callable[[str], bool] | None = Field(default=None, exclude=True)
 
 
 @runtime_checkable

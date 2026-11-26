@@ -9,7 +9,7 @@
 #   ashby:      Ashby board names           -> jobs.ashbyhq.com/<board>
 #   workday:    "<tenant>:<shard>:<site>"   -> <tenant>.<shard>.myworkdayjobs.com/<site>
 #               (find all three in a company's careers URL; shard is wd1/wd3/wd5/...)
-#               A very large Workday tenant is capped at the first 300 postings.
+#               A Workday tenant is capped at its first 2,000 postings.
 #
 # Used by `python -m scripts.run_ingestion` (the personal instance; the demo's
 # `ingest` workflow reads config/sources.demo.yml). Every key must be a slug

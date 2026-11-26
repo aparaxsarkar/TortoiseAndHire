@@ -39,6 +39,8 @@ class SourceRunResult(BaseModel):
     updated: int = 0
     unchanged: int = 0
     failed: int = 0
+    targets: int = 0
+    targets_failed: int = 0
     error_summary: str | None = None
 
 

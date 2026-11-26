@@ -15,6 +15,9 @@ Two calls per posting:
 
 A detail GET that fails is isolated: the posting is still yielded with just the
 list fields, and `parse()` falls back to the req id + a built URL for identity.
+The detail GET is also skipped when the caller's `SourceQuery.wanted_title`
+says the title is already a reject - at ~1,600 tenants that is most of the
+calls a run would otherwise make. Those postings are yielded list-fields-only.
 """
 
 from __future__ import annotations
@@ -36,7 +39,9 @@ from app.sources.http import HttpClient
 log = get_logger("sources.workday")
 
 _PAGE = 20  # Workday returns nothing for limit > 20
-_MAX_POSTINGS = 300  # per target; a big tenant is capped (documented in config/sources.yml)
+# Per target. Listing is cheap (20 per call, and details are only fetched for
+# wanted titles), so the cap is only a guard against a runaway tenant.
+_MAX_POSTINGS = 2000
 _LIST_BODY: dict[str, Any] = {"appliedFacets": {}, "limit": _PAGE, "offset": 0, "searchText": ""}
 _URL_RE = re.compile(
     r"https?://(?P<tenant>[^./]+)\.(?P<shard>wd\d+)\.myworkdayjobs\.com/wday/cxs/[^/]+/(?P<site>[^/?#]+)"
@@ -128,16 +133,21 @@ class WorkdaySource(BaseSource):
                         )
                         return
                     seen += 1
-                    yield await self._one(board, item)
+                    wanted = query.wanted_title is None or query.wanted_title(
+                        str(item.get("title") or "")
+                    )
+                    yield await self._one(board, item, fetch_detail=wanted)
                 offset += len(postings)
                 total = page.get("total")
                 if len(postings) < _PAGE or (isinstance(total, int) and offset >= total):
                     break
 
-    async def _one(self, board: _Board, item: dict[str, Any]) -> RawPosting:
+    async def _one(
+        self, board: _Board, item: dict[str, Any], *, fetch_detail: bool = True
+    ) -> RawPosting:
         external_path = item.get("externalPath") or ""
         detail: dict[str, Any] | None = None
-        if external_path:
+        if external_path and fetch_detail:
             try:
                 detail = await self._http.get_json(f"{board.base}{external_path}")
             except SourceError as exc:

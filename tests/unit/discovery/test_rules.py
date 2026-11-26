@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.discovery.rules import evaluate
+from app.discovery.rules import evaluate, title_could_match
 from app.discovery.ruleset import Ruleset, load_ruleset
 from app.schemas.canonical import CanonicalPosting
 
@@ -275,3 +275,28 @@ def test_remote_flag_with_a_us_or_blank_location_passes_in_us_mode(ruleset: Rule
 def test_platform_keyword_no_longer_pulls_in_it_roles(ruleset: Ruleset) -> None:
     v = evaluate(posting(title="IT Systems Engineer, Client Platform Engineer, ChromeOS"), ruleset)
     assert v.reasons == ["title_not_target"]
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Software Engineer", True),
+        ("Member of Technical Staff", True),
+        ("Senior Software Engineer", False),  # seniority token
+        ("Staff Software Engineer", False),
+        ("Account Executive", False),  # no target function
+        # location / experience / internship need the full posting - never a reason here
+        ("Software Engineer Intern", True),
+    ],
+)
+def test_title_could_match_rejects_only_on_title_rules(
+    title: str, expected: bool, ruleset: Ruleset
+) -> None:
+    assert title_could_match(title, ruleset) is expected
+
+
+def test_title_could_match_agrees_with_evaluate_on_title_rejects(ruleset: Ruleset) -> None:
+    for title in ("Senior ML Engineer", "Recruiter", "Software Engineer, New Grad"):
+        verdict = evaluate(posting(title=title), ruleset)
+        title_reject = {"title_not_target", "seniority_excluded"} & set(verdict.reasons)
+        assert title_could_match(title, ruleset) is (not title_reject)

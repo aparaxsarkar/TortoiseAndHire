@@ -112,3 +112,32 @@ def test_filtered_posting_upsert_is_idempotent(db_session: Session) -> None:
     assert len(rows) == 1
     assert rows[0].reasons == ["seniority_excluded", "location_excluded"]
     assert rows[0].ruleset_version == "v2"
+
+
+def test_filtered_posting_payload_is_written_once_and_filled_if_missing(
+    db_session: Session,
+) -> None:
+    source_id, _ = _source_and_job(db_session)
+    repo = FilteredPostingRepository(db_session)
+    key = {
+        "source_id": source_id,
+        "source_job_id": "SJ-10",
+        "canonical_url": "https://x/10",
+        "dedup_key": "SJ-10",
+        "title": "Recruiter",
+        "company_name": "Acme",
+        "reasons": ["title_not_target"],
+        "ruleset_version": "v1",
+    }
+
+    def payload() -> object:
+        db_session.expire_all()
+        return db_session.execute(
+            select(FilteredPosting.raw_payload).where(FilteredPosting.dedup_key == "SJ-10")
+        ).scalar_one()
+
+    repo.upsert(**key, raw_payload=None)
+    repo.upsert(**key, raw_payload={"v": 1})
+    assert payload() == {"v": 1}  # filled in
+    repo.upsert(**key, raw_payload={"v": 2})
+    assert payload() == {"v": 1}  # never rewritten

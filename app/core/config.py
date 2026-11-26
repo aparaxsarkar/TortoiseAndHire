@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     discovery_ruleset_path: str = "config/discovery.yml"
     sources_config_path: str = "config/sources.yml"
     metrics_enabled: bool = True
+    # Boards fetched at once within one source (each source also has its own
+    # request rate limit). Sources themselves run side by side.
+    ingest_target_concurrency: int = Field(default=8, ge=1, le=64)
     # profile.yml + resumes (ADR-0014). Deliberately outside the repo, which
     # sits in a synced folder and may be public. `~` is expanded by the loader.
     private_dir: str = "~/Documents/TortoiseAndHire-private"

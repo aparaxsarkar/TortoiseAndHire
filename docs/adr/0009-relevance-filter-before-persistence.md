@@ -83,3 +83,20 @@ Result on the same 769 postings: **40 kept**, spot-checked by hand. Known
 limitation: a location string containing "remote" plus a non-US region
 ("Remote - Europe") still passes via the `remote` location entry; the Phase 2
 eligibility/fit stages (`docs/roadmap.md`) are where that gets caught.
+
+## Addendum (2026-11-26, b): the reject ledger at 3,400 boards
+
+With `config/sources.yml` at ~3,400 boards (roadmap 1.3), one run fetches
+~243k postings and rejects ~238k of them. Two consequences for this decision:
+
+- **`filtered_postings.raw_payload` is written once**, when a reject is first
+  seen (or filled in if it was missing), and never rewritten. Rewriting every
+  reject's payload each run was ~700 MB of churn every 4 hours. Replay still
+  works; the payload may be older than the latest fetch, and the latest fetch
+  re-judges the current content anyway.
+- **The title gate is also used *before* fetching.** `title_could_match()`
+  exposes the title-only half of `evaluate` (target function + seniority).
+  The runner passes it to adapters as `SourceQuery.wanted_title`; Workday skips
+  its per-posting detail call for a title that is already a reject. The posting
+  is still evaluated and recorded in full — the hint saves a request, it never
+  decides what is kept.

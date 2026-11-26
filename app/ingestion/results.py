@@ -38,6 +38,8 @@ class IngestionRunResult:
     updated: int = 0
     unchanged: int = 0
     failed: int = 0
+    targets: int = 0
+    targets_failed: int = 0
     error_summary: str | None = None
     errors: list[PostingError] = dataclasses.field(default_factory=list)
 
@@ -50,4 +52,6 @@ class IngestionRunResult:
             "updated": self.updated,
             "unchanged": self.unchanged,
             "failed": self.failed,
+            "targets": self.targets,
+            "targets_failed": self.targets_failed,
         }
