@@ -300,3 +300,36 @@ def test_title_could_match_agrees_with_evaluate_on_title_rejects(ruleset: Rulese
         verdict = evaluate(posting(title=title), ruleset)
         title_reject = {"title_not_target", "seniority_excluded"} & set(verdict.reasons)
         assert title_could_match(title, ruleset) is (not title_reject)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Research Intern - Reinforcement Learning, Self-Driving",
+        "Research Internship",
+        "Data Science Intern",
+        "AI/ML Research Intern",
+        "AI/ML Scientist Intern - AIMS AI Foundations",
+        "Robotics Software Intern",
+        "Software Development Intern",
+        "Cloud Applications Development Intern",
+        "Artificial Intelligence Engineer",
+    ],
+)
+def test_2026_11_26_b_titles_are_kept(title: str, ruleset: Ruleset) -> None:
+    assert evaluate(posting(title=title), ruleset).matched
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI/ML Data Contributor",  # gig annotation work
+        "Professor of Data Science",
+        "Quantitative Researcher",
+        "Design Researcher 2",
+        "Systems Engineer III",
+        "Graduate Research Assistant (SOE)",
+    ],
+)
+def test_2026_11_26_b_near_misses_stay_out(title: str, ruleset: Ruleset) -> None:
+    assert "title_not_target" in evaluate(posting(title=title), ruleset).reasons

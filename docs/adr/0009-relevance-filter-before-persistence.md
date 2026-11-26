@@ -100,3 +100,15 @@ With `config/sources.yml` at ~3,400 boards (roadmap 1.3), one run fetches
   its per-posting detail call for a title that is already a reject. The posting
   is still evaluated and recorded in full — the hint saves a request, it never
   decides what is kept.
+
+## Addendum (2026-11-26, c): ruleset `2026-11-26.b`
+
+Read against the off-ATS (`simplify`) postings and the ~218k title rejects in
+the ledger: research internships, data-science / AI-ML internships, robotics
+software, "Software Development" and application-developer titles were being
+dropped. Added as specific phrases; the broad forms were tried and left out
+because their samples were mostly wrong — bare "researcher" (quant, design,
+grant writing), bare "ai/ml" ("AI/ML Data Contributor" gig work), bare "data
+science" ("Professor of Data Science"), "systems engineer" (aerospace/defense),
+"research assistant" (university posts). 675 ledger titles now pass the title
+gate; tests pin both the new keeps and the near-misses.
