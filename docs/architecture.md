@@ -355,8 +355,9 @@ openpyxl and nothing else.
 database or a secret:
 
 - **Personal** — the real instance. Local PostgreSQL on my laptop, `DATABASE_URL` from a
-  gitignored `.env`. Ingestion is manual only (`make ingest` / `python -m scripts.run_ingestion`) —
-  no cron, no GitHub Actions. Holds my real applications/notes/statuses.
+  gitignored `.env`. Ingestion runs from a `launchd` agent every 4 h + at login
+  (`scripts/scheduled_ingest.sh`, installed by `scripts/schedule.py`; ADR-0014) or by hand
+  (`make ingest`) — never GitHub Actions. Holds my real applications/notes/statuses.
 - **Demo** — the public portfolio instance: **Neon (Postgres) + one Render Docker `web` service +
   a GitHub Actions cron**. 12-factor: all config from env, the container stateless, DB reached only
   via `DATABASE_URL` (scheme `postgresql+psycopg://`). `render.yaml` is a Render Blueprint;
@@ -373,7 +374,10 @@ against (or a personal instance being pointed at) the wrong database.
 - **Migrations run out of band, never on container start** — `render.yaml`'s `preDeployCommand`
   (`alembic upgrade head && python -m scripts.seed_sources`) on paid instances; by hand on free.
   The `Dockerfile` `CMD` is only `uvicorn`. The same migrations apply to both databases unchanged.
-- **Scheduled ingestion is `.github/workflows/ingest.yml`, demo only** — once a day it runs
+- **Personal scheduled ingestion is `launchd` on the laptop** — `scripts/scheduled_ingest.sh`
+  starts Docker + Postgres if needed, runs `run_ingestion --trigger scheduled` (incremental, ~12
+  min), logs to `~/Library/Logs/TortoiseAndHire/`, and raises a macOS notification on failure.
+- **Demo scheduled ingestion is `.github/workflows/ingest.yml`** — once a day it runs
   `python -m scripts.run_ingestion --trigger scheduled` against Neon *directly* (no dependency on
   the web service being awake). Exits non-zero on any `failed` source, so a broken run is a red
   workflow, not a silent no-op. `nightly-live.yml` runs the `@live` adapter tests daily.

@@ -12,7 +12,7 @@ instances, and they never share a database, a secret, or a backup:
 | Purpose | The real tool — my job search | Portfolio showcase |
 | Database | Local PostgreSQL, my laptop | Neon (managed) |
 | API | `uvicorn` on my machine, if I run it | Render, one Docker `web` service |
-| Ingestion | **Manual only** — I run it whenever I want | GitHub Actions `ingest.yml`, **once a day** + on-demand |
+| Ingestion | **Every 4 hours on the laptop** (`launchd`), plus `make ingest` by hand | GitHub Actions `ingest.yml`, **once a day** + on-demand |
 | Source list | `config/sources.yml` (I edit this over time) | `config/sources.demo.yml` (fixed, curated) |
 | `TORTOISEANDHIRE_DEPLOYMENT` | `personal` (default) | `demo` |
 | Holds | My real applications, notes, statuses | Sample data only — never my real tracking data |
@@ -23,13 +23,14 @@ instances, and they never share a database, a secret, or a backup:
 |---|---|---|
 | PostgreSQL | local docker-compose (or a native install) | Neon, always on |
 | API | `make run` on my laptop, on demand | Render, one Docker `web` service; free plan spins down when idle |
-| Ingestion | manual: `make ingest` / `python -m scripts.run_ingestion` | GitHub Actions `ingest.yml`, daily cron + manual `workflow_dispatch` |
+| Ingestion | `launchd` every 4 h + at login (`scripts/scheduled_ingest.sh`), or by hand: `make ingest` | GitHub Actions `ingest.yml`, daily cron + manual `workflow_dispatch` |
 | Live adapter smoke tests | n/a | GitHub Actions `nightly-live.yml`, cron daily 08:00 UTC |
 | Build + deploy | n/a (just run it) | Render `autoDeploy` on push to `main` (after CI passes) |
 
 The demo's cron talks to Neon **directly** (`scripts.run_ingestion`), not
 through the API — so it works even when Render has spun the service down.
-Personal ingestion talks to local Postgres directly, the same way.
+Personal ingestion talks to local Postgres directly, the same way — scheduled
+or by hand, it never touches Render, Neon or GitHub Actions.
 
 ## Environment variables
 
@@ -49,8 +50,9 @@ fixture, example, or commit message.
 
 ## Personal setup (do this once, on your laptop)
 
-1. Python 3.12 venv **outside the repo** (the repo sits in a synced OneDrive
-   folder): `uv venv --python 3.12 ~/.venvs/tortoiseandhire && source
+1. Clone to `~/Code/TortoiseAndHire` — **not** OneDrive / iCloud Drive: macOS
+   won't let the scheduled job read `~/Library/CloudStorage`. Python 3.12 venv
+   **outside the repo**: `uv venv --python 3.12 ~/.venvs/tortoiseandhire && source
    ~/.venvs/tortoiseandhire/bin/activate && make install`, then
    `pre-commit install`. Activate it before committing — the mypy and
    import-linter hooks run from it.
@@ -63,7 +65,7 @@ fixture, example, or commit message.
    permitted when registering app service"), System Settings → General →
    Login Items & Extensions → **Open at Login** → `+` → Docker, and allow
    Docker under **Allow in the Background**. The scheduled discovery job
-   also starts Docker and Postgres itself before each run (roadmap step 1.5).
+   also starts Docker and Postgres itself before each run.
 4. `make migrate && make seed` — applies migrations, inserts the `sources` rows.
 5. `make run` — API on `http://localhost:8000`. Optional; ingestion doesn't
    need it running.
@@ -107,8 +109,8 @@ apply side is simply `source_postings.created_at` after that run started.
 
 This is `scripts/run_ingestion.py`, run directly against whatever
 `DATABASE_URL` your `.env` points at (local Postgres). It tags each run
-`trigger=cli` in `ingestion_runs` — the same script is what `ingest.yml` calls
-for the demo, just with `--trigger scheduled` and the demo's own env.
+`trigger=cli` in `ingestion_runs`. The scheduled job (below) and the demo's
+`ingest.yml` call the same script with `--trigger scheduled`.
 
 ### Scheduled discovery (every 4 hours)
 
@@ -219,7 +221,9 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
 - **Trigger demo ingestion now** — Actions tab → `ingest` → "Run workflow"
   (optionally type a subset of slugs).
 - **Trigger personal ingestion now** — `make ingest` / `make ingest s=greenhouse`
-  (see above). There is no scheduled option for personal, by design.
+  (in your terminal, `trigger=cli`), or `make schedule-run-now` (the scheduled
+  job, right away). A run started while another holds the same source is
+  `skipped` — the per-source lock.
 - **Trigger ingestion via the API** — `POST /api/v1/ingestion/runs` with
   `Authorization: Bearer <token>` and body `{"plan": {"greenhouse": ["vercel"]}}`,
   against whichever instance's API you're pointed at. Safe to run alongside
@@ -246,8 +250,12 @@ extra webhook, paging service, or code is involved. `ingest.yml` exits
 non-zero on any source ending `failed`, or immediately (via the "Confirm
 DATABASE_URL is configured" step, and via the `Settings` startup guard on the
 demo-vs-localhost combination) on a missing/misconfigured secret — either way
-the run shows red, which is what drives the notification. This only applies to
-the demo; the personal instance has no scheduled workflow to fail.
+the run shows red, which is what drives the notification. That is the demo.
+
+The **personal** scheduled run notifies on the laptop itself: a macOS
+notification (with the log's path) when Docker or Postgres won't start, or a
+source ends `failed`. Nothing is sent anywhere else. `make schedule-status`
+shows the last exit code and the tail of the latest log.
 
 ## Incident response
 

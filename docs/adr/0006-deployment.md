@@ -128,3 +128,12 @@ in a `.env` that is gitignored and never leaves my laptop.
 in `app/` branches on `deployment` except this one startup guard and a log
 field — the two environments differ entirely in *configuration*, never in code
 path, per the "12-factor, all config from the environment" decision above.
+
+## Addendum — 2026-11-26: personal ingestion is scheduled on the laptop
+
+"Ingestion is **manual only**" above is superseded by
+[ADR-0014](0014-auto-apply-scope-topology-and-limits.md): the personal instance
+now runs discovery from a macOS `launchd` agent every 4 hours (roadmap 1.6),
+still entirely on the laptop against local Postgres — no cron in the cloud, no
+GitHub Actions, and the two environments stay as separate as before. `make
+ingest` remains for runs by hand.

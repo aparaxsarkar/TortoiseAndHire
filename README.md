@@ -25,9 +25,9 @@ deployment are all in place and tested.
 **Same codebase, independent environments and databases** (ADR-0006 addendum) —
 they never share a database, a secret, or a backup:
 
-- **Personal** (real, private) — local PostgreSQL on my laptop, manual-only
-  ingestion, my real applications/notes/statuses. No Render, Neon, or
-  scheduled Actions required.
+- **Personal** (real, private) — local PostgreSQL on my laptop, ingestion
+  every 4 hours from `launchd` on that same laptop, my real
+  applications/notes/statuses. No Render, Neon, or GitHub Actions involved.
 - **Demo** (public, disposable) — Render + Neon, a daily GitHub Actions
   ingestion cron against a small fixed board list
   (`config/sources.demo.yml`), sample data only.
@@ -49,7 +49,7 @@ submitted applications is [`docs/roadmap.md`](docs/roadmap.md)
 ## Development (the personal instance)
 
 ```bash
-uv venv --python 3.12 ~/.venvs/tortoiseandhire   # outside the repo (OneDrive)
+uv venv --python 3.12 ~/.venvs/tortoiseandhire   # outside the repo
 source ~/.venvs/tortoiseandhire/bin/activate
 make install      # pip install -e ".[dev]"
 make up           # postgres via docker compose (restarts with Docker Desktop)
@@ -63,14 +63,16 @@ make test         # pytest — always against a *_test database, never the real 
 make migrate      # alembic upgrade head
 make seed         # insert the `sources` rows (idempotent)
 make run          # uvicorn app.main:app --reload
-make ingest       # run discovery for config/sources.yml, manually, whenever you want
-                   # (make ingest s=greenhouse for one source)
+make ingest       # run discovery for config/sources.yml now (s=greenhouse for one source)
+make schedule-install   # ...and every 4 hours from launchd (status / run-now / remove too)
 ```
 
 Copy `.env.example` to `.env` before running anything that touches the
 database or the API — it defaults to local Postgres and
-`TORTOISEANDHIRE_DEPLOYMENT=personal`. There is no scheduled ingestion here;
-`make ingest` is how this instance ever ingests anything.
+`TORTOISEANDHIRE_DEPLOYMENT=personal`. Keep the clone out of OneDrive / iCloud
+Drive (`~/Code/TortoiseAndHire`): macOS won't let the scheduled job read them.
+Discovery runs every 4 hours on the laptop once `make schedule-install` is done;
+see [`docs/runbook.md`](docs/runbook.md).
 
 ## Deploy (the public demo)
 
