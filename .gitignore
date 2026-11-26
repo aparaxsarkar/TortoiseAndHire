@@ -29,3 +29,13 @@ htmlcov/
 
 # Postgres data volume (bind-mounted alternative, if ever used instead of a named volume)
 pgdata/
+
+# Personal applicant data (resumes, profile, answers) lives OUTSIDE the repo in
+# ~/Documents/TortoiseAndHire-private. These patterns are a backstop in case a
+# copy ever lands in here; the pre-commit `no-personal-data` hook is the other.
+TortoiseAndHire-private/
+private/
+profile.yml
+resumes/
+*.pdf
+*.docx
