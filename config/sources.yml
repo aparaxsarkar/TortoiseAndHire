@@ -16,11 +16,12 @@
 # from `app.sources.registry.available()`.
 #
 # Mostly generated: `make discover-boards` takes the board out of every apply
-# link in the public SimplifyJobs new-grad / internship lists, checks each board
+# link in the public SimplifyJobs new-grad / internship lists and the monthly
+# Hacker News "Who is hiring?" threads, checks each board
 # answers, and merges the live ones in here (it never removes an entry unless
 # run with --prune). Hand-added entries are kept as long as they're valid YAML.
 
-version: 2026-11-26.a
+version: 2026-11-26.b
 sources:
   greenhouse:
   - 10alabs
@@ -130,6 +131,7 @@ sources:
   - bandwidth
   - barkleyokrp
   - beauhurst
+  - beautifulai
   - bertramcapitalmanagement
   - betatechnologiesinc
   - betterhelpcom
@@ -142,6 +144,7 @@ sources:
   - biohub
   - birdygrey
   - bitgowinter2027
+  - blackcanyonconsulting
   - blackedgecapital
   - blacksky
   - blend
@@ -161,6 +164,7 @@ sources:
   - brevium
   - bridgewater89
   - brightai
+  - brightcoreenergy
   - brunswickgroup
   - bti36021
   - bugcrowd
@@ -170,6 +174,7 @@ sources:
   - c3ascend
   - cadwell
   - canonical
+  - canopyworks
   - capco
   - capitalontap
   - capitaltg
@@ -209,6 +214,7 @@ sources:
   - cmt
   - cnssummerassociates
   - co-op_intern
+  - coast
   - cobaltio
   - coherehealth
   - commerceiq
@@ -245,6 +251,7 @@ sources:
   - didi
   - diligentcorporation
   - dillards
+  - discord
   - divcowest
   - divergent
   - dlrgroup
@@ -252,6 +259,7 @@ sources:
   - docugami
   - doordashcanada
   - doordashusa
+  - doubleverify
   - drivewealth
   - drweng
   - drwfr
@@ -343,6 +351,7 @@ sources:
   - getbuilt
   - gingerlabsinc
   - gitai
+  - givedirectly
   - gleanwork
   - globalizationpartners
   - globalwebindex
@@ -444,6 +453,7 @@ sources:
   - keyfactorinc
   - khanacademy
   - kikoff
+  - kinelo
   - klaviyocampus
   - klaviyojobs
   - knowbe4
@@ -476,7 +486,9 @@ sources:
   - lunarenergy
   - m3
   - machindustries
+  - manifest
   - map
+  - mattermost
   - mavensecuritiesholdingltd
   - maybellquantum
   - maymobility
@@ -533,13 +545,17 @@ sources:
   - ninjatrader
   - nisc
   - northspyre
+  - novacredit
   - nozominetworks
   - nuancelabs
   - nyisocoops
   - nyisointernships
+  - obsidiansecurity
   - octaura
+  - odinlabs
   - offerup
   - ohio
+  - oklo
   - okx
   - oldcastlebuildingenvelope
   - olsson
@@ -586,6 +602,7 @@ sources:
   - phoenixcontact
   - picoquantitativetrading
   - pingidentity
+  - piramidalinc
   - planetlabs
   - planetscale
   - plscareers
@@ -615,6 +632,7 @@ sources:
   - readystate
   - realchemistry
   - rebuildmanufacturing
+  - reddit
   - redwoodmaterials
   - relativity
   - relaypro
@@ -782,6 +800,7 @@ sources:
   - walleyecapital-external-fulltime
   - walleyecapital-external-students
   - waymark
+  - weave
   - welbehealth
   - wfclainc
   - whitewatermidstream
@@ -829,6 +848,7 @@ sources:
   - analyticpartners
   - anavationllc
   - anchorage
+  - apolloresearch
   - appen
   - appen-2
   - aquabyte
@@ -836,6 +856,7 @@ sources:
   - arrivelogistics
   - artera
   - artera-2
+  - articulate
   - atomcomputing
   - auw
   - aviahealth
@@ -872,10 +893,12 @@ sources:
   - crosscountry-consulting
   - crumbl
   - cscgeneration-2
+  - curai
   - cx2
   - datalabusa
   - demiurgestudios
   - dga
+  - distru
   - diversified-automation
   - dnagenotek
   - dodmg
@@ -887,6 +910,7 @@ sources:
   - ekimetrics
   - ekohealth
   - elementsolutions
+  - eleostech
   - eliyan
   - employ
   - endpointclinical
@@ -902,6 +926,7 @@ sources:
   - farfetch
   - field-ai
   - filevine
+  - findigs
   - finquery
   - firemon
   - fireworkhq
@@ -910,8 +935,10 @@ sources:
   - foth
   - futo-org
   - galatea-associates
+  - gausslabs
   - genbio
   - geocomply-2
+  - getduranta
   - getwingapp
   - girlswhocode
   - glsllc
@@ -1004,6 +1031,7 @@ sources:
   - pointclickcare
   - prizeout
   - project-healthy-minds
+  - prolific-machines
   - promiserobotics
   - prosper
   - protective
@@ -1014,6 +1042,7 @@ sources:
   - quandri
   - quantcast
   - questanalytics
+  - rai
   - rainfocus
   - ravl_io
   - reachpower
@@ -1023,7 +1052,9 @@ sources:
   - researchinnovations.com
   - revenueanalytics
   - rhombus-systems
+  - ridezum
   - rigetti
+  - ro
   - robust-ai
   - rosaiclabs
   - rover
@@ -1115,7 +1146,9 @@ sources:
   ashby:
   - 1password
   - 1x
+  - 3ive
   - 42dot
+  - 9-mothers
   - 9fin
   - abby-care
   - Abound
@@ -1130,16 +1163,20 @@ sources:
   - agave
   - agzen
   - aiprise
+  - aiuc
   - alchemi
+  - alembic
   - algo1
   - allen-control-systems
   - allica-bank
   - alljoined
   - alphalifesci
   - alta-ares
+  - alternativepayments
   - ambral
   - ambrook
   - ami
+  - amo
   - amplify
   - amplitude
   - ande
@@ -1147,6 +1184,7 @@ sources:
   - Antares
   - anterior
   - anthelioncap
+  - antithesis
   - apex-technology-inc
   - apiphany
   - applied
@@ -1195,6 +1233,7 @@ sources:
   - bloxd
   - blp-digital
   - bobyard
+  - bonfireanalytics
   - bracket-bot
   - brainbaselabs
   - brainco
@@ -1214,10 +1253,14 @@ sources:
   - certa
   - chalk
   - chambercardio
+  - charge-robotics
+  - chariotclaims
   - chartahealth
   - check-technologies
+  - checkly
   - checkout.com
   - cheiron
+  - Chestnut
   - circleback
   - circuithub
   - claimsorted
@@ -1229,6 +1272,7 @@ sources:
   - clera
   - clickhouse
   - clipboard
+  - close
   - cloudscaler
   - cobot
   - Coder
@@ -1238,7 +1282,9 @@ sources:
   - cohort
   - collective
   - collinear-ai
+  - colonist
   - color-health
+  - comity
   - Commure
   - compa
   - composio
@@ -1252,6 +1298,7 @@ sources:
   - coram-ai
   - corvus-robotics
   - cowboyspace
+  - creditgenie
   - crosby
   - Crusoe
   - ctgt
@@ -1266,6 +1313,8 @@ sources:
   - decagon
   - dedalus-labs
   - deepgram
+  - DeepL
+  - deepsetai
   - deeter-analytics
   - deft-ai
   - designrulesco
@@ -1280,8 +1329,10 @@ sources:
   - drivewealth
   - droyd
   - dryft
+  - duck-duck-go
   - dyna-robotics
   - e-source
+  - eagle
   - eightsleep
   - elevenlabs
   - EliseAI
@@ -1297,11 +1348,13 @@ sources:
   - envision-horizons
   - envoy
   - epianeuro
+  - equall
   - equip
   - eragon
   - espa
   - Etched
   - ether.fi
+  - everis
   - exa
   - exegy
   - extropic
@@ -1312,6 +1365,7 @@ sources:
   - faculty-fellowship
   - fanvue.com
   - faros-ai
+  - fathom.video
   - feathery
   - felicity
   - fellowai
@@ -1326,6 +1380,7 @@ sources:
   - fluidstack
   - focal
   - focused
+  - footprint
   - formulary
   - fortell
   - fortuna-health
@@ -1369,6 +1424,7 @@ sources:
   - gridcare
   - gritt
   - grow-therapy
+  - growfig
   - gumloop
   - h3x-technologies
   - hadrian-automation
@@ -1393,6 +1449,7 @@ sources:
   - hipp
   - Hippocratic AI
   - hirehangar
+  - hive.co
   - hiverge
   - hiya
   - homebase
@@ -1408,6 +1465,7 @@ sources:
   - hyphenate
   - iambic-therapeutics
   - ibotta
+  - iceye
   - icon
   - idler
   - illumio
@@ -1430,6 +1488,7 @@ sources:
   - joinpogo
   - julius
   - junior
+  - jupus
   - k-id
   - kalshi
   - kaluza
@@ -1437,7 +1496,9 @@ sources:
   - kastle
   - KAYAK
   - keplar
+  - kepler-ai
   - keyrock
+  - kiloforge
   - kineticsystems
   - kira
   - kirin
@@ -1448,11 +1509,13 @@ sources:
   - Kognitos
   - kong
   - kos.ai
+  - krakentech
   - krew
   - kustomer
   - lambda
   - laminar-jobs
   - Lance
+  - langfuse
   - latent defense
   - lawdepot
   - layerfi
@@ -1473,6 +1536,7 @@ sources:
   - litellm
   - litmushiring
   - liveflow
+  - livekit
   - liveview-technologies
   - logiqal
   - logos-space
@@ -1481,14 +1545,18 @@ sources:
   - lucidcomputing
   - luminai
   - Lunon
+  - luxor
   - mach9
   - machinacognita
   - madhive
   - maigrate
+  - maincode
   - makai-labs
   - makermaker.ai
+  - Mapbox
   - Marathon Fusion
   - marianaminerals
+  - Mastra
   - MaticRobots
   - matterworks
   - matx
@@ -1499,6 +1567,7 @@ sources:
   - megazone
   - melius
   - melotech
+  - menlo
   - meow
   - mercor
   - meshy
@@ -1507,6 +1576,7 @@ sources:
   - metaview
   - meter
   - meticulous
+  - middesk
   - mindrobotics
   - Mintlify
   - miovision
@@ -1523,11 +1593,14 @@ sources:
   - MUBI
   - multiplyai
   - n8n
+  - Nango
   - Nash
   - nationgraph
   - navi
   - neko-health
+  - neo-tax
   - neocognition
+  - Neon
   - netholabs
   - netic
   - newlantern
@@ -1554,11 +1627,14 @@ sources:
   - obvio
   - oceanus
   - odys-aviation
+  - odyssey
   - odysseyml
   - old-mission-capital
   - oligo
   - olix
   - oneapp
+  - onecrew
+  - oneleet
   - onepot
   - onerobot
   - Ontic
@@ -1567,11 +1643,13 @@ sources:
   - opengov
   - openloophealth
   - openmind
+  - opsmill
   - options-it
   - opusclip
   - oratomic
   - orbital
   - orbitalindustries
+  - oscilar
   - osmo
   - outmarket
   - outpostnow
@@ -1587,12 +1665,14 @@ sources:
   - parspec
   - patch.io
   - patreon
+  - Pear-VC
   - pearlhealth
   - pebl
   - pelico
   - people-culture-talent
   - Perchwell
   - periodic-labs
+  - permitflow
   - Perplexity
   - persona
   - persona.ai
@@ -1623,8 +1703,12 @@ sources:
   - prelim
   - pressw
   - primer
+  - prior-labs
   - probook
+  - productgenius
+  - prompt
   - prosper-ai
+  - proxima-fusion
   - pureapp
   - pylon-labs
   - quadric
@@ -1637,14 +1721,19 @@ sources:
   - qumulo
   - quora
   - radiant-industries
+  - radical-numerics
+  - Railway
   - ramielcapital
   - ramp
   - range
   - rapdev
   - realmalliance
+  - rebar
   - red-gate
+  - reducto
   - reflect-orbital
   - reflexrobotics
+  - reframesystems
   - regent
   - relationrx
   - relay
@@ -1664,6 +1753,7 @@ sources:
   - rhoda-ai
   - Ridealso
   - rilla
+  - river
   - riveron
   - rivet
   - rivianvw.tech
@@ -1674,14 +1764,19 @@ sources:
   - runna
   - runpod
   - runsybil-jobs
+  - runway-ml
+  - safi
+  - salesjack
   - sampura
   - sandboxaq
   - sardine
   - saronic
   - sauna.ai
+  - Scholarly
   - sciemo
   - Sciforium
   - scout-ai
+  - ScribdInc
   - secureframe
   - sela
   - semgrep
@@ -1693,6 +1788,8 @@ sources:
   - serverobotics
   - sewer-ai
   - sfdata
+  - sheerhealth
+  - shepherd
   - shield
   - Sierra
   - sieve
@@ -1710,6 +1807,7 @@ sources:
   - sola
   - solace
   - solink
+  - somana.tech
   - spacial
   - spaice-tech
   - spaitial
@@ -1723,6 +1821,7 @@ sources:
   - stradahq
   - stratos
   - Strava
+  - stream
   - subtotal
   - sunday
   - super.com
@@ -1745,13 +1844,16 @@ sources:
   - terminal
   - terranova
   - tessera-labs
+  - tetsuwan
   - teya
   - teza-technologies
   - the browser company
   - the-exploration-company
   - the-robotics-company
   - thumbtack
+  - thundercompute
   - tldraw
+  - tolmo
   - tonal
   - tonicai
   - traba
@@ -1771,6 +1873,7 @@ sources:
   - tryroam
   - tunnl
   - turn-river
+  - turquoise-health
   - uipath
   - unify
   - uniswap
@@ -1793,6 +1896,7 @@ sources:
   - vital-lyfe
   - vmax
   - voleon
+  - voltai.careers
   - voxel
   - voyant-photonics
   - Vytalize Health
@@ -1808,6 +1912,7 @@ sources:
   - westmag
   - whoop
   - windborne-systems
+  - wirescreen
   - within.ai
   - withpace
   - worldengine
@@ -2292,6 +2397,7 @@ sources:
   - dfwairport:wd5:External
   - diamondbackenergy:wd12:DBE
   - dickssportinggoods:wd1:DSG
+  - digikey:wd5:Digi-Key
   - dimensional:wd5:dfa_careers
   - directsupply:wd501:direct-supply-careers
   - directv:wd1:careers
@@ -3421,12 +3527,14 @@ sources:
   - wisk:wd108:Wisk_Careers
   - wk:wd3:External
   - wmeimg:wd1:WME
+  - wmeimg:wd1:WMEGRP
   - wmg:wd1:WMGUS
   - wonder:wd1:WG
   - woodmac:wd3:woodmaccareers
   - woodward:wd5:woodward
   - workday:wd5:Workday_Early_Career
   - workday:wd5:Workday_Jobs
+  - workwear:wd503:Careers
   - worldpay:wd5:Worldpay_External_Careers_Site
   - wpi:wd5:WPI_External_Career_Site
   - wsfsbank:wd1:wsfscareers

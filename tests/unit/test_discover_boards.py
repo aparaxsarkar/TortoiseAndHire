@@ -11,10 +11,13 @@ from scripts.discover_boards import (
     board_from_url,
     check_all,
     extract_boards,
+    gather_candidates,
+    hn_thread_ids,
     merge,
     read_sources,
     render_sources,
     run,
+    urls_from_hn_item,
     urls_from_listing,
     urls_from_text,
 )
@@ -214,3 +217,58 @@ async def test_run_dry_run_writes_nothing(tmp_path: Path) -> None:
         sources_path=path, lists=[], extra_files=[extra], version="v2", prune=False, dry_run=False
     )
     assert load_plan(path) == {"lever": ["acme", "newco"]}
+
+
+def test_hn_thread_ids_keeps_only_who_is_hiring_newest_first() -> None:
+    search = {
+        "hits": [
+            {"objectID": "3", "title": "Ask HN: Who is hiring? (December 2026)"},
+            {"objectID": "2", "title": "Ask HN: Who wants to be hired? (December 2026)"},
+            {"objectID": "1", "title": "Ask HN: Who is hiring? (November 2026)"},
+            {"objectID": "0", "title": "Ask HN: Who is hiring? (October 2026)"},
+        ]
+    }
+    assert hn_thread_ids(search, 2) == ["3", "1"]
+    assert hn_thread_ids({}, 2) == []
+
+
+def test_urls_from_hn_item_reads_escaped_links_and_bare_urls_in_top_level_posts() -> None:
+    item = {
+        "children": [
+            {
+                "text": 'Acme | SWE | NYC<p>Apply: <a href="https:&#x2F;&#x2F;jobs.ashbyhq.com'
+                '&#x2F;acme" rel="nofollow">https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;acme</a>'
+            },
+            {"text": "Zeta | ML | Remote (US)<p>https://jobs.lever.co/zeta/abc."},
+            {"text": None},
+        ]
+    }
+    urls = urls_from_hn_item(item)
+    assert extract_boards(urls) == {
+        "greenhouse": [],
+        "lever": ["zeta"],
+        "ashby": ["acme"],
+        "workday": [],
+    }
+
+
+@respx.mock
+async def test_gather_candidates_reads_hn_threads() -> None:
+    respx.get("https://hn.algolia.com/api/v1/search_by_date").mock(
+        return_value=httpx.Response(
+            200, json={"hits": [{"objectID": "7", "title": "Ask HN: Who is hiring? (May)"}]}
+        )
+    )
+    respx.get("https://hn.algolia.com/api/v1/items/7").mock(
+        return_value=httpx.Response(
+            200, json={"children": [{"text": "https://boards.greenhouse.io/acme/jobs/1"}]}
+        )
+    )
+    urls = await gather_candidates([], [], hn_threads=1)
+    assert urls == ["https://boards.greenhouse.io/acme/jobs/1"]
+
+
+@respx.mock
+async def test_gather_candidates_survives_hn_being_down() -> None:
+    respx.get("https://hn.algolia.com/api/v1/search_by_date").mock(return_value=httpx.Response(503))
+    assert await gather_candidates([], [], hn_threads=1) == []

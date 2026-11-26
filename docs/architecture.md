@@ -378,7 +378,7 @@ against (or a personal instance being pointed at) the wrong database.
 - **Scripts** (`scripts/`, mypy-strict + ruff like `app/`): `seed_sources` (idempotent),
   `run_ingestion` (defaults to `trigger=cli` for manual/personal use; `make ingest` calls it
   unchanged), `discover_boards` (finds Greenhouse / Lever / Ashby / Workday boards in public
-  apply-link lists, checks each answers, merges the live ones into `config/sources.yml`).
+  apply-link lists and HN "Who is hiring?" threads, checks each answers, merges the live ones into `config/sources.yml`).
 
 Operational detail — first-time setup for both instances, routine ops, incident playbook — is in
 [`docs/runbook.md`](runbook.md).

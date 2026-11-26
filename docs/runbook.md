@@ -103,9 +103,13 @@ make discover-boards                         # default lists -> check -> merge
 make discover-boards a=--dry-run             # report only
 make discover-boards a="--from my-urls.txt"  # your own careers URLs, one per line
 make discover-boards a=--prune               # also drop configured boards that now 404
+
+# Re-run monthly: a new HN thread appears on the 1st.
 ```
 
-It reads the public SimplifyJobs new-grad and internship `listings.json`, keeps
+It reads the public SimplifyJobs new-grad and internship `listings.json` and the
+last 6 Hacker News "Ask HN: Who is hiring?" threads (`a="--hn-threads 12"` for
+more; mostly startups — HN's public Algolia API, no account), keeps
 only the *board* from each apply link (the adapters then scan every posting on
 that board), checks each one against the adapter's own public endpoint, and
 merges the ones that answer into `config/sources.yml`. Commit the result. A
