@@ -13,6 +13,7 @@ erDiagram
     SOURCES ||--o{ SOURCE_POSTINGS : originates
     SOURCES ||--o{ FILTERED_POSTINGS : "screened out"
     SOURCES ||--o{ INGESTION_RUNS : "scanned by"
+    SOURCES ||--o{ TARGET_SCANS : "boards of"
     JOBS ||--o{ SOURCE_POSTINGS : "seen as"
     JOBS ||--|| APPLICATIONS : "tracked by"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
@@ -27,7 +28,7 @@ erDiagram
     }
     SOURCES {
         smallint id PK
-        text slug UK "greenhouse | lever | ashby | workday"
+        text slug UK "greenhouse | lever | ashby | workday | simplify"
         text display_name
     }
     JOBS {
@@ -84,6 +85,15 @@ erDiagram
         text stage "CHECK fetch|parse|validate|identity|relevance|persist"
         text error_type
         text message
+    }
+    TARGET_SCANS {
+        smallint source_id PK "-> sources, RESTRICT"
+        text target PK "a board: token / account / tenant:shard:site / list"
+        timestamptz last_success_at "watermark; nullable"
+        text ruleset_version "at that success"
+        timestamptz last_full_at
+        int consecutive_failures
+        text last_error
     }
     APPLICATION_IMPORT_RUNS {
         uuid id PK

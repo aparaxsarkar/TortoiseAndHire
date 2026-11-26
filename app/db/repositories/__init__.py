@@ -9,6 +9,7 @@ from app.db.repositories.ingestion_runs import IngestionRunRepository
 from app.db.repositories.jobs import JobRepository
 from app.db.repositories.source_postings import SourcePostingRepository, UpsertOutcome
 from app.db.repositories.sources import SourceRepository
+from app.db.repositories.target_scans import TargetScanRepository, TargetState
 
 __all__ = [
     "ApplicationRepository",
@@ -18,5 +19,7 @@ __all__ = [
     "JobRepository",
     "SourcePostingRepository",
     "SourceRepository",
+    "TargetScanRepository",
+    "TargetState",
     "UpsertOutcome",
 ]

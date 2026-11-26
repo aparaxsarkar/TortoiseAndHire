@@ -26,6 +26,7 @@ def test_as_stats_has_every_counter() -> None:
         "failed",
         "targets",
         "targets_failed",
+        "targets_incremental",
     }
     assert set(stats.values()) == {0}
 

@@ -48,7 +48,7 @@ def load_plan(path: str | Path) -> dict[str, list[str]]:
     return plan
 
 
-async def _run(only: list[str], *, as_json: bool, trigger: str) -> int:
+async def _run(only: list[str], *, as_json: bool, trigger: str, full: bool = False) -> int:
     settings = get_settings()
     plan = load_plan(settings.sources_config_path)
     if only:
@@ -57,7 +57,7 @@ async def _run(only: list[str], *, as_json: bool, trigger: str) -> int:
         log.warning("run_ingestion.nothing_to_do", requested=only or "all")
         return 0
 
-    report = await IngestionService().run_all(plan=plan, trigger=trigger)
+    report = await IngestionService().run_all(plan=plan, trigger=trigger, full=full)
 
     if as_json:
         print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
@@ -86,10 +86,18 @@ def main() -> None:
         default=RunTrigger.CLI.value,
         help="recorded on each ingestion_runs row (default: cli, a manual/local run)",
     )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="scan every board in full, ignoring the per-board watermarks "
+        "(a board with no watermark, a changed ruleset, or no full scan in 24h is full anyway)",
+    )
     args = parser.parse_args()
 
     configure_logging(get_settings())
-    raise SystemExit(asyncio.run(_run(args.sources, as_json=args.as_json, trigger=args.trigger)))
+    raise SystemExit(
+        asyncio.run(_run(args.sources, as_json=args.as_json, trigger=args.trigger, full=args.full))
+    )
 
 
 if __name__ == "__main__":

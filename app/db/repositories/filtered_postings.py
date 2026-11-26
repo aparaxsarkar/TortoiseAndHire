@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, null
+from sqlalchemy import func, null, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,15 @@ class FilteredPostingRepository:
 
     def __init__(self, session: Session) -> None:
         self.session = session
+
+    def known_verdicts(self, *, source_id: int) -> dict[str, tuple[str, list[str]]]:
+        """`{dedup_key: (ruleset_version, reasons)}` for every reject of a source."""
+        rows = self.session.execute(
+            select(
+                FilteredPosting.dedup_key, FilteredPosting.ruleset_version, FilteredPosting.reasons
+            ).where(FilteredPosting.source_id == source_id)
+        ).all()
+        return {row[0]: (row[1], list(row[2])) for row in rows}
 
     def upsert(
         self,

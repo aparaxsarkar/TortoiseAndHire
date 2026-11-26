@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 from typing import Any
 
 import pytest
 
 from app.discovery.ruleset import Ruleset
-from app.ingestion.ports import PersistOutcome
+from app.ingestion.ports import PersistOutcome, TargetWatermark
 from app.ingestion.runner import IngestionRunner
 from app.schemas.canonical import CanonicalPosting, RawPosting
 from app.sources.base import SourceQuery
@@ -398,3 +399,162 @@ async def test_each_board_query_carries_the_rulesets_title_hint(
     assert hint("Software Engineer") is True
     assert hint("Senior Software Engineer") is False
     assert hint("Recruiter") is False
+
+
+# --- incremental runs: per-board watermarks (roadmap 1.5c) --------------------
+
+NOW = dt.datetime(2026, 11, 26, 12, 0, tzinfo=dt.UTC)
+
+
+def _mark(*, success_hours_ago: float = 4) -> TargetWatermark:
+    return TargetWatermark(last_success_at=NOW - dt.timedelta(hours=success_hours_ago))
+
+
+async def _run_one(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+    boards: dict[str, list[RawPosting] | Exception],
+    **kw: Any,
+) -> tuple[BoardsSource, Any]:
+    src = BoardsSource(boards)
+    result = await _runner(
+        src, run_store, posting_sink, filtered_sink, clock=lambda: NOW, **kw
+    ).run(SourceQuery(targets=list(boards)))
+    return src, result
+
+
+async def test_a_board_with_no_watermark_gets_a_full_scan(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    src, result = await _run_one(
+        run_store, posting_sink, filtered_sink, {"acme": _board("a", "Software Engineer")}
+    )
+    assert src.queries[0].since is None
+    assert result.targets_incremental == 0
+    assert run_store.targets == [
+        {
+            "target": "acme",
+            "started_at": NOW,
+            "ok": True,
+            "full": True,
+            "ruleset_version": RULESET.version,
+            "error": None,
+        }
+    ]
+
+
+async def test_a_recently_scanned_board_is_fetched_since_its_watermark_minus_an_hour(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    run_store.watermarks = {"acme": _mark(success_hours_ago=4)}
+    src, result = await _run_one(run_store, posting_sink, filtered_sink, {"acme": []})
+    assert src.queries[0].since == NOW - dt.timedelta(hours=5)
+    assert result.targets_incremental == 1
+    assert run_store.targets[0]["full"] is False
+    assert result.as_stats()["targets_incremental"] == 1
+
+
+async def test_a_board_that_has_only_ever_failed_gets_a_full_scan(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    run_store.watermarks = {"acme": TargetWatermark(last_success_at=None)}
+    src, _ = await _run_one(run_store, posting_sink, filtered_sink, {"acme": []})
+    assert src.queries[0].since is None
+    assert run_store.targets[0]["full"] is True
+
+
+async def test_an_old_watermark_still_means_incremental_never_a_periodic_rescan(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    # a week asleep: read back to the watermark, not the whole board
+    run_store.watermarks = {"acme": _mark(success_hours_ago=24 * 7)}
+    src, result = await _run_one(run_store, posting_sink, filtered_sink, {"acme": []})
+    assert src.queries[0].since == NOW - dt.timedelta(days=7, hours=1)
+    assert result.targets_incremental == 1
+
+
+class KeyedBoardsSource(BoardsSource):
+    seen_key_fields = ("_tenant", "externalPath")
+
+
+async def test_a_watermarked_board_is_told_what_the_store_already_holds(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    run_store.watermarks = {"old": _mark()}
+    run_store.known = {"acme|/job/1"}
+    src = KeyedBoardsSource({"old": [], "brand-new": []})
+    await _runner(src, run_store, posting_sink, filtered_sink, clock=lambda: NOW).run(
+        SourceQuery(targets=["old", "brand-new"])
+    )
+    hints = {q.targets[0]: q.is_known for q in src.queries}
+    assert hints["old"] is not None and hints["old"]("acme|/job/1") is True
+    assert hints["old"]("acme|/job/2") is False
+    assert hints["brand-new"] is None  # a first scan reads everything
+    assert run_store.known_asked == [(src.slug, ("_tenant", "externalPath"))]
+
+
+async def test_the_store_is_not_asked_without_key_fields_watermarks_or_in_full_mode(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    await _run_one(run_store, posting_sink, filtered_sink, {"acme": []})  # no key fields
+    run_store.watermarks = {"acme": _mark()}
+    await _run_one(run_store, posting_sink, filtered_sink, {"acme": []})
+    src = KeyedBoardsSource({"acme": []})
+    await _runner(src, run_store, posting_sink, filtered_sink, incremental=False).run(
+        SourceQuery(targets=["acme"])
+    )
+    run_store.watermarks = {}
+    await _runner(KeyedBoardsSource({"acme": []}), run_store, posting_sink, filtered_sink).run(
+        SourceQuery(targets=["acme"])
+    )
+    assert run_store.known_asked == []
+
+
+async def test_full_mode_ignores_watermarks(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    run_store.watermarks = {"acme": _mark()}
+    src, result = await _run_one(
+        run_store, posting_sink, filtered_sink, {"acme": []}, incremental=False
+    )
+    assert src.queries[0].since is None
+    assert result.targets_incremental == 0
+
+
+async def test_failed_boards_keep_their_old_watermark(
+    run_store: FakeRunStore,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    posting_sink = FakeSourcePostingSink(raise_on={"b-0"})
+    _, result = await _run_one(
+        run_store,
+        posting_sink,
+        filtered_sink,
+        {
+            "fine": _board("f", "Software Engineer"),
+            "down": SourceUnavailable("503"),
+            "bad-posting": _board("b", "Software Engineer"),
+        },
+    )
+    by_target = {t["target"]: t for t in run_store.targets}
+    assert by_target["fine"]["ok"] is True
+    assert by_target["down"]["ok"] is False
+    assert by_target["down"]["error"] == "SourceUnavailable: 503"
+    assert by_target["bad-posting"]["ok"] is False
+    assert by_target["bad-posting"]["error"] == "1 posting(s) skipped"
+    assert result.status == "partial"

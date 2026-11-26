@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from app.discovery.rules import RelevanceVerdict
-from app.ingestion.ports import PersistOutcome
+from app.ingestion.ports import PersistOutcome, TargetWatermark
 from app.ingestion.results import PostingError
 from app.schemas.canonical import CanonicalPosting, RawPosting
 
@@ -134,6 +134,39 @@ class FakeRunStore:
         self.started: list[tuple[str, str]] = []
         self.finished: list[dict[str, Any]] = []
         self.errors: list[PostingError] = []
+        self.watermarks: dict[str, TargetWatermark] = {}
+        self.targets: list[dict[str, Any]] = []
+        self.known: set[str] = set()
+        self.known_asked: list[tuple[str, tuple[str, ...]]] = []
+
+    def target_watermarks(self, source_slug: str) -> dict[str, TargetWatermark]:
+        return dict(self.watermarks)
+
+    def known_keys(self, source_slug: str, fields: tuple[str, ...]) -> set[str]:
+        self.known_asked.append((source_slug, fields))
+        return set(self.known)
+
+    def record_target(
+        self,
+        source_slug: str,
+        target: str,
+        *,
+        started_at: dt.datetime,
+        ok: bool,
+        full: bool,
+        ruleset_version: str,
+        error: str | None,
+    ) -> None:
+        self.targets.append(
+            {
+                "target": target,
+                "started_at": started_at,
+                "ok": ok,
+                "full": full,
+                "ruleset_version": ruleset_version,
+                "error": error,
+            }
+        )
 
     @contextmanager
     def source_lock(self, source_slug: str) -> Iterator[bool]:

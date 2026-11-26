@@ -11,9 +11,11 @@ can touch `companies` / `jobs` / `source_postings`, a `FilteredPostingSink` only
 
 from __future__ import annotations
 
+import datetime as dt
 import enum
 import uuid
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.deduplication.identity import PostingIdentity
@@ -51,6 +53,13 @@ class FilteredPostingSink(Protocol):
     ) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class TargetWatermark:
+    """What the store remembers about one target (board) between runs."""
+
+    last_success_at: dt.datetime | None
+
+
 class RunStore(Protocol):
     def source_lock(self, source_slug: str) -> AbstractContextManager[bool]:
         """A per-source advisory lock. The bool says whether it was acquired;
@@ -60,6 +69,27 @@ class RunStore(Protocol):
     def start(self, *, source_slug: str, trigger: str) -> uuid.UUID: ...
 
     def record_error(self, run_id: uuid.UUID, error: PostingError) -> None: ...
+
+    def target_watermarks(self, source_slug: str) -> dict[str, TargetWatermark]:
+        """Per-target scan state for this source, keyed by target."""
+        ...
+
+    def known_keys(self, source_slug: str, fields: tuple[str, ...]) -> set[str]:
+        """Every posting this source has stored (kept or rejected), as the raw
+        payload's `fields` joined by "|". Postings missing a field are left out."""
+        ...
+
+    def record_target(
+        self,
+        source_slug: str,
+        target: str,
+        *,
+        started_at: dt.datetime,
+        ok: bool,
+        full: bool,
+        ruleset_version: str,
+        error: str | None,
+    ) -> None: ...
 
     def finish(
         self,
@@ -77,4 +107,5 @@ __all__ = [
     "PersistOutcome",
     "RunStore",
     "SourcePostingSink",
+    "TargetWatermark",
 ]

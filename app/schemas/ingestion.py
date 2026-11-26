@@ -41,6 +41,7 @@ class SourceRunResult(BaseModel):
     failed: int = 0
     targets: int = 0
     targets_failed: int = 0
+    targets_incremental: int = 0
     error_summary: str | None = None
 
 

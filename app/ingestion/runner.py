@@ -9,13 +9,24 @@ A source has many targets (boards). Each target is fetched on its own, with its
 own retries, `target_concurrency` at a time, and its postings are handled as
 soon as it finishes. A target that fails is one `fetch` error on the run - the
 run is `partial`, never `failed`, unless *every* target failed.
+
+Incremental runs (roadmap 1.5c): each target's last successful fetch is its own
+watermark, and it is fetched with `since = watermark - since_margin` plus
+`is_known` (what the store already holds) so a paging adapter can stop at the
+first page with nothing new. Only a
+target that has never been fetched successfully gets a full scan - there is no
+periodic re-scan, and a new ruleset judges new postings only (`incremental=False`,
+the CLI's `--full`, re-reads everything on purpose). A target that fails, or
+whose postings didn't all process, keeps its old watermark.
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from functools import partial
 
 from app.core.logging import get_logger
@@ -28,6 +39,7 @@ from app.ingestion.ports import (
     PersistOutcome,
     RunStore,
     SourcePostingSink,
+    TargetWatermark,
 )
 from app.ingestion.results import IngestionRunResult, PostingError
 from app.schemas.canonical import RawPosting
@@ -35,6 +47,10 @@ from app.sources.base import JobSource, SourceQuery
 from app.sources.errors import SourceError, SourceUnavailable
 
 log = get_logger("ingestion.runner")
+
+
+def _utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
 
 
 @dataclass
@@ -48,6 +64,11 @@ class IngestionRunner:
     fetch_retry_attempts: int = 3
     fetch_retry_backoff: float = 1.0
     target_concurrency: int = 8
+    incremental: bool = True
+    # Workday ages are whole days and its cutoff rounds up, so a posting newer than
+    # the watermark is always read; the margin only covers clock skew.
+    since_margin: dt.timedelta = dt.timedelta(hours=1)
+    clock: Callable[[], dt.datetime] = field(default=_utcnow)
 
     async def run(self, query: SourceQuery) -> IngestionRunResult:
         slug = self.source.slug
@@ -87,36 +108,82 @@ class IngestionRunner:
     async def _fetch_and_handle(
         self, query: SourceQuery, run_id: uuid.UUID, result: IngestionRunResult
     ) -> None:
+        slug = self.source.slug
         wanted = partial(title_could_match, ruleset=self.ruleset)
         gate = asyncio.Semaphore(max(1, self.target_concurrency))
+        targets = list(dict.fromkeys(query.targets))  # a repeated target is one board
+        watermarks = self.run_store.target_watermarks(slug) if self.incremental else {}
+        key_fields: tuple[str, ...] = getattr(self.source, "seen_key_fields", ())
+        known = (
+            self.run_store.known_keys(slug, key_fields)
+            if self.incremental and key_fields and watermarks
+            else set()
+        )
 
-        async def _one(target: str) -> tuple[str, list[RawPosting] | SourceError]:
+        async def _one(
+            target: str,
+        ) -> tuple[str, dt.datetime, dt.datetime | None, list[RawPosting] | SourceError]:
             async with gate:
+                started = self.clock()
+                since = self._since(watermarks.get(target))
                 try:
-                    return target, await self._fetch(
-                        SourceQuery(targets=[target], wanted_title=wanted)
+                    raws = await self._fetch(
+                        SourceQuery(
+                            targets=[target],
+                            wanted_title=wanted,
+                            since=since,
+                            # a first (full) scan reads everything
+                            is_known=known.__contains__ if since is not None else None,
+                        )
                     )
                 except SourceError as exc:
-                    return target, exc
+                    return target, started, since, exc
+                return target, started, since, raws
 
-        targets = list(dict.fromkeys(query.targets))  # a repeated target is one board
         result.targets = len(targets)
         for finished in asyncio.as_completed([_one(t) for t in targets]):
-            target, fetched = await finished
+            target, started, since, fetched = await finished
+            if since is not None:
+                result.targets_incremental += 1
             if isinstance(fetched, SourceError):
                 result.targets_failed += 1
                 error = PostingError("fetch", target, type(fetched).__name__, str(fetched))
                 result.errors.append(error)
                 self.run_store.record_error(run_id, error)
+                self._record_target(target, started, since, error=f"{error.error_type}: {fetched}")
                 log.warning(
                     "ingestion.target.fetch_failed",
-                    source=self.source.slug,
+                    source=slug,
                     target=target,
                     error=type(fetched).__name__,
                 )
                 continue
+            failed_before = result.failed
             for raw in fetched:
                 self._handle(raw, run_id, result)
+            skipped = result.failed - failed_before
+            self._record_target(
+                target, started, since, error=f"{skipped} posting(s) skipped" if skipped else None
+            )
+
+    def _since(self, mark: TargetWatermark | None) -> dt.datetime | None:
+        """The `since` hint for one target, or None for a full scan."""
+        if mark is None or mark.last_success_at is None:
+            return None
+        return mark.last_success_at - self.since_margin
+
+    def _record_target(
+        self, target: str, started: dt.datetime, since: dt.datetime | None, *, error: str | None
+    ) -> None:
+        self.run_store.record_target(
+            self.source.slug,
+            target,
+            started_at=started,
+            ok=error is None,
+            full=since is None,
+            ruleset_version=self.ruleset.version,
+            error=error,
+        )
 
     async def _fetch(self, query: SourceQuery) -> list[RawPosting]:
         async def _collect() -> list[RawPosting]:

@@ -19,13 +19,23 @@ list fields, and `parse()` falls back to the req id + a built URL for identity.
 The detail GET is also skipped when the caller's `SourceQuery.wanted_title`
 says the title is already a reject - at ~1,600 tenants that is most of the
 calls a run would otherwise make. Those postings are yielded list-fields-only.
+
+Incremental runs stop paging after the first page on which *every* posting is
+either already stored (`SourceQuery.is_known`, keyed tenant|site|externalPath)
+or older than `SourceQuery.since` by its `postedOn` ("Posted Today" / "Posted
+Yesterday" / "Posted 3 Days Ago" / "Posted 30+ Days Ago"). Workday lists
+newest-first, so the genuinely new postings come first. The "known" test is what
+keeps this short: `postedOn` is only whole days - and some tenants leave it
+empty or put a location in it - so by date alone a tenant posting hundreds a day
+would be re-read for two days' worth every run.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import math
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -48,6 +58,53 @@ _URL_RE = re.compile(
     r"https?://(?P<tenant>[^./]+)\.(?P<shard>wd\d+)\.myworkdayjobs\.com/wday/cxs/[^/]+/(?P<site>[^/?#]+)"
 )
 _REQ_TAIL_RE = re.compile(r"_([A-Za-z0-9][A-Za-z0-9-]*)$")
+_DAYS_AGO_RE = re.compile(r"posted\s+(\d+)(\+?)\s+days?\s+ago", re.IGNORECASE)
+
+
+def _age_days(posted_on: Any) -> int | None:
+    """Workday's `postedOn` -> whole days ago, or None if unreadable.
+    "30+ Days Ago" is 31: older than anything an incremental run asks for."""
+    text = str(posted_on or "").strip().lower()
+    if text == "posted today":
+        return 0
+    if text == "posted yesterday":
+        return 1
+    match = _DAYS_AGO_RE.search(text)
+    if match is None:
+        return None
+    return int(match.group(1)) + (1 if match.group(2) else 0)
+
+
+def _max_age_days(since: dt.datetime | None) -> int | None:
+    if since is None:
+        return None
+    return math.ceil((dt.datetime.now(tz=dt.UTC) - since).total_seconds() / 86400)
+
+
+def _seen_key(board: _Board, item: dict[str, Any]) -> str:
+    return f"{board.tenant}|{board.site}|{item.get('externalPath') or ''}"
+
+
+def _past_new(
+    board: _Board,
+    postings: list[dict[str, Any]],
+    max_age: int | None,
+    is_known: Callable[[str], bool] | None,
+) -> bool:
+    """True when nothing on this page is new: each posting is known or too old."""
+
+    def _old(item: dict[str, Any]) -> bool:
+        if max_age is not None:
+            age = _age_days(item.get("postedOn"))
+            if age is not None and age > max_age:
+                return True
+        return (
+            is_known is not None
+            and bool(item.get("externalPath"))
+            and is_known(_seen_key(board, item))
+        )
+
+    return (max_age is not None or is_known is not None) and all(_old(p) for p in postings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +165,7 @@ def _remote(remote_type: Any, location: str | None) -> bool | None:
 
 class WorkdaySource(BaseSource):
     slug: ClassVar[str] = "workday"
+    seen_key_fields: ClassVar[tuple[str, ...]] = ("_tenant", "_site", "externalPath")
 
     def _make_http(self) -> HttpClient:
         return HttpClient(rate_limit=TokenBucket(rate=5.0, capacity=10.0))
@@ -118,6 +176,7 @@ class WorkdaySource(BaseSource):
             seen = 0
             offset = 0
             total: int | None = None
+            max_age = _max_age_days(query.since)
             while seen < _MAX_POSTINGS:
                 page = await self._http.post_json(
                     f"{board.base}/jobs", json_body={**_LIST_BODY, "offset": offset}
@@ -145,6 +204,9 @@ class WorkdaySource(BaseSource):
                     yield await self._one(board, item, fetch_detail=wanted)
                 offset += len(postings)
                 if len(postings) < _PAGE or (total is not None and offset >= total):
+                    break
+                if _past_new(board, postings, max_age, query.is_known):
+                    log.debug("sources.workday.past_new", target=target, offset=offset)
                     break
 
     async def _one(

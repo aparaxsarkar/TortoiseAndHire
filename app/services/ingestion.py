@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select, union
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -35,16 +35,17 @@ from app.db.repositories import (
     JobRepository,
     SourcePostingRepository,
     SourceRepository,
+    TargetScanRepository,
     UpsertOutcome,
 )
 from app.db.session import session_scope
 from app.deduplication.identity import PostingIdentity
 from app.discovery.rules import RelevanceVerdict
 from app.discovery.ruleset import Ruleset, load_ruleset
-from app.ingestion.ports import PersistOutcome
+from app.ingestion.ports import PersistOutcome, TargetWatermark
 from app.ingestion.results import IngestionRunResult, PostingError, RunStatusName
 from app.ingestion.runner import IngestionRunner
-from app.models import IngestionError, IngestionRun, Job, Source
+from app.models import FilteredPosting, IngestionError, IngestionRun, Job, Source, SourcePosting
 from app.models.enums import RunStatus, RunTrigger
 from app.schemas.canonical import CanonicalPosting
 from app.schemas.ingestion import IngestionReport, IngestionRunSummary, SourceRunResult
@@ -154,12 +155,21 @@ class RepositorySourcePostingSink:
 
 
 class RepositoryFilteredPostingSink:
-    """Writes the reject ledger for one source. Never touches `jobs`."""
+    """Writes the reject ledger for one source. Never touches `jobs`.
+
+    A reject already in the ledger with the same ruleset version and reasons is
+    not written again: at ~240k rejects per run that would be nearly all of a
+    run's writes, for no new information. (Its `last_seen_at` therefore means
+    "last re-judged", not "last fetched".) The known verdicts are loaded once,
+    on the first record.
+    """
 
     def __init__(self, session: Session, *, source_id: int) -> None:
         self.session = session
         self.source_id = source_id
         self._filtered = FilteredPostingRepository(session)
+        self._known: dict[str, tuple[str, list[str]]] | None = None
+        self.skipped_unchanged = 0
 
     def record(
         self,
@@ -169,6 +179,12 @@ class RepositoryFilteredPostingSink:
         verdict: RelevanceVerdict,
         raw_payload: dict[str, Any],
     ) -> None:
+        if self._known is None:
+            self._known = self._filtered.known_verdicts(source_id=self.source_id)
+        verdict_key = (verdict.ruleset_version, verdict.reasons)
+        if self._known.get(identity.dedup_key) == verdict_key:
+            self.skipped_unchanged += 1
+            return
         with self.session.begin_nested():
             self._filtered.upsert(
                 source_id=self.source_id,
@@ -181,6 +197,7 @@ class RepositoryFilteredPostingSink:
                 ruleset_version=verdict.ruleset_version,
                 raw_payload=raw_payload,
             )
+        self._known[identity.dedup_key] = verdict_key
 
 
 class RepositoryRunStore:
@@ -188,6 +205,58 @@ class RepositoryRunStore:
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        self._targets = TargetScanRepository(session)
+        self._source_ids: dict[str, int] = {}
+
+    def _source_id(self, source_slug: str) -> int:
+        if source_slug not in self._source_ids:
+            self._source_ids[source_slug] = self.session.execute(
+                select(Source.id).where(Source.slug == source_slug)
+            ).scalar_one()
+        return self._source_ids[source_slug]
+
+    def target_watermarks(self, source_slug: str) -> dict[str, TargetWatermark]:
+        states = self._targets.states(source_id=self._source_id(source_slug))
+        return {target: TargetWatermark(s.last_success_at) for target, s in states.items()}
+
+    def known_keys(self, source_slug: str, fields: tuple[str, ...]) -> set[str]:
+        if not fields:
+            return set()
+        source_id = self._source_id(source_slug)
+
+        def _keys(model: type[SourcePosting] | type[FilteredPosting]) -> Any:
+            parts = [model.raw_payload[f].astext for f in fields]
+            return select(func.concat_ws("|", *parts).label("key")).where(
+                and_(model.source_id == source_id, *(p.is_not(None) for p in parts))
+            )
+
+        rows = self.session.execute(union(_keys(SourcePosting), _keys(FilteredPosting)))
+        return {key for (key,) in rows}
+
+    def record_target(
+        self,
+        source_slug: str,
+        target: str,
+        *,
+        started_at: dt.datetime,
+        ok: bool,
+        full: bool,
+        ruleset_version: str,
+        error: str | None,
+    ) -> None:
+        source_id = self._source_id(source_slug)
+        if ok:
+            self._targets.record_success(
+                source_id=source_id,
+                target=target,
+                started_at=started_at,
+                ruleset_version=ruleset_version,
+                full=full,
+            )
+        else:
+            self._targets.record_failure(
+                source_id=source_id, target=target, started_at=started_at, error=error or ""
+            )
 
     @contextmanager
     def source_lock(self, source_slug: str) -> Iterator[bool]:
@@ -201,10 +270,9 @@ class RepositoryRunStore:
         yield acquired
 
     def start(self, *, source_slug: str, trigger: str) -> uuid.UUID:
-        source_id = self.session.execute(
-            select(Source.id).where(Source.slug == source_slug)
-        ).scalar_one()
-        run = IngestionRun(source_id=source_id, trigger=trigger, status=RunStatus.RUNNING.value)
+        run = IngestionRun(
+            source_id=self._source_id(source_slug), trigger=trigger, status=RunStatus.RUNNING.value
+        )
         self.session.add(run)
         self.session.flush()
         return run.id
@@ -283,7 +351,9 @@ class IngestionService:
         *,
         targets: Sequence[str],
         trigger: str = RunTrigger.SCHEDULED.value,
+        full: bool = False,
     ) -> SourceRunResult:
+        """`full=True` ignores every target's watermark (roadmap 1.5c)."""
         source = self._source_factory(slug)  # raises SourceError for an unknown slug
         try:
             with self._session_factory() as session:
@@ -300,6 +370,7 @@ class IngestionService:
                     run_store=RepositoryRunStore(session),
                     trigger=trigger,
                     target_concurrency=self._settings.ingest_target_concurrency,
+                    incremental=not full,
                 )
                 result = await runner.run(SourceQuery(targets=list(targets)))
             return _to_dto(result)
@@ -311,6 +382,7 @@ class IngestionService:
         *,
         plan: Mapping[str, Sequence[str]],
         trigger: str = RunTrigger.SCHEDULED.value,
+        full: bool = False,
     ) -> IngestionReport:
         """Run every source in `plan` ({slug: targets}), side by side - they are
         different hosts with their own rate limits and their own transactions.
@@ -319,7 +391,7 @@ class IngestionService:
 
         async def _one(slug: str, targets: Sequence[str]) -> SourceRunResult:
             try:
-                return await self.run_source(slug, targets=targets, trigger=trigger)
+                return await self.run_source(slug, targets=targets, trigger=trigger, full=full)
             except Exception as exc:
                 log.exception("ingestion.service.source_failed", source=slug)
                 return SourceRunResult(

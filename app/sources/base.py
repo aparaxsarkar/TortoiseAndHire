@@ -11,6 +11,7 @@ rather than lose a whole batch.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import AsyncIterator, Callable
 from typing import ClassVar, Protocol, Self, runtime_checkable
 
@@ -42,14 +43,24 @@ __all__ = [
 class SourceQuery(BaseModel):
     """What to pull. `targets` is Greenhouse board tokens / Lever account slugs.
 
-    `wanted_title` is an optional hint from the caller: an adapter that pays an
-    extra request per posting (Workday's detail page) may skip that request when
-    it returns False for the title. The posting must still be yielded - the hint
-    saves a call, it never decides what is kept.
+    Two optional hints from the caller - they save requests, they never decide
+    what is kept:
+
+    - `wanted_title`: an adapter that pays an extra request per posting
+      (Workday's detail page) may skip it when this returns False for the title.
+      The posting must still be yielded.
+    - `since`: only postings newer than this are needed. An adapter that pages
+      newest-first (Workday) may stop paging once it is past it; adapters that
+      get a whole board in one response ignore it.
+    - `is_known`: whether a posting was stored by an earlier run, asked with the
+      key built from the adapter's `seen_key_fields` (joined by "|"). A paging
+      adapter may stop once a whole page is already known.
     """
 
     targets: list[str]
     wanted_title: Callable[[str], bool] | None = Field(default=None, exclude=True)
+    since: dt.datetime | None = None
+    is_known: Callable[[str], bool] | None = Field(default=None, exclude=True)
 
 
 @runtime_checkable
@@ -73,6 +84,9 @@ class BaseSource:
     """
 
     slug: ClassVar[str]
+    # Raw-payload fields that identify a posting to `SourceQuery.is_known`;
+    # empty = the adapter never asks (it gets whole boards in one response).
+    seen_key_fields: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, http: HttpClient | None = None) -> None:
         self._http = http if http is not None else self._make_http()

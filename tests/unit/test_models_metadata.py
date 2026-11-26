@@ -16,6 +16,7 @@ TABLES = {
     "ingestion_runs",
     "ingestion_errors",
     "application_import_runs",
+    "target_scans",
 }
 
 

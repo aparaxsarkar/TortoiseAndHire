@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +13,7 @@ from app.sources import JobSource, workday
 from app.sources.base import SourceQuery
 from app.sources.errors import SourceError, SourcePayloadError, SourceUnavailable
 from app.sources.http import HttpClient
-from app.sources.workday import WorkdaySource, _parse_date, _parse_target, _remote
+from app.sources.workday import WorkdaySource, _age_days, _parse_date, _parse_target, _remote
 
 TARGET = "acme:wd5:CareerSite"
 BASE = "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/CareerSite"
@@ -311,3 +312,121 @@ async def test_unwanted_titles_skip_the_detail_call_but_are_still_yielded(
     assert raws[1].payload["_detail"] is None
     # a list-only posting still parses (identity from the req id + built URL)
     assert src.parse(raws[1]).title == "Staff Data Engineer"
+
+
+@pytest.mark.parametrize(
+    ("posted_on", "days"),
+    [
+        ("Posted Today", 0),
+        ("Posted Yesterday", 1),
+        ("Posted 3 Days Ago", 3),
+        ("posted 1 day ago", 1),
+        ("Posted 30+ Days Ago", 31),
+        ("", None),
+        (None, None),
+        ("Publicado hoy", None),  # not English: unknown, never "old"
+    ],
+)
+def test_age_days(posted_on: str | None, days: int | None) -> None:
+    assert _age_days(posted_on) == days
+
+
+def _dated_page(start: int, ages: list[str]) -> dict[str, Any]:
+    return {
+        "total": 1000 if start == 0 else 0,
+        "jobPostings": [
+            {"title": f"R{start + i}", "externalPath": f"/job/x/R_{start + i}", "postedOn": age}
+            for i, age in enumerate(ages)
+        ],
+    }
+
+
+async def _fetch_since(
+    pages: list[dict[str, Any]],
+    since: dt.datetime | None,
+    known: set[str] | None = None,
+) -> int:
+    respx.post(LIST).mock(side_effect=[httpx.Response(200, json=p) for p in pages])
+    src = _source()
+    query = SourceQuery(
+        targets=[TARGET],
+        wanted_title=lambda _t: False,
+        since=since,
+        is_known=known.__contains__ if known is not None else None,
+    )
+    try:
+        return len([raw async for raw in src.fetch(query)])
+    finally:
+        await src.aclose()
+
+
+TWO_DAYS_AGO = dt.datetime.now(tz=dt.UTC) - dt.timedelta(days=2)
+
+
+@respx.mock
+async def test_since_stops_paging_after_a_page_that_is_entirely_older() -> None:
+    pages = [
+        _dated_page(0, ["Posted Today"] * 10 + ["Posted 2 Days Ago"] * 10),
+        # The cutoff rounds up (2 days + a few seconds -> 3), the safe direction:
+        _dated_page(20, ["Posted 3 Days Ago"] * 20),  # not past it yet
+        _dated_page(40, ["Posted 4 Days Ago"] * 20),  # entirely older -> stop after this page
+        _dated_page(60, ["Posted 5 Days Ago"] * 20),
+    ]
+    assert await _fetch_since(pages, TWO_DAYS_AGO) == 60
+
+
+@respx.mock
+async def test_one_stray_old_posting_or_an_unreadable_date_does_not_stop_paging() -> None:
+    pages = [
+        _dated_page(0, ["Posted 30+ Days Ago"] + ["Posted Today"] * 19),
+        _dated_page(20, ["Posted 9 Days Ago"] * 19 + [""]),
+        _dated_page(40, ["Posted 9 Days Ago"] * 5),  # a short last page ends it anyway
+    ]
+    assert await _fetch_since(pages, TWO_DAYS_AGO) == 45
+
+
+@respx.mock
+async def test_without_since_every_page_is_read() -> None:
+    pages = [
+        _dated_page(0, ["Posted 30+ Days Ago"] * 20),
+        _dated_page(20, ["Posted 30+ Days Ago"] * 20),
+        _dated_page(40, ["Posted 30+ Days Ago"] * 3),
+    ]
+    assert await _fetch_since(pages, None) == 43
+
+
+def _keys(start: int, count: int) -> set[str]:
+    """The `is_known` keys of `_dated_page(start, ...)`'s first `count` postings."""
+    tenant, _shard, site = TARGET.split(":")
+    return {f"{tenant}|{site}|/job/x/R_{start + i}" for i in range(count)}
+
+
+@respx.mock
+async def test_paging_stops_after_the_first_page_with_nothing_new() -> None:
+    # a big tenant: everything is "Today", so dates alone would read all four pages
+    pages = [_dated_page(o, ["Posted Today"] * 20) for o in (0, 20, 40, 60)]
+    known = _keys(0, 60) - _keys(0, 3)  # three new postings at the top
+    assert await _fetch_since(pages, TWO_DAYS_AGO, known) == 40
+
+
+@respx.mock
+async def test_known_or_old_together_end_the_new_part() -> None:
+    pages = [
+        _dated_page(0, ["Posted Today"] * 20),
+        _dated_page(20, ["Posted Today"] * 10 + ["Posted 9 Days Ago"] * 10),
+        _dated_page(40, ["Posted 9 Days Ago"] * 20),
+    ]
+    known = _keys(20, 10)  # page 2: half known, half old -> nothing new there
+    assert await _fetch_since(pages, TWO_DAYS_AGO, known) == 40
+
+
+@respx.mock
+async def test_a_tenant_without_readable_dates_stops_at_known_postings() -> None:
+    pages = [_dated_page(o, [None] * 20) for o in (0, 20, 40)]  # type: ignore[list-item]
+    assert await _fetch_since(pages, TWO_DAYS_AGO, _keys(20, 40)) == 40
+
+
+def test_seen_key_fields_match_what_the_adapter_asks() -> None:
+    raw_like = {"_tenant": "acme", "_site": "External", "externalPath": "/job/x/R_1"}
+    key = "|".join(str(raw_like[f]) for f in WorkdaySource.seen_key_fields)
+    assert key == "acme|External|/job/x/R_1"

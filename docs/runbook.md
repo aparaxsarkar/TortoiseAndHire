@@ -88,8 +88,22 @@ needs nothing beyond `make up`.
 ```bash
 make ingest                      # every source in config/sources.yml
 make ingest s=greenhouse         # just one
+python -m scripts.run_ingestion --full    # ignore the per-board watermarks: rescan everything
 python -m scripts.run_ingestion --json    # machine-readable report, same data
 ```
+
+**Runs are incremental per board.** `target_scans` remembers each board's last
+successful fetch. Workday boards (the slow ones — they page) are read newest
+first and stop at the first page with nothing new: every posting on it is already
+in the database, or older than the watermark minus an hour; Greenhouse / Lever / Ashby / SimplifyJobs return
+a whole board per request, so they're always read in full but unchanged rejects
+aren't re-written. Reading back to the board's *own* last success means jobs
+posted while the laptop was off are never skipped. Only a board that has never
+been fetched successfully gets a full scan — there is no periodic re-scan, and a
+new ruleset judges new postings only. `--full` re-reads everything on purpose
+(a full Workday pass is ~2¼ h: ~505k open postings, 20 per request, 5 req/s).
+"New since the last run" for the
+apply side is simply `source_postings.created_at` after that run started.
 
 This is `scripts/run_ingestion.py`, run directly against whatever
 `DATABASE_URL` your `.env` points at (local Postgres). It tags each run

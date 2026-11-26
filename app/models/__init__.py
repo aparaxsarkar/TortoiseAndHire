@@ -14,6 +14,7 @@ from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
 from app.models.source import Source
 from app.models.source_posting import SourcePosting
+from app.models.target_scan import TargetScan
 
 __all__ = [
     "Application",
@@ -26,4 +27,5 @@ __all__ = [
     "Job",
     "Source",
     "SourcePosting",
+    "TargetScan",
 ]
