@@ -52,3 +52,34 @@ See the reference note `docs/reference/relevance-and-fit-rubric.md`.
 - Experience parsing is heuristic and biased toward `None` (keep): a bare "5 years"
   with no qualifier and no "experience" nearby is treated as ambiguous, not a
   requirement.
+
+## Addendum — 2026-11-26: ruleset `2026-11-26.a`, measured against live boards
+
+Probing the configured boards (769 live postings, read-only) with ruleset
+`2026-09-07.a` kept **5**. The location gate was the main culprit: ATS feeds
+rarely spell out the country ("San Francisco, CA | New York City, NY",
+"Hybrid - San Francisco"), so almost every US posting failed a substring match
+on `united states` / `usa`. Two title gaps compounded it: whole role families
+were missing (`machine learning …`, `research scientist`, `software development
+engineer`, CV/perception, front/back/full-stack), and `staff` rejected "Member of
+Technical Staff", a regular engineering title at several AI labs.
+
+Changes, all config-driven and opt-in through two new `Ruleset` fields:
+
+- `match_us_states: true` — a location also counts as US when it names a state
+  (`, CA`, "Texas"), "US"/"U.S.", or a major US tech hub ("San Francisco").
+  **In this mode "remote always passes" is narrowed**: a posting flagged remote
+  whose location text names only a non-US place ("Hybrid (UK)") is excluded —
+  the text decides; a remote posting with US or no location text still passes.
+  With the flag off, behaviour is exactly as before.
+- `seniority_exempt_phrases: [member of technical staff]` — removed from the
+  title before the seniority-token check; "Staff Software Engineer" and "Senior
+  Member of Technical Staff" are still excluded.
+- `target_functions` gains the missing families; `platform engineer` was tried
+  and dropped (it pulled in IT client-platform roles, and "Software Engineer,
+  Platform" already matches).
+
+Result on the same 769 postings: **40 kept**, spot-checked by hand. Known
+limitation: a location string containing "remote" plus a non-US region
+("Remote - Europe") still passes via the `remote` location entry; the Phase 2
+eligibility/fit stages (`docs/roadmap.md`) are where that gets caught.

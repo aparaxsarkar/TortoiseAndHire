@@ -1,6 +1,6 @@
 # The relevance ruleset (ADR-0009). Checked in, not a secret. Version-stamped so
 # a change is visible in filtered_postings and so a newer ruleset can be replayed.
-version: "2026-09-07.a"
+version: "2026-11-26.a"
 
 # Reject if the job description's stated minimum experience exceeds this.
 max_experience_years: 3
@@ -20,6 +20,34 @@ target_functions:
   - ml platform
   - ml infrastructure
   - research engineer
+  # 2026-11-26.a: gaps found by probing live boards, plus the CV / research track.
+  - machine learning           # ML infrastructure engineer, ML researcher, ML scientist
+  - software development engineer   # Amazon-style "SDE"
+  - member of technical staff
+  - research scientist
+  - computer vision
+  - perception
+  - deep learning
+  - nlp engineer
+  - llm engineer
+  - ai researcher
+  - ml researcher
+  - applied research
+  - infrastructure engineer
+  - performance engineer
+  - site reliability engineer
+  - forward deployed engineer
+  - forward-deployed engineer
+  - product engineer
+  - backend engineer
+  - back end engineer
+  - back-end engineer
+  - frontend engineer
+  - front end engineer
+  - front-end engineer
+  - full stack
+  - full-stack
+  - fullstack
 
 # Corroborating "this is early-career" signals in the title. Not required to
 # keep a posting, but their absence marks the match "weak".
@@ -47,9 +75,19 @@ exclude_title_tokens:
   - vp
   - recruiter
 
+# Removed from the title before the seniority check: in these, an excluded
+# token isn't a level ("Member of Technical Staff" is a regular engineer title).
+seniority_exempt_phrases:
+  - member of technical staff
+
 # Optional. Dumb string / region match against the posting's location fields;
 # never infers work authorisation, visa, or sponsorship. Remote always passes.
 locations:
   - united states
   - usa
   - remote
+# ATS feeds rarely spell out the country ("San Francisco, CA | New York City, NY",
+# "Hybrid - San Francisco"). Without this, almost every US posting was rejected as
+# location_excluded. Also tightens "remote always passes": a posting flagged
+# remote whose location names only a non-US place ("Hybrid (UK)") is excluded.
+match_us_states: true

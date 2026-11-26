@@ -46,11 +46,89 @@ def _is_internship(posting: CanonicalPosting, title_norm: str) -> bool:
     return re.search(r"\bintern(ship)?\b", title_norm) is not None
 
 
-def _location_ok(posting: CanonicalPosting, locations: list[str]) -> bool:
-    if posting.remote is True:
-        return True
-    haystack = " ".join(
-        part.lower()
+_US_STATE_CODES = [
+    "AL",
+    "AK",
+    "AZ",
+    "AR",
+    "CA",
+    "CO",
+    "CT",
+    "DE",
+    "DC",
+    "FL",
+    "GA",
+    "HI",
+    "ID",
+    "IL",
+    "IN",
+    "IA",
+    "KS",
+    "KY",
+    "LA",
+    "ME",
+    "MD",
+    "MA",
+    "MI",
+    "MN",
+    "MS",
+    "MO",
+    "MT",
+    "NE",
+    "NV",
+    "NH",
+    "NJ",
+    "NM",
+    "NY",
+    "NC",
+    "ND",
+    "OH",
+    "OK",
+    "OR",
+    "PA",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VT",
+    "VA",
+    "WA",
+    "WV",
+    "WI",
+    "WY",
+]
+_US_STATE_NAMES = (
+    "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|"
+    "district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|"
+    "kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|"
+    "missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|"
+    "north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|"
+    "south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|"
+    "west virginia|wisconsin|wyoming"
+)
+# Hubs that ATS feeds often list without a state ("Hybrid - San Francisco").
+# Only unambiguous names - no Cambridge, Durham, London (Ontario), etc.
+_US_CITY_NAMES = (
+    "san francisco|bay area|silicon valley|seattle|boston|austin|chicago|los angeles|"
+    "san jose|san diego|palo alto|mountain view|sunnyvale|menlo park|redwood city|"
+    "santa clara|redmond|bellevue|denver|boulder|atlanta|pittsburgh|philadelphia|"
+    "nyc|brooklyn|manhattan|jersey city|princeton|salt lake city|miami|dallas|houston|"
+    "raleigh|ann arbor|madison|minneapolis|detroit|phoenix|nashville"
+)
+# Case-sensitive on purpose: "San Francisco, CA" / "Remote - US", not "ca" or "us".
+_US_CODE_RE = re.compile(rf",\s*(?:{'|'.join(_US_STATE_CODES)})\b|\bUS\b|\bU\.S\.(?!\w)")
+_US_NAME_RE = re.compile(rf"\b(?:{_US_STATE_NAMES}|{_US_CITY_NAMES})\b")
+
+
+def _names_a_us_place(text: str) -> bool:
+    return _US_CODE_RE.search(text) is not None or _US_NAME_RE.search(text.lower()) is not None
+
+
+def _location_ok(posting: CanonicalPosting, ruleset: Ruleset) -> bool:
+    text = " ".join(
+        part
         for part in (
             posting.location_raw,
             posting.location_city,
@@ -59,9 +137,22 @@ def _location_ok(posting: CanonicalPosting, locations: list[str]) -> bool:
         )
         if part
     )
-    if not haystack:
+    if posting.remote is True and not (ruleset.match_us_states and text):
+        # Remote passes - except in US-matching mode when the feed also names a
+        # place: "Hybrid (UK)" flagged remote is still a UK job. Then the text decides.
+        return True
+    if not text:
         return True  # unknown location -> keep (bias)
-    return any(loc.lower() in haystack for loc in locations)
+    if ruleset.match_us_states and _names_a_us_place(text):
+        return True
+    haystack = text.lower()
+    return any(loc.lower() in haystack for loc in ruleset.locations or ())
+
+
+def _strip_exempt_phrases(title_norm: str, phrases: list[str]) -> str:
+    for phrase in phrases:
+        title_norm = title_norm.replace(_norm(phrase), " ")
+    return title_norm
 
 
 def evaluate(posting: CanonicalPosting, ruleset: Ruleset) -> RelevanceVerdict:
@@ -74,8 +165,10 @@ def evaluate(posting: CanonicalPosting, ruleset: Ruleset) -> RelevanceVerdict:
     )
     signals["matched_function"] = matched_function
 
+    seniority_title = _strip_exempt_phrases(title_norm, ruleset.seniority_exempt_phrases)
     detected_seniority = next(
-        (tok for tok in ruleset.exclude_title_tokens if _title_has_word(title_norm, tok)), None
+        (tok for tok in ruleset.exclude_title_tokens if _title_has_word(seniority_title, tok)),
+        None,
     )
     signals["detected_seniority"] = detected_seniority
 
@@ -96,7 +189,7 @@ def evaluate(posting: CanonicalPosting, ruleset: Ruleset) -> RelevanceVerdict:
         reasons.append("experience_over_threshold")
     if internship and not ruleset.include_internships:
         reasons.append("internship_excluded")
-    if ruleset.locations and not _location_ok(posting, ruleset.locations):
+    if ruleset.locations and not _location_ok(posting, ruleset):
         reasons.append("location_excluded")
 
     matched = not reasons

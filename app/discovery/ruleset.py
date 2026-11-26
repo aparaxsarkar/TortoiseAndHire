@@ -20,9 +20,16 @@ class Ruleset(BaseModel):
     target_functions: list[str]
     target_levels: list[str] = Field(default_factory=list)
     exclude_title_tokens: list[str] = Field(default_factory=list)
+    # Phrases removed from the title before the seniority check, for titles where
+    # an excluded token isn't a level ("Member of Technical Staff" isn't "staff").
+    seniority_exempt_phrases: list[str] = Field(default_factory=list)
     max_experience_years: int = 3
     include_internships: bool = False
     locations: list[str] | None = None
+    # Also count a location as the United States when it names a US state
+    # ("San Francisco, CA", "Austin, Texas") or "US" / "U.S." - ATS feeds rarely
+    # spell out the country.
+    match_us_states: bool = False
 
 
 def load_ruleset(path: str | Path) -> Ruleset:

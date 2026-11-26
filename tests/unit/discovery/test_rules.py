@@ -180,3 +180,98 @@ def test_multiple_reasons_are_all_reported(ruleset: Ruleset) -> None:
 def test_ruleset_version_is_carried_through(ruleset: Ruleset) -> None:
     v = evaluate(posting(title="Software Engineer"), ruleset)
     assert v.ruleset_version == ruleset.version
+
+
+# --- 2026-11-26.a: gaps found by probing live boards ---------------------------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Machine Learning Infrastructure Engineer, Safeguards Research",
+        "Software Development Engineer I",
+        "Member of Technical Staff, Financial Data",
+        "Research Scientist, Interpretability",
+        "Computer Vision Engineer",
+        "Perception Engineer, Autonomy",
+        "Deep Learning Engineer",
+        "Performance Engineer, Inference Systems",
+        "Forward Deployed Engineer",
+        "Front End Engineer, Marketing",
+        "Full Stack Engineer",
+        "Product Engineer",
+    ],
+)
+def test_newly_targeted_titles_are_kept(ruleset: Ruleset, title: str) -> None:
+    v = evaluate(posting(title=title, location_raw="San Francisco, CA"), ruleset)
+    assert v.matched is True, v.reasons
+
+
+def test_member_of_technical_staff_is_not_a_seniority_level(ruleset: Ruleset) -> None:
+    v = evaluate(posting(title="Member of Technical Staff"), ruleset)
+    assert v.signals["detected_seniority"] is None
+    assert v.matched is True
+
+
+def test_staff_is_still_excluded_outside_the_exempt_phrase(ruleset: Ruleset) -> None:
+    v = evaluate(posting(title="Staff Software Engineer"), ruleset)
+    assert v.reasons == ["seniority_excluded"]
+    v = evaluate(posting(title="Senior Member of Technical Staff"), ruleset)
+    assert v.reasons == ["seniority_excluded"]
+
+
+def test_non_engineering_titles_stay_rejected(ruleset: Ruleset) -> None:
+    for title in ("Customer Support Engineer", "IT Systems Engineer", "Security Engineer, Cloud"):
+        assert evaluate(posting(title=title), ruleset).reasons == ["title_not_target"]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "San Francisco, CA",
+        "San Francisco, CA | New York City, NY | Seattle, WA",
+        "New York City, NY; San Francisco, CA",
+        "Austin, Texas",
+        "Remote - US",
+        "Washington, D.C.",
+        "Boston, MA, United States",
+    ],
+)
+def test_us_locations_without_the_country_name_pass(ruleset: Ruleset, location: str) -> None:
+    v = evaluate(posting(location_raw=location, remote=False), ruleset)
+    assert "location_excluded" not in v.reasons
+
+
+@pytest.mark.parametrize(
+    "location", ["London, UK", "Zürich, CH", "Toronto, ON", "Bengaluru, India"]
+)
+def test_non_us_locations_are_still_excluded(ruleset: Ruleset, location: str) -> None:
+    v = evaluate(posting(location_raw=location, remote=False), ruleset)
+    assert v.reasons == ["location_excluded"]
+
+
+def test_us_state_matching_is_off_unless_the_ruleset_asks() -> None:
+    rs = Ruleset(version="t", target_functions=["software engineer"], locations=["united states"])
+    v = evaluate(posting(title="Software Engineer", location_raw="San Francisco, CA"), rs)
+    assert v.reasons == ["location_excluded"]
+
+
+def test_us_hub_city_without_a_state_passes(ruleset: Ruleset) -> None:
+    v = evaluate(posting(location_raw="Hybrid - San Francisco", remote=False), ruleset)
+    assert "location_excluded" not in v.reasons
+
+
+def test_remote_flag_does_not_rescue_a_non_us_location_in_us_mode(ruleset: Ruleset) -> None:
+    v = evaluate(posting(location_raw="Hybrid (UK)", remote=True), ruleset)
+    assert v.reasons == ["location_excluded"]
+
+
+def test_remote_flag_with_a_us_or_blank_location_passes_in_us_mode(ruleset: Ruleset) -> None:
+    assert evaluate(posting(location_raw="Remote (US)", remote=True), ruleset).matched
+    assert evaluate(posting(location_raw="Remote", remote=True), ruleset).matched
+    assert evaluate(posting(remote=True), ruleset).matched  # no location text at all
+
+
+def test_platform_keyword_no_longer_pulls_in_it_roles(ruleset: Ruleset) -> None:
+    v = evaluate(posting(title="IT Systems Engineer, Client Platform Engineer, ChromeOS"), ruleset)
+    assert v.reasons == ["title_not_target"]
