@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards check-profile docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile docker-build clean
 
 install:
 	pip install -e ".[dev]"
@@ -44,6 +44,19 @@ ingest:
 
 discover-boards:
 	python -m scripts.discover_boards $(a)
+
+# The scheduled discovery run (launchd, every 4 h) - run these from the venv.
+schedule-install:
+	python -m scripts.schedule install
+
+schedule-remove:
+	python -m scripts.schedule remove
+
+schedule-status:
+	python -m scripts.schedule status
+
+schedule-run-now:
+	python -m scripts.schedule run-now
 
 check-profile:
 	python -m scripts.check_profile

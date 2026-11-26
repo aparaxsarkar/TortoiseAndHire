@@ -5,11 +5,11 @@ or a subset).
     python -m scripts.run_ingestion greenhouse     # just one
     python -m scripts.run_ingestion --json         # machine-readable report
 
-This is the manual entry point for the personal instance - run it from your
-laptop against local Postgres whenever you want (`make ingest`, or
-`make ingest s=greenhouse`); there is no scheduled ingestion for personal use
-(ADR-0006 addendum). The `ingest` GitHub Actions workflow calls this same
-script for the public demo, explicitly with `--trigger scheduled`.
+Run it by hand against local Postgres (`make ingest`, or `make ingest
+s=greenhouse`); the personal instance also runs it every 4 hours from launchd
+(`scripts/scheduled_ingest.sh`, `make schedule-install`). The `ingest` GitHub
+Actions workflow calls this same script for the public demo. Both scheduled
+callers pass `--trigger scheduled`.
 
 Needs `DATABASE_URL` (and the `sources` rows seeded - run `scripts.seed_sources`
 first). Exits non-zero if any source's run ends `failed`.
@@ -90,7 +90,7 @@ def main() -> None:
         "--full",
         action="store_true",
         help="scan every board in full, ignoring the per-board watermarks "
-        "(a board with no watermark, a changed ruleset, or no full scan in 24h is full anyway)",
+        "(a board that has never been scanned successfully is full anyway)",
     )
     args = parser.parse_args()
 

@@ -110,6 +110,36 @@ This is `scripts/run_ingestion.py`, run directly against whatever
 `trigger=cli` in `ingestion_runs` — the same script is what `ingest.yml` calls
 for the demo, just with `--trigger scheduled` and the demo's own env.
 
+### Scheduled discovery (every 4 hours)
+
+```bash
+make schedule-install    # launchd agent: every 4 h + at login; first run starts now
+make schedule-status     # loaded? last exit code, tail of the latest run's log
+make schedule-run-now    # an extra run right away
+make schedule-remove     # uninstall
+```
+
+Run these from the activated venv — its path is written into the agent
+(`~/Library/LaunchAgents/com.tortoiseandhire.ingest.plist`). Each run is
+`scripts/scheduled_ingest.sh`: start Docker Desktop if it's down (waits up to
+5 min), `docker compose up -d postgres` and wait for it, then
+`run_ingestion --trigger scheduled`. launchd catches up after sleep (a run
+missed with the lid closed fires on wake, once) and never starts a second copy
+while one is still going. A normal run takes ~12 min.
+
+- **Logs:** `~/Library/Logs/TortoiseAndHire/ingest-<time>.log` (+ `.json`
+  report), one pair per run, deleted after 14 days. `launchd.log` there only
+  gets errors from before the wrapper starts.
+- **Failures:** Docker not starting, Postgres not ready, or a source ending
+  `failed` → a macOS notification with the log's path. A few dead boards make
+  a run `partial`, which is normal and doesn't notify.
+- **Repo location:** macOS doesn't let a background job read
+  `~/Library/CloudStorage` (OneDrive, iCloud Drive …) — the job fails with
+  `Operation not permitted` / exit 126. Keep the repo elsewhere (it lives in
+  `~/Code/TortoiseAndHire`) and re-run `make schedule-install` after moving it.
+- **After `git pull` with a new migration:** `make migrate` — the scheduled
+  run doesn't migrate; until then it fails and notifies.
+
 ### Add boards
 
 ```bash
