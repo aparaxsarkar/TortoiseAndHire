@@ -49,11 +49,11 @@ with what was sent, so callback rates can be measured per resume / source.
 
 | # | Step | Done when |
 |---|---|---|
-| 1.1 | Local Postgres that's always up (Docker Desktop on login, or Postgres.app); `make migrate && make seed` | integration tests run (not skip) and pass |
+| 1.1 ✓ | Local Postgres that's always up: Docker Desktop, `restart: unless-stopped`, `make migrate && make seed`; tests forced onto a `*_test` database (auto-created) so they can never touch the personal one | integration tests run (not skip) and pass; personal DB untouched |
 | 1.2 | Relevance ruleset: add computer-vision / research titles (`computer vision`, `perception`, `research scientist`, …) to `config/discovery.yml`; re-check the experience cap and locations. **No start-date rule, ever.** | unit tests for the new titles; version bumped |
 | 1.3 | Board expansion: `scripts/discover_boards.py` validates candidate Greenhouse / Lever / Ashby tokens against their public APIs and writes the good ones to `config/sources.yml`; curated Workday tenants by hand | hundreds of boards, every one returning 200 |
 | 1.4 | Ingestion at that scale: bounded concurrency across targets within a source, per-target failure isolation, run time measured | a full run finishes well inside 4h |
-| 1.5 | `launchd` job every 4h (`--trigger scheduled`), logs to `~/Library/Logs/TortoiseAndHire/`, a macOS notification on a failed run; `make schedule-install / schedule-remove` | survives sleep / reboot; a forced failure notifies |
+| 1.5 | `launchd` job every 4h (`--trigger scheduled`) that first starts Docker Desktop + Postgres if they're down (Docker's own start-at-login can be blocked by macOS), logs to `~/Library/Logs/TortoiseAndHire/`, a macOS notification on a failed run; `make schedule-install / schedule-remove` | survives sleep / reboot; a forced failure notifies |
 | 1.6 | Runbook + architecture docs: personal ingestion is now scheduled (on the laptop) | docs match reality |
 
 ## Phase 2 — profile, matching, resume choice *(branch `phase-2`)*

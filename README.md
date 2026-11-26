@@ -48,13 +48,14 @@ submitted applications is [`docs/roadmap.md`](docs/roadmap.md)
 ## Development (the personal instance)
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+uv venv --python 3.12 ~/.venvs/tortoiseandhire   # outside the repo (OneDrive)
+source ~/.venvs/tortoiseandhire/bin/activate
 make install      # pip install -e ".[dev]"
-make up           # postgres via docker compose
+make up           # postgres via docker compose (restarts with Docker Desktop)
 make lint         # ruff + format check
 make typecheck    # mypy --strict on app/
 make imports      # import-linter layer contracts
-make test         # pytest
+make test         # pytest — always against a *_test database, never the real one
 ```
 
 ```bash

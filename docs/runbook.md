@@ -49,12 +49,21 @@ fixture, example, or commit message.
 
 ## Personal setup (do this once, on your laptop)
 
-1. `python -m venv .venv && source .venv/bin/activate && make install`
+1. Python 3.12 venv **outside the repo** (the repo sits in a synced OneDrive
+   folder): `uv venv --python 3.12 ~/.venvs/tortoiseandhire && source
+   ~/.venvs/tortoiseandhire/bin/activate && make install`, then
+   `pre-commit install`. Activate it before committing — the mypy and
+   import-linter hooks run from it.
 2. `cp .env.example .env` — defaults already point at the docker-compose
    Postgres below; leave `TORTOISEANDHIRE_DEPLOYMENT=personal`.
-3. `make up` — starts local Postgres (docker-compose). Prefer a native
-   Postgres install instead if you'd rather not run Docker; just point
-   `DATABASE_URL` in `.env` at it.
+3. `make up` — starts local Postgres (docker-compose, Docker Desktop). The
+   container has `restart: unless-stopped`, so it comes back whenever Docker
+   Desktop starts. Have Docker Desktop open at login: its own setting
+   (Settings → General) — or, if macOS refuses that ("operation is not
+   permitted when registering app service"), System Settings → General →
+   Login Items & Extensions → **Open at Login** → `+` → Docker, and allow
+   Docker under **Allow in the Background**. The scheduled discovery job
+   also starts Docker and Postgres itself before each run (roadmap step 1.5).
 4. `make migrate && make seed` — applies migrations, inserts the `sources` rows.
 5. `make run` — API on `http://localhost:8000`. Optional; ingestion doesn't
    need it running.
@@ -66,6 +75,13 @@ fixture, example, or commit message.
 
 Nothing here touches Render, Neon, GitHub-hosted Postgres, or any scheduled
 Actions workflow — the personal instance doesn't need any of them.
+
+**Tests never touch the personal database.** `tests/conftest.py` repoints the
+whole test process at a database whose name ends in `_test` — `TEST_DATABASE_URL`
+if set, otherwise `DATABASE_URL` with `_test` appended (`tortoiseandhire` →
+`tortoiseandhire_test`) — and refuses to run otherwise. The integration
+fixtures create that database on first use if the server is up, so `make test`
+needs nothing beyond `make up`.
 
 ### Run ingestion manually
 

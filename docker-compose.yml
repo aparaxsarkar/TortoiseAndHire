@@ -1,6 +1,9 @@
 services:
   postgres:
     image: postgres:16-alpine
+    # Comes back on its own whenever Docker Desktop starts (ADR-0014: the
+    # personal database must be up for the scheduled discovery runs).
+    restart: unless-stopped
     environment:
       POSTGRES_USER: tortoiseandhire
       POSTGRES_PASSWORD: tortoiseandhire

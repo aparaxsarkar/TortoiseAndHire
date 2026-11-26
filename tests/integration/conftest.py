@@ -1,19 +1,22 @@
 """Database fixtures for integration tests.
 
-These need a real Postgres. When `DATABASE_URL` is not a reachable
-`postgresql://` URL (the default on a local machine without one), every test
-in `tests/integration/` skips itself - CI provides the service.
+These need a real Postgres. `tests/conftest.py` has already pointed the process
+at a `*_test` database (never the personal one); if that database doesn't exist
+yet but the server is up, it's created here. When no Postgres server is
+reachable at all, every test in `tests/integration/` skips itself - CI provides
+the service.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -21,21 +24,41 @@ from app.core.config import get_settings
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 
-def _postgres_available(url: str) -> bool:
-    if not url.startswith("postgresql"):
-        return False
+def _can_connect(url: str) -> bool:
     try:
-        create_engine(url).connect().close()
+        engine = create_engine(url)
+        engine.connect().close()
+        engine.dispose()
         return True
     except Exception:
         return False
 
 
+def _create_test_database(url: str) -> bool:
+    """CREATE DATABASE via the server's maintenance db. False if the server is down."""
+    parts = urlsplit(url)
+    name = parts.path.lstrip("/")
+    assert name.endswith("_test"), name  # tests/conftest.py guarantees this
+    admin = create_engine(
+        urlunsplit(parts._replace(path="/postgres")), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        with admin.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+        return True
+    except Exception:
+        return False
+    finally:
+        admin.dispose()
+
+
 @pytest.fixture(scope="session")
 def db_url() -> str:
     url = get_settings().database_url
-    if not _postgres_available(url):
-        pytest.skip("no reachable Postgres (set DATABASE_URL to run integration tests)")
+    if not url.startswith("postgresql"):
+        pytest.skip("DATABASE_URL is not PostgreSQL")
+    if not _can_connect(url) and not (_create_test_database(url) and _can_connect(url)):
+        pytest.skip("no reachable Postgres (start it with `make up`)")
     return url
 
 
