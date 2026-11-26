@@ -41,7 +41,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | 0.1 ✓ | Commit the pending personal/demo environment split | committed, all checks green |
 | 0.2 ✓ | Personal-data guard: `.gitignore` + `no-personal-data` pre-commit hook | a test file under `resumes/`, a `profile.yml`, a `.pdf` are all rejected |
 | 0.3 ✓ | This roadmap + ADR-0014 | committed |
-| 0.4 | `app/profile/`: typed loader for `profile.yml` (pure, import-linter contract), `TORTOISEANDHIRE_PRIVATE_DIR` setting, `scripts/check_profile.py` that reports unknown (`___`) fields and missing resume files **without printing any values** | unit tests on a made-up profile; `check_profile` passes on the real one |
+| 0.4 ✓ | `app/profile/`: typed loader for `profile.yml` (pure, import-linter contract), `TORTOISEANDHIRE_PRIVATE_DIR` setting, `scripts/check_profile.py` that reports unknown (`___`) fields and missing resume files **without printing any values** | unit tests on a made-up profile; `check_profile` passes on the real one |
 
 **Needs from me:** nothing further — profile and resumes are in place.
 

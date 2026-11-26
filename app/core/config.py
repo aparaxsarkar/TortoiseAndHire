@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     discovery_ruleset_path: str = "config/discovery.yml"
     sources_config_path: str = "config/sources.yml"
     metrics_enabled: bool = True
+    # profile.yml + resumes (ADR-0014). Deliberately outside the repo, which
+    # sits in a synced folder and may be public. `~` is expanded by the loader.
+    private_dir: str = "~/Documents/TortoiseAndHire-private"
 
     @property
     def is_production(self) -> bool:

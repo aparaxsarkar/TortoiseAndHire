@@ -34,3 +34,36 @@ def test_load_plan_handles_an_empty_file(tmp_path: Path) -> None:
     path = tmp_path / "sources.yml"
     path.write_text("", encoding="utf-8")
     assert load_plan(path) == {}
+
+
+def test_check_profile_reports_field_names_never_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.check_profile import run
+
+    (tmp_path / "resumes").mkdir()
+    for key in ("sde", "ml", "cv", "research", "master"):
+        (tmp_path / "resumes" / f"{key}.pdf").write_bytes(key.encode())
+    (tmp_path / "profile.yml").write_text(
+        "version: 1\n"
+        "personal: {first_name: Zed, last_name: Example, email: z@example.com, phone: '555'}\n"
+        "links: {github: ___}\n"
+        "resumes: {sde: resumes/sde.pdf, ml: resumes/ml.pdf, cv: resumes/cv.pdf,"
+        " research: resumes/research.pdf, master: resumes/master.pdf}\n",
+        encoding="utf-8",
+    )
+    assert run(str(tmp_path)) == 0
+    out = capsys.readouterr().out
+    assert "profile: OK" in out
+    assert "links.github" in out
+    for value in ("Zed", "Example", "z@example.com", "555"):
+        assert value not in out
+
+
+def test_check_profile_fails_cleanly_without_a_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.check_profile import run
+
+    assert run(str(tmp_path)) == 1
+    assert "NOT OK" in capsys.readouterr().err

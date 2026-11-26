@@ -1,0 +1,52 @@
+"""Validate the private profile.yml + resumes and report what's still unknown.
+
+    python -m scripts.check_profile                       # TORTOISEANDHIRE_PRIVATE_DIR
+    python -m scripts.check_profile --private-dir PATH
+
+Prints field names and resume keys only - never a value from the profile - so
+the output is safe to paste anywhere. Exits 1 if the profile can't be loaded.
+Unknown (`___`) fields are fine: each just sends the applications that need it
+to the review queue.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from app.core.config import get_settings
+from app.profile import ProfileError, load_profile
+
+
+def run(private_dir: str) -> int:
+    try:
+        loaded = load_profile(private_dir)
+    except ProfileError as exc:
+        print(f"profile: NOT OK\n{exc}", file=sys.stderr)
+        return 1
+
+    resumes = ", ".join(loaded.profile.resumes.by_key())
+    print(f"profile: OK (version {loaded.profile.version}) in {loaded.base_dir}")
+    print(f"resumes found: {resumes}")
+    for warning in loaded.warnings:
+        print(f"warning: {warning}")
+    if loaded.unknown_fields:
+        print(f"unknown fields ({len(loaded.unknown_fields)}) - these go to review when asked:")
+        for path in loaded.unknown_fields:
+            print(f"  - {path}")
+    else:
+        print("unknown fields: none")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Validate the private applicant profile.")
+    parser.add_argument(
+        "--private-dir", default=None, help="defaults to TORTOISEANDHIRE_PRIVATE_DIR"
+    )
+    args = parser.parse_args()
+    raise SystemExit(run(args.private_dir or get_settings().private_dir))
+
+
+if __name__ == "__main__":
+    main()

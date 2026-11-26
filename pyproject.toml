@@ -101,6 +101,16 @@ source_modules = ["app.core"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.schemas",
   "app.sources", "app.ingestion", "app.deduplication", "app.discovery", "app.exports",
+  "app.profile",
+]
+
+[[tool.importlinter.contracts]]
+name = "profile/ is pure: reads one private file, no DB, no services, no sources (ADR-0014)"
+type = "forbidden"
+source_modules = ["app.profile"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources",
+  "app.ingestion", "app.exports", "app.deduplication", "app.discovery",
 ]
 
 [[tool.importlinter.contracts]]

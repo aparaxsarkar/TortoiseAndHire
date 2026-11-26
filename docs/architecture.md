@@ -92,12 +92,15 @@ TortoiseAndHire/
 │   │   ├── ruleset.py           Ruleset model + loader for config/discovery.yml (version-stamped)
 │   │   ├── rules.py             evaluate(posting, ruleset) → RelevanceVerdict — deterministic, pure
 │   │   └── experience.py        parse "5+ years" / "3-5 years" / "min 2 years" → min_years
+│   ├── profile/                 pure (ADR-0014): the private applicant profile
+│   │   ├── model.py             Profile + sections; None = unknown; `_optional()` fields not reported
+│   │   └── loader.py            load_profile(private_dir) → LoadedProfile; errors name fields, never values
 │   └── exports/                 pure: no db/ models/ services/ (import-linter)
 │       ├── layout.py            the 9 visible columns + hidden job_id / revision; which are editable
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · check_profile (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -129,11 +132,12 @@ TortoiseAndHire/
 | `ingestion/` | Run orchestration: advisory lock, retry-around-fetch, relevance gate, partial failure, run tally; defines its own `SourcePostingSink` / `FilteredPostingSink` / `RunStore` ports | `sources/`, `deduplication/`, `discovery/`, `schemas/`, `core/` | `db/`, `models/`, `services/`, `api/` (it never sees a session) |
 | `services/` | Business logic; wires adapters + repos + runner; owns transactions | `db/repositories/`, `ingestion/`, `deduplication/`, `discovery/`, `exports/`, `sources/registry`, `schemas/`, `core/` | `api/` |
 | `exports/` | Row data ↔ `.xlsx` bytes: write the export, parse an upload | `schemas/exports`, openpyxl | `db/`, `models/`, `services/` |
+| `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 7 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 8 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 

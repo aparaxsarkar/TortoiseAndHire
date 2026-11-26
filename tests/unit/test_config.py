@@ -74,3 +74,10 @@ def test_personal_deployment_allows_a_local_database_url(monkeypatch: pytest.Mon
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+def test_private_dir_defaults_outside_the_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TORTOISEANDHIRE_PRIVATE_DIR", raising=False)
+    assert Settings(_env_file=None).private_dir == "~/Documents/TortoiseAndHire-private"
+    monkeypatch.setenv("TORTOISEANDHIRE_PRIVATE_DIR", "/tmp/elsewhere")
+    assert Settings(_env_file=None).private_dir == "/tmp/elsewhere"
