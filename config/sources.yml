@@ -10,6 +10,9 @@
 #   workday:    "<tenant>:<shard>:<site>"   -> <tenant>.<shard>.myworkdayjobs.com/<site>
 #               (find all three in a company's careers URL; shard is wd1/wd3/wd5/...)
 #               A Workday tenant is capped at its first 2,000 postings.
+#   simplify:   SimplifyJobs repo names -> postings NOT on the four ATSs above
+#               (Google, Meta, Apple, Amazon, Microsoft, TikTok, ...). Postings
+#               on those ATSs are skipped there - the boards above fetch them.
 #
 # Used by `python -m scripts.run_ingestion` (the personal instance; the demo's
 # `ingest` workflow reads config/sources.demo.yml). Every key must be a slug
@@ -3558,3 +3561,6 @@ sources:
   - zoll:wd5:ZOLLMedicalCorp
   - zoom:wd5:zoom
   - zrsmanagement:wd5:zrs_careers
+  simplify:
+  - New-Grad-Positions
+  - Summer2027-Internships

@@ -9,6 +9,7 @@ from app.sources.base import JobSource
 from app.sources.errors import SourceError
 from app.sources.greenhouse import GreenhouseSource
 from app.sources.lever import LeverSource
+from app.sources.simplify import SimplifySource
 from app.sources.workday import WorkdaySource
 
 _SOURCES: dict[str, Callable[[], JobSource]] = {
@@ -16,6 +17,7 @@ _SOURCES: dict[str, Callable[[], JobSource]] = {
     LeverSource.slug: LeverSource,
     AshbySource.slug: AshbySource,
     WorkdaySource.slug: WorkdaySource,
+    SimplifySource.slug: SimplifySource,
 }
 
 

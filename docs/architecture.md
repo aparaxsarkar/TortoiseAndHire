@@ -78,7 +78,8 @@ TortoiseAndHire/
 │   │   ├── http.py              shared async httpx wrapper: UA, token bucket, retry, status→error
 │   │   ├── _html.py             minimal HTML → plain text (stdlib only)
 │   │   ├── registry.py          slug → adapter factory (available() · get_source())
-│   │   └── greenhouse.py · lever.py · ashby.py · workday.py
+│   │   ├── boards.py            board_from_url() · is_ats_hosted() — recognise the four ATSs from a link
+│   │   └── greenhouse.py · lever.py · ashby.py · workday.py · simplify.py
 │   ├── ingestion/               ORM-free: persists only through the ports in ports.py
 │   │   ├── runner.py            IngestionRunner — advisory lock, per-target fetch + retry, relevance gate, partial failure, run tally
 │   │   ├── pipeline.py          prepare(raw): parse → identity → relevance → content_hash; PipelineError tags the failing stage
@@ -204,6 +205,7 @@ and import only `schemas/canonical` + `core/`. No DB, no relevance, no dedup, no
 | `sources.lever.LeverSource` | `slug="lever"` | `api.lever.co/v0/postings/{account}?mode=json`. Uses `descriptionPlain`/`additionalPlain` directly; `workplaceType` → `remote`. |
 | `sources.ashby.AshbySource` | `slug="ashby"` | `api.ashbyhq.com/posting-api/job-board/{board}` — one GET, `{apiVersion, jobs:[…]}`. UUID `id`, both description formats, structured `address` → city/region/country. No company name in the feed → derived from the board token. |
 | `sources.workday.WorkdaySource` | `slug="workday"` | Target `tenant:shard:site` (or a `wday/cxs` URL). `POST {base}/jobs` (paged, `limit ≤ 20`) for the list, then one `GET {base}{externalPath}` per posting for the description + real `startDate`. A failed detail GET is isolated (posting kept, list-only); the detail GET is skipped when `wanted_title` says no. Capped at 2,000 postings/target. |
+| `sources.simplify.SimplifySource` | `slug="simplify"` | Target = a SimplifyJobs repo name (or a full `listings.json` URL). One GET per list; yields only active, visible postings whose link is **not** ATS-hosted (`boards.is_ats_hosted`) — the board adapters fetch those. No description; the list's `sponsorship` label goes to `source_metadata` (ADR-0015). |
 
 ### `ingestion/` (day 6)
 

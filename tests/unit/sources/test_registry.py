@@ -11,7 +11,7 @@ from app.sources.workday import WorkdaySource
 
 
 def test_available_lists_the_registered_slugs() -> None:
-    assert available() == ["ashby", "greenhouse", "lever", "workday"]
+    assert available() == ["ashby", "greenhouse", "lever", "simplify", "workday"]
 
 
 def test_get_source_returns_the_right_adapter() -> None:
