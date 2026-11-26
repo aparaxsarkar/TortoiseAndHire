@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest check-profile docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards check-profile docker-build clean
 
 install:
 	pip install -e ".[dev]"
@@ -41,6 +41,9 @@ seed:
 
 ingest:
 	python -m scripts.run_ingestion $(s)
+
+discover-boards:
+	python -m scripts.discover_boards $(a)
 
 check-profile:
 	python -m scripts.check_profile

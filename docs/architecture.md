@@ -100,7 +100,7 @@ TortoiseAndHire/
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · check_profile (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -377,7 +377,8 @@ against (or a personal instance being pointed at) the wrong database.
   workflow, not a silent no-op. `nightly-live.yml` runs the `@live` adapter tests daily.
 - **Scripts** (`scripts/`, mypy-strict + ruff like `app/`): `seed_sources` (idempotent),
   `run_ingestion` (defaults to `trigger=cli` for manual/personal use; `make ingest` calls it
-  unchanged).
+  unchanged), `discover_boards` (finds Greenhouse / Lever / Ashby / Workday boards in public
+  apply-link lists, checks each answers, merges the live ones into `config/sources.yml`).
 
 Operational detail — first-time setup for both instances, routine ops, incident playbook — is in
 [`docs/runbook.md`](runbook.md).

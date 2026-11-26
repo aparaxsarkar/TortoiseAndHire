@@ -96,6 +96,21 @@ This is `scripts/run_ingestion.py`, run directly against whatever
 `trigger=cli` in `ingestion_runs` — the same script is what `ingest.yml` calls
 for the demo, just with `--trigger scheduled` and the demo's own env.
 
+### Add boards
+
+```bash
+make discover-boards                         # default lists -> check -> merge
+make discover-boards a=--dry-run             # report only
+make discover-boards a="--from my-urls.txt"  # your own careers URLs, one per line
+make discover-boards a=--prune               # also drop configured boards that now 404
+```
+
+It reads the public SimplifyJobs new-grad and internship `listings.json`, keeps
+only the *board* from each apply link (the adapters then scan every posting on
+that board), checks each one against the adapter's own public endpoint, and
+merges the ones that answer into `config/sources.yml`. Commit the result. A
+timeout or 5xx is never treated as dead — re-run another day.
+
 ## Demo setup (Render + Neon + GitHub Actions)
 
 1. **Neon** — create a project **for the demo, separate from any personal Neon
