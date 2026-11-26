@@ -1,12 +1,18 @@
-"""Run ingestion for the sources in `config/sources.yml` (or a subset).
+"""Run ingestion for the configured sources (personal: `config/sources.yml`,
+or a subset).
 
     python -m scripts.run_ingestion                # every configured source
     python -m scripts.run_ingestion greenhouse     # just one
     python -m scripts.run_ingestion --json         # machine-readable report
 
-Used by the `ingest` GitHub Actions workflow. Needs `DATABASE_URL` (and the
-`sources` rows seeded - run `scripts.seed_sources` first). Exits non-zero if any
-source's run ends `failed`.
+This is the manual entry point for the personal instance - run it from your
+laptop against local Postgres whenever you want (`make ingest`, or
+`make ingest s=greenhouse`); there is no scheduled ingestion for personal use
+(ADR-0006 addendum). The `ingest` GitHub Actions workflow calls this same
+script for the public demo, explicitly with `--trigger scheduled`.
+
+Needs `DATABASE_URL` (and the `sources` rows seeded - run `scripts.seed_sources`
+first). Exits non-zero if any source's run ends `failed`.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ def load_plan(path: str | Path) -> dict[str, list[str]]:
     return plan
 
 
-async def _run(only: list[str], *, as_json: bool) -> int:
+async def _run(only: list[str], *, as_json: bool, trigger: str) -> int:
     settings = get_settings()
     plan = load_plan(settings.sources_config_path)
     if only:
@@ -51,7 +57,7 @@ async def _run(only: list[str], *, as_json: bool) -> int:
         log.warning("run_ingestion.nothing_to_do", requested=only or "all")
         return 0
 
-    report = await IngestionService().run_all(plan=plan, trigger=RunTrigger.SCHEDULED.value)
+    report = await IngestionService().run_all(plan=plan, trigger=trigger)
 
     if as_json:
         print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
@@ -74,10 +80,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run ingestion for the configured sources.")
     parser.add_argument("sources", nargs="*", help="limit to these source slugs")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print a JSON report")
+    parser.add_argument(
+        "--trigger",
+        choices=[t.value for t in RunTrigger],
+        default=RunTrigger.CLI.value,
+        help="recorded on each ingestion_runs row (default: cli, a manual/local run)",
+    )
     args = parser.parse_args()
 
     configure_logging(get_settings())
-    raise SystemExit(asyncio.run(_run(args.sources, as_json=args.as_json)))
+    raise SystemExit(asyncio.run(_run(args.sources, as_json=args.as_json, trigger=args.trigger)))
 
 
 if __name__ == "__main__":

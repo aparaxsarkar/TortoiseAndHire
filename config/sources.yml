@@ -1,5 +1,8 @@
-# Which ATS boards / accounts the scheduled ingestion scans.
-# Checked in, not a secret - these are public identifiers. Edit freely.
+# Which ATS boards / accounts the PERSONAL instance's ingestion scans.
+# Checked in, not a secret - these are public identifiers. Edit freely as your
+# own real job search changes; that's the point of this file. The public demo
+# deployment never reads this file - it has its own, config/sources.demo.yml
+# (ADR-0006 addendum), so editing this one can't change what the demo shows.
 #
 #   greenhouse: Greenhouse "board tokens"  -> boards.greenhouse.io/<token>
 #   lever:      Lever account slugs         -> jobs.lever.co/<account>

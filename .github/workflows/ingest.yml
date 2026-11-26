@@ -1,23 +1,31 @@
 name: ingest
 
-# Scheduled discovery: run every configured source through the pipeline.
-# Runs against the database directly (no dependency on the web service being
-# awake) - see ADR-0006. Needs the `DATABASE_URL` repo secret (the Neon pooled
-# string, with the `+psycopg` scheme).
+# Scheduled discovery FOR THE PUBLIC DEMO INSTANCE ONLY (ADR-0006 addendum).
+# My real, private instance never runs this workflow - it's ingested manually
+# from my laptop (`make ingest`), on purpose, with no cron. See docs/runbook.md.
 #
-# The `schedule` trigger is paused (commented out below) until that secret is
-# actually set - Settings.database_url falls back to the local-dev default
-# (postgres@localhost:5432) otherwise, which fails instantly against a runner
-# with no Postgres. That's what happened every 6h from 2026-09-09 to 2026-09-11:
-# ~130 failing runs, all dying in ~1s at the seed step (connection refused).
+# Runs against the demo database directly (no dependency on the web service
+# being awake), reading config/sources.demo.yml - not config/sources.yml, which
+# is the personal instance's own target list. Needs the `DATABASE_URL` repo
+# secret (the demo Neon project's pooled string, `+psycopg` scheme).
 #
-# To go live: add the DATABASE_URL secret (repo Settings -> Secrets and
-# variables -> Actions), run this once via "Run workflow" below to confirm it
-# seeds + ingests cleanly, then uncomment the `schedule:` block and push.
+# This is exactly the workflow that went down for ~130 straight runs
+# (2026-09-09 to 2026-09-11): DATABASE_URL was unset, Settings fell back to
+# the local-dev default, and the runner had no Postgres at localhost - an
+# instant, silent-looking "connection refused." Two independent fixes now
+# stand between a missing/wrong secret and that failure mode: the bash check
+# below (fires before Python is even installed), and Settings itself refusing
+# to start with TORTOISEANDHIRE_DEPLOYMENT=demo pointed at anything
+# localhost-shaped (app/core/config.py). Either way this now fails loudly,
+# with a named reason, on a workflow you'll see red - never silently.
+#
+# First time enabling this for real: add the DATABASE_URL secret (repo
+# Settings -> Secrets and variables -> Actions), then run once via
+# "Run workflow" below to confirm it seeds + ingests cleanly.
 
 on:
-  # schedule:
-  #   - cron: "23 */6 * * *" # every 6 hours, at :23
+  schedule:
+    - cron: "17 13 * * *" # once a day, 13:17 UTC (off the hour on purpose)
   workflow_dispatch:
     inputs:
       sources:
@@ -39,6 +47,8 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       TORTOISEANDHIRE_ENV: production
+      TORTOISEANDHIRE_DEPLOYMENT: demo
+      TORTOISEANDHIRE_SOURCES_CONFIG_PATH: config/sources.demo.yml
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -49,10 +59,11 @@ jobs:
         run: |
           if [ -z "$DATABASE_URL" ]; then
             echo "::error::DATABASE_URL is empty - add it under repo Settings > Secrets and" \
-                 "variables > Actions before enabling this workflow. See docs/runbook.md."
+                 "variables > Actions before enabling this workflow. See docs/runbook.md." \
+                 "This must be the DEMO Neon string, never a personal database."
             exit 1
           fi
       - name: Seed the sources table (idempotent)
         run: python -m scripts.seed_sources
       - name: Run ingestion
-        run: python -m scripts.run_ingestion ${{ github.event.inputs.sources }}
+        run: python -m scripts.run_ingestion --trigger scheduled ${{ github.event.inputs.sources }}

@@ -1,9 +1,12 @@
-# Render Blueprint (ADR-0006). Create the service from this file:
+# Render Blueprint (ADR-0006) - the PUBLIC DEMO instance only. My real,
+# private instance never runs on Render/Neon; it's local Postgres on my
+# laptop (docs/runbook.md). Same codebase, independent environment.
 # Render dashboard -> New -> Blueprint -> pick this repo.
 #
 # DATABASE_URL and TORTOISEANDHIRE_API_TOKEN are `sync: false` - set them in the
-# service's Environment tab (DATABASE_URL is the Neon pooled string, KEEP the
-# "+psycopg" scheme). See docs/runbook.md.
+# service's Environment tab (DATABASE_URL is the demo Neon project's pooled
+# string, KEEP the "+psycopg" scheme - NEVER my personal DATABASE_URL). See
+# docs/runbook.md.
 
 services:
   - type: web
@@ -26,5 +29,9 @@ services:
         sync: false
       - key: TORTOISEANDHIRE_ENV
         value: production
+      - key: TORTOISEANDHIRE_DEPLOYMENT
+        value: demo
+      - key: TORTOISEANDHIRE_SOURCES_CONFIG_PATH
+        value: config/sources.demo.yml
       - key: TORTOISEANDHIRE_LOG_LEVEL
         value: INFO

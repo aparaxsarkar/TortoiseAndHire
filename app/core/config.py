@@ -9,11 +9,22 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "production"]
+
+# Which of the two independent instances this process is (ADR-0006 addendum):
+# "personal" - my laptop, local Postgres, manual ingestion only, real data.
+# "demo"     - Render + Neon, public URL, daily GitHub Actions ingestion,
+#              disposable sample data only. Same codebase, never the same
+#              database. Orthogonal to `Environment` above, which only picks
+#              a log format.
+Deployment = Literal["personal", "demo"]
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class Settings(BaseSettings):
@@ -34,6 +45,7 @@ class Settings(BaseSettings):
 
     api_token: str = "change-me"
     env: Environment = "development"
+    deployment: Deployment = "personal"
     log_level: str = "INFO"
     timezone: str = "America/New_York"
     discovery_ruleset_path: str = "config/discovery.yml"
@@ -43,6 +55,20 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.env == "production"
+
+    @model_validator(mode="after")
+    def _demo_never_points_at_a_local_database(self) -> Settings:
+        """Fail closed (ADR-0006 addendum) rather than silently running the
+        public demo against a local/default database - this is exactly the
+        shape of the incident that took `ingest` down for two days: a missing
+        `DATABASE_URL` fell back to the local-dev default instead of erroring."""
+        if self.deployment == "demo" and urlsplit(self.database_url).hostname in _LOCAL_HOSTS:
+            raise ValueError(
+                "TORTOISEANDHIRE_DEPLOYMENT=demo but DATABASE_URL points at "
+                f"{urlsplit(self.database_url).hostname!r} - the public demo must never run "
+                "against a local database. Set DATABASE_URL to the demo Neon connection string."
+            )
+        return self
 
 
 @lru_cache

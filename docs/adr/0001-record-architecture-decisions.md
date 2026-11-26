@@ -55,6 +55,7 @@ so got its own numbered ADR instead of quietly editing ADR-0011:
 |---|---|
 | Ashby + Workday adapters (2026-09-11) | Same `JobSource` contract; `HttpClient` gained `post_json` for Workday's POST list endpoint; Workday target is `tenant:shard:site`. See the ADR-0004 addendum. |
 | Excel may correct canonical fields (2026-09-12) | `Title`/`Company`/`URL` become editable in the export, applied through the same dry-run/`commit` gate but reported as `canonical_changes`, separate from ordinary application-field `changes`. New **ADR-0013** narrows ADR-0011's rule 2 for this one path; see the addendums on ADR-0005, ADR-0010, and ADR-0011. |
+| Two-environment deployment: personal + demo (2026-09-13) | One codebase, two independent instances: personal (local Postgres, manual-only ingestion, real data) and demo (Render + Neon, daily `ingest.yml`, `config/sources.demo.yml`, disposable sample data). New `Settings.deployment` (`TORTOISEANDHIRE_DEPLOYMENT`) + a startup guard that refuses `deployment=demo` pointed at a local database. See the ADR-0006 addendum. |
 
 Still deferred: cross-source dedup suggestions (would get ADR-0007), a minimal React frontend,
 `GET /sources`.

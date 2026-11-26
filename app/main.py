@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(router, prefix=API_V1_PREFIX)
 
-    log.info("app.created", env=settings.env)
+    log.info("app.created", env=settings.env, deployment=settings.deployment)
     return app
 
 

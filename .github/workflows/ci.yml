@@ -66,6 +66,8 @@ jobs:
       - name: Coverage gate - the pure correctness-critical core >= 95%
         run: coverage report --include='app/deduplication/*,app/discovery/*,app/ingestion/*' --fail-under=95
 
-# Image build + deploy is Render's (autoDeploy on push to main, `render.yaml`).
-# Scheduled work is in its own workflows: `ingest.yml` (6-hourly discovery),
-# `nightly-live.yml` (real-board adapter smoke tests). See ADR-0006 + the runbook.
+# Image build + deploy is Render's (autoDeploy on push to main, `render.yaml`) -
+# the public demo instance only; the personal instance isn't deployed at all.
+# Scheduled work is in its own workflows: `ingest.yml` (daily discovery, demo
+# only), `nightly-live.yml` (real-board adapter smoke tests). See ADR-0006 +
+# the runbook.

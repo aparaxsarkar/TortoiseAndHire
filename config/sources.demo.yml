@@ -1,0 +1,26 @@
+# Which ATS boards / accounts the PUBLIC DEMO's scheduled ingestion scans.
+# Checked in, not a secret - these are public identifiers, same as sources.yml.
+#
+# Deliberately a SEPARATE file from config/sources.yml, not a copy that drifts:
+# sources.yml is what I edit over time for my own real job search (ADR-0006
+# addendum - the personal instance's target list is itself a small piece of
+# personal signal, even though the postings it pulls in are public). This file
+# is the public demo's own fixed, curated list, one target per adapter so the
+# demo shows off all four source types. Never point the demo's
+# TORTOISEANDHIRE_SOURCES_CONFIG_PATH at sources.yml, and never merge the two.
+#
+# Selected via the TORTOISEANDHIRE_SOURCES_CONFIG_PATH env var - render.yaml
+# and ingest.yml point it here for the demo deployment only; the personal
+# instance's default (unset) still resolves to sources.yml. See docs/runbook.md.
+
+version: "2026-09-13.demo"
+
+sources:
+  greenhouse:
+    - vercel
+  lever:
+    - leverdemo
+  ashby:
+    - posthog
+  workday:
+    - redhat:wd5:jobs

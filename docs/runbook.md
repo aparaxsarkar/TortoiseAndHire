@@ -1,37 +1,89 @@
 # TortoiseAndHire — Runbook
 
-Operational guide for the deployed system. Design rationale is in
-[ADR-0006](adr/0006-deployment.md); this is the "how do I actually do X" doc.
+Operational guide for both deployments. Design rationale is in
+[ADR-0006](adr/0006-deployment.md) (including its 2026-09-13 addendum); this is
+the "how do I actually do X" doc.
+
+**Same codebase, independent environments and databases.** There are two
+instances, and they never share a database, a secret, or a backup:
+
+| | Personal (private, real) | Demo (public, disposable) |
+|---|---|---|
+| Purpose | The real tool — my job search | Portfolio showcase |
+| Database | Local PostgreSQL, my laptop | Neon (managed) |
+| API | `uvicorn` on my machine, if I run it | Render, one Docker `web` service |
+| Ingestion | **Manual only** — I run it whenever I want | GitHub Actions `ingest.yml`, **once a day** + on-demand |
+| Source list | `config/sources.yml` (I edit this over time) | `config/sources.demo.yml` (fixed, curated) |
+| `TORTOISEANDHIRE_DEPLOYMENT` | `personal` (default) | `demo` |
+| Holds | My real applications, notes, statuses | Sample data only — never my real tracking data |
 
 ## What runs where
 
-| Piece | Where | Trigger |
+| Piece | Personal | Demo |
 |---|---|---|
-| PostgreSQL | Neon (managed) | always on |
-| API (`uvicorn app.main:app`) | Render, one Docker `web` service | HTTP; free plan spins down when idle |
-| Scheduled ingestion | GitHub Actions `ingest.yml` | **schedule currently paused** (needs the `DATABASE_URL` secret first — step 4 below); manual `workflow_dispatch` always works once the secret is set |
-| Live adapter smoke tests | GitHub Actions `nightly-live.yml` | cron daily 08:00 UTC |
-| Build + deploy | Render `autoDeploy` | push to `main` (after CI passes) |
+| PostgreSQL | local docker-compose (or a native install) | Neon, always on |
+| API | `make run` on my laptop, on demand | Render, one Docker `web` service; free plan spins down when idle |
+| Ingestion | manual: `make ingest` / `python -m scripts.run_ingestion` | GitHub Actions `ingest.yml`, daily cron + manual `workflow_dispatch` |
+| Live adapter smoke tests | n/a | GitHub Actions `nightly-live.yml`, cron daily 08:00 UTC |
+| Build + deploy | n/a (just run it) | Render `autoDeploy` on push to `main` (after CI passes) |
 
-The cron talks to Neon **directly** (`scripts.run_ingestion`), not through the
-API — so it works even when Render has spun the service down.
+The demo's cron talks to Neon **directly** (`scripts.run_ingestion`), not
+through the API — so it works even when Render has spun the service down.
+Personal ingestion talks to local Postgres directly, the same way.
 
 ## Environment variables
 
-| Var | Where set | Notes |
-|---|---|---|
-| `DATABASE_URL` | Render env **and** GitHub Actions repo secret | Neon **pooled** string, scheme `postgresql+psycopg://` (not bare `postgresql://`) |
-| `TORTOISEANDHIRE_API_TOKEN` | Render env only | long random string; never shipped to a client (ADR-0008) |
-| `TORTOISEANDHIRE_ENV` | Render env / workflow | `production` |
-| `TORTOISEANDHIRE_LOG_LEVEL` | Render env | `INFO`; structlog emits one JSON object per line in prod |
-| `TORTOISEANDHIRE_DISCOVERY_RULESET_PATH` | default `config/discovery.yml` | in the image |
-| `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` | default `config/sources.yml` | in the image + repo |
+| Var | Personal (`.env`) | Demo (Render env / GitHub secret) | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | local Postgres, e.g. `postgresql+psycopg://tortoiseandhire:tortoiseandhire@localhost:5432/tortoiseandhire` | Neon **pooled** string | scheme must be `postgresql+psycopg://`, not bare `postgresql://`. **Never copy one instance's value into the other's config.** |
+| `TORTOISEANDHIRE_API_TOKEN` | any local value | long random string, Render env only | never shipped to a client (ADR-0008); use a **different** token per instance |
+| `TORTOISEANDHIRE_ENV` | `development` | `production` | picks console vs. JSON log rendering only |
+| `TORTOISEANDHIRE_DEPLOYMENT` | `personal` (default) | `demo` | ADR-0006 addendum; `demo` + a localhost-shaped `DATABASE_URL` refuses to start |
+| `TORTOISEANDHIRE_LOG_LEVEL` | `INFO` | `INFO` | |
+| `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` | default `config/sources.yml` | `config/sources.demo.yml` (set in `render.yaml` + `ingest.yml`) | which board list ingestion reads |
+| `TORTOISEANDHIRE_DISCOVERY_RULESET_PATH` | default `config/discovery.yml` | default `config/discovery.yml` | shared — it's a relevance ruleset, not target companies; no personal data in it |
 
-Full list with local defaults: `.env.example`.
+Full list with local defaults: `.env.example`. **Never commit a real `.env`**
+(it's gitignored) and never put either instance's real `DATABASE_URL` in a
+fixture, example, or commit message.
 
-## First-time setup
+## Personal setup (do this once, on your laptop)
 
-1. **Neon** — create a project. Copy the *pooled* connection string; change
+1. `python -m venv .venv && source .venv/bin/activate && make install`
+2. `cp .env.example .env` — defaults already point at the docker-compose
+   Postgres below; leave `TORTOISEANDHIRE_DEPLOYMENT=personal`.
+3. `make up` — starts local Postgres (docker-compose). Prefer a native
+   Postgres install instead if you'd rather not run Docker; just point
+   `DATABASE_URL` in `.env` at it.
+4. `make migrate && make seed` — applies migrations, inserts the `sources` rows.
+5. `make run` — API on `http://localhost:8000`. Optional; ingestion doesn't
+   need it running.
+6. **Edit `config/sources.yml`** to the companies you're actually
+   tracking — commit it if you want, it's just public board identifiers, or
+   keep it local-only if you'd rather not reveal your target list.
+7. Ingest whenever you want: `make ingest` (all configured sources) or
+   `make ingest s=greenhouse` (one source). See "Run ingestion manually" below.
+
+Nothing here touches Render, Neon, GitHub-hosted Postgres, or any scheduled
+Actions workflow — the personal instance doesn't need any of them.
+
+### Run ingestion manually
+
+```bash
+make ingest                      # every source in config/sources.yml
+make ingest s=greenhouse         # just one
+python -m scripts.run_ingestion --json    # machine-readable report, same data
+```
+
+This is `scripts/run_ingestion.py`, run directly against whatever
+`DATABASE_URL` your `.env` points at (local Postgres). It tags each run
+`trigger=cli` in `ingestion_runs` — the same script is what `ingest.yml` calls
+for the demo, just with `--trigger scheduled` and the demo's own env.
+
+## Demo setup (Render + Neon + GitHub Actions)
+
+1. **Neon** — create a project **for the demo, separate from any personal Neon
+   project you might have**. Copy the *pooled* connection string; change
    `postgresql://` → `postgresql+psycopg://`.
 2. **Migrate** — from a machine with the repo:
    ```bash
@@ -39,63 +91,100 @@ Full list with local defaults: `.env.example`.
    DATABASE_URL='postgresql+psycopg://…neon…' python -m scripts.seed_sources
    ```
 3. **Render** — dashboard → New → Blueprint → this repo (`render.yaml`). In the
-   service's Environment tab set `DATABASE_URL` and `TORTOISEANDHIRE_API_TOKEN`
-   (both are `sync: false`). First deploy runs the build; on a paid instance the
-   `preDeployCommand` re-runs migrations + seed (idempotent), on free it's a
-   no-op (step 2 already covered it).
+   service's Environment tab set `DATABASE_URL` (the demo Neon string) and
+   `TORTOISEANDHIRE_API_TOKEN` (a token used **only** for the demo — both are
+   `sync: false`, so Render won't overwrite them from the blueprint).
+   `TORTOISEANDHIRE_DEPLOYMENT=demo` and
+   `TORTOISEANDHIRE_SOURCES_CONFIG_PATH=config/sources.demo.yml` are already in
+   `render.yaml` as plain values. First deploy runs the build; on a paid
+   instance the `preDeployCommand` re-runs migrations + seed (idempotent), on
+   free it's a no-op (step 2 already covered it).
 4. **GitHub** — repo Settings → Secrets and variables → Actions → add
-   `DATABASE_URL` (same Neon string). `ingest.yml`'s `schedule` trigger ships
-   **commented out** on purpose (see the comment at the top of the file) —
-   without this secret it just fails instantly every time it fires (that's what
-   happened for ~2 days before this was noticed: the job falls back to the
-   local-dev default `localhost:5432`, which doesn't exist in the runner, and a
-   refused connection is near-instant). Once the secret is set: run `ingest`
-   once via Actions → "Run workflow" to confirm it seeds + ingests cleanly, then
-   uncomment the `schedule:` block in `.github/workflows/ingest.yml` and push.
+   `DATABASE_URL` (the same demo Neon string — **never** a personal one).
+   `ingest.yml`'s `schedule` trigger is enabled (once daily); without this
+   secret every run fails immediately and clearly at the "Confirm DATABASE_URL
+   is configured" step (see Incident response below) — that's the intended
+   behavior, not a bug, until the secret exists. Once it's set, run `ingest`
+   once via Actions → "Run workflow" to confirm it seeds + ingests cleanly.
    `nightly-live.yml` needs no secret and already runs on schedule.
-5. **Edit `config/sources.yml`** — the Greenhouse board tokens / Lever account
-   slugs you actually want scanned. Commit; the next `ingest` run picks it up.
+5. `config/sources.demo.yml` is a small, fixed, checked-in board list — edit it
+   only if you want to change what the demo shows; it's intentionally not tied
+   to `config/sources.yml`.
+
+## Public demo data
+
+The demo's `jobs`/`source_postings` rows are real public postings from the
+handful of companies in `config/sources.demo.yml` — that's safe to show
+publicly because ingestion can only ever write those tables plus `companies`
+(ADR-0011); it can never create an `applications` row. The only way personal
+data could ever reach the demo database is by hand — an Excel import or an API
+`PATCH` against the demo instance carrying real content. **Never do that.**
+Equivalently: never restore a personal backup/export into the demo DB, and
+never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
+`config/sources.yml`.
 
 ## Routine operations
 
 - **Deploy a change** — merge to `main`. CI runs; on green, Render builds and
-  deploys. Watch the Render "Events" tab.
-- **Apply a migration** — it does *not* happen automatically on free. After the
-  deploy that carries a new `migrations/versions/*.py`:
+  deploys the **demo**. Watch the Render "Events" tab. The personal instance
+  isn't "deployed" — pull and re-run locally.
+- **Apply a migration (demo)** — it does *not* happen automatically on Render's
+  free plan. After the deploy that carries a new `migrations/versions/*.py`:
   ```bash
   DATABASE_URL='…neon…' python -m alembic upgrade head
   ```
   (or the Render Shell, if the instance has one). `alembic check` in CI already
-  proved the models and the migration agree.
-- **Trigger ingestion now** — Actions tab → `ingest` → "Run workflow" (optionally
-  type a subset of slugs). Or locally: `make ingest` / `make ingest s=greenhouse`.
+  proved the models and the migration agree — the same migrations apply
+  cleanly to either database.
+- **Apply a migration (personal)** — `make migrate` against your local Postgres.
+- **Trigger demo ingestion now** — Actions tab → `ingest` → "Run workflow"
+  (optionally type a subset of slugs).
+- **Trigger personal ingestion now** — `make ingest` / `make ingest s=greenhouse`
+  (see above). There is no scheduled option for personal, by design.
 - **Trigger ingestion via the API** — `POST /api/v1/ingestion/runs` with
-  `Authorization: Bearer <token>` and body `{"plan": {"greenhouse": ["vercel"]}}`.
-  Safe to run alongside the cron (per-source advisory lock).
+  `Authorization: Bearer <token>` and body `{"plan": {"greenhouse": ["vercel"]}}`,
+  against whichever instance's API you're pointed at. Safe to run alongside
+  a scheduled run (per-source advisory lock).
 - **Check health** — `GET /api/v1/health` (liveness), `GET /api/v1/health/ready`
   (200 / 503 on DB reachability).
-- **Read metrics** — `GET /api/v1/metrics` with the bearer token → Prometheus
-  text (`http_requests_total`, `http_request_duration_seconds_*`, and the
-  ingestion counters).
+- **Read metrics** — `GET /api/v1/metrics` with that instance's bearer token →
+  Prometheus text (`http_requests_total`, `http_request_duration_seconds_*`,
+  and the ingestion counters). Each instance's metrics are its own — the demo's
+  counters never include personal-instance activity.
 - **Inspect recent runs** — `GET /api/v1/ingestion/runs` (token), or query
-  `ingestion_runs` / `ingestion_errors` directly.
-- **Rotate the API token** — change `TORTOISEANDHIRE_API_TOKEN` in Render env →
-  it redeploys. No client holds the old one, so nothing else to update.
+  `ingestion_runs` / `ingestion_errors` directly, against that instance's own
+  database only.
+- **Rotate an API token** — change `TORTOISEANDHIRE_API_TOKEN` (Render env for
+  the demo, `.env` for personal) → the demo redeploys; personal just needs a
+  restart. No client holds the old one, so nothing else to update.
+
+## How failure notification works
+
+A failed **scheduled** GitHub Actions run (`ingest.yml`'s daily cron, or
+`nightly-live.yml`) triggers GitHub's own default notification to whoever owns
+or watches the repo (typically an email + the red X in the Actions tab) — no
+extra webhook, paging service, or code is involved. `ingest.yml` exits
+non-zero on any source ending `failed`, or immediately (via the "Confirm
+DATABASE_URL is configured" step, and via the `Settings` startup guard on the
+demo-vs-localhost combination) on a missing/misconfigured secret — either way
+the run shows red, which is what drives the notification. This only applies to
+the demo; the personal instance has no scheduled workflow to fail.
 
 ## Incident response
 
 | Symptom | First checks | Fix |
 |---|---|---|
-| API returns 5xx / won't start | Render logs; `GET /health/ready` | Bad env var (usually `DATABASE_URL` scheme or a Neon outage) → correct + redeploy. Bad deploy → redeploy the previous commit from Render, or `git revert` + push. |
-| `GET /health/ready` = 503 but process up | Neon status; the `DATABASE_URL` value | Neon paused/over quota, or a wrong string. Render keeps traffic off a 503 instance. |
-| `ingest` workflow red | the run's log — which source, `status: failed` and `error_summary` | Adapter breakage (see `nightly-live`) → fix the adapter. Transient (`SourceUnavailable`) → it retried; re-run the workflow. `IngestionSetupError` → sources not seeded → run `scripts.seed_sources`. Fails in ~1s at "Confirm DATABASE_URL is configured" or the seed step → the secret is missing/wrong; see First-time setup step 4 (this is why the `schedule` trigger ships commented out until then). |
+| Demo API returns 5xx / won't start | Render logs; `GET /health/ready` | Bad env var (usually `DATABASE_URL` scheme, or `TORTOISEANDHIRE_DEPLOYMENT=demo` pointed at a local-shaped URL — `Settings` now refuses to start in that case, with a named error) or a Neon outage → correct + redeploy. Bad deploy → redeploy the previous commit from Render, or `git revert` + push. |
+| Demo `GET /health/ready` = 503 but process up | Neon status; the `DATABASE_URL` value | Neon paused/over quota, or a wrong string. Render keeps traffic off a 503 instance. |
+| Demo `ingest` workflow red | the run's log — which step, which source, `status: failed` and `error_summary` | Adapter breakage (see `nightly-live`) → fix the adapter. Transient (`SourceUnavailable`) → it retried; re-run the workflow. `IngestionSetupError` → sources not seeded → run `scripts.seed_sources` against the demo DB. Fails in ~1s at "Confirm DATABASE_URL is configured" or as a `Settings` validation error → the `DATABASE_URL` secret is missing/wrong; see Demo setup step 4. This must always fail loudly, never silently succeed — if it's ever green without having actually ingested, that's a bug in the workflow, not expected behavior. |
 | `nightly-live` red | which board, the assertion | A board changed its JSON shape → update the adapter + its fixtures; unit tests stay green until you do. |
-| Ingestion silently doing nothing | `config/sources.yml` has real tokens; `ingestion_runs` for recent rows | Empty/placeholder config, or every posting filtered (`filtered_out` high) → tune `config/discovery.yml` and bump its `version`. |
-| Need to undo a migration | — | `DATABASE_URL='…' python -m alembic downgrade -1` (same out-of-band path it went up). CI's `downgrade base`/`upgrade head` round-trip means every revision is reversible. |
-| Suspected bad data from one run | that run's `id` in `ingestion_runs`; `source_postings.last_run_id` | Jobs are never deleted (`status` → `closed`); re-run ingestion — it's idempotent (ADR-0002), so a clean re-scan converges. |
+| Ingestion silently doing nothing | the right `sources.yml`/`sources.demo.yml` has real tokens; `ingestion_runs` for recent rows | Empty/placeholder config, or every posting filtered (`filtered_out` high) → tune `config/discovery.yml` and bump its `version`. |
+| Need to undo a migration | — | `DATABASE_URL='…' python -m alembic downgrade -1` against that instance's own database (same out-of-band path it went up). CI's `downgrade base`/`upgrade head` round-trip means every revision is reversible on either database. |
+| Suspected bad data from one run | that run's `id` in `ingestion_runs`; `source_postings.last_run_id` | Jobs are never deleted (`status` → `closed`); re-run ingestion — it's idempotent (ADR-0002), so a clean re-scan converges. Applies independently per instance; there's no cross-instance cleanup because there's no cross-instance data. |
 
 ## Not monitored (deliberately)
 
-No paging, no external uptime check, no log aggregator, no APM. It's a personal
-tool: the signals are the two workflow badges, `GET /metrics`, and the
+No paging, no external uptime check, no log aggregator, no APM, on either
+instance. It's a personal tool with a portfolio demo attached: the signals are
+the two workflow badges, `GET /metrics`, and each instance's own
 `ingestion_runs` table. Add more when it hurts, not before.

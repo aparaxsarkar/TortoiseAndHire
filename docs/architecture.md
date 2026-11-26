@@ -98,14 +98,15 @@ TortoiseAndHire/
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
 ├── scripts/                     seed_sources · run_ingestion (mypy-strict + ruff, like app/)
-├── config/                      discovery.yml (relevance ruleset) · sources.yml (which boards to scan)
+├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
+│                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
 │   ├── architecture.md          this file
 │   ├── data-model.md            ERD + constraints (day 3)
 │   ├── runbook.md               deploy setup, routine ops, incident playbook (day 10)
 │   ├── adr/                     0001..0006, 0008..0012 decision records
 │   └── reference/               dated third-party reference notes (ADR-0012)
-├── .github/workflows/           ci.yml (lint + test) · ingest.yml (6-hourly discovery) · nightly-live.yml
+├── .github/workflows/           ci.yml (lint + test) · ingest.yml (daily discovery, demo only) · nightly-live.yml
 ├── docker/Dockerfile            non-root, carries app/ migrations/ config/ scripts/; CMD = uvicorn only
 ├── docker-compose.yml           local Postgres + API
 ├── render.yaml                  Render Blueprint (ADR-0006)
@@ -344,22 +345,37 @@ openpyxl and nothing else.
 
 ## 9. Deployment
 
-**Neon (Postgres) + one Render Docker `web` service + a GitHub Actions cron** (ADR-0006).
-12-factor: all config from env, the container stateless, DB reached only via `DATABASE_URL`
-(scheme `postgresql+psycopg://`). `render.yaml` is a Render Blueprint; `autoDeploy` on push to
-`main` after CI. Health check is `/api/v1/health/ready` (503 → deploy held).
+**Same codebase, two independent environments** (ADR-0006 + its addendum), never sharing a
+database or a secret:
+
+- **Personal** — the real instance. Local PostgreSQL on my laptop, `DATABASE_URL` from a
+  gitignored `.env`. Ingestion is manual only (`make ingest` / `python -m scripts.run_ingestion`) —
+  no cron, no GitHub Actions. Holds my real applications/notes/statuses.
+- **Demo** — the public portfolio instance: **Neon (Postgres) + one Render Docker `web` service +
+  a GitHub Actions cron**. 12-factor: all config from env, the container stateless, DB reached only
+  via `DATABASE_URL` (scheme `postgresql+psycopg://`). `render.yaml` is a Render Blueprint;
+  `autoDeploy` on push to `main` after CI. Health check is `/api/v1/health/ready` (503 → deploy
+  held). Reads `config/sources.demo.yml` (a fixed, curated board list, deliberately not
+  `config/sources.yml`) — its ingested postings are public data and safe to show, since ingestion
+  can never write `applications` (ADR-0011).
+
+`Settings.deployment` (`TORTOISEANDHIRE_DEPLOYMENT`, `"personal"` default / `"demo"`) labels which
+one a process is, and a `Settings` validator refuses to start when `deployment == "demo"` and
+`DATABASE_URL` resolves to `localhost`/`127.0.0.1` — fail closed rather than a demo silently running
+against (or a personal instance being pointed at) the wrong database.
 
 - **Migrations run out of band, never on container start** — `render.yaml`'s `preDeployCommand`
   (`alembic upgrade head && python -m scripts.seed_sources`) on paid instances; by hand on free.
-  The `Dockerfile` `CMD` is only `uvicorn`.
-- **Scheduled ingestion is `.github/workflows/ingest.yml`** — every 6h it runs
-  `python -m scripts.run_ingestion` against Neon *directly* (no dependency on the web service
-  being awake), reading the board/account list from `config/sources.yml`. Exits non-zero on any
-  `failed` source. `nightly-live.yml` runs the `@live` adapter tests daily.
+  The `Dockerfile` `CMD` is only `uvicorn`. The same migrations apply to both databases unchanged.
+- **Scheduled ingestion is `.github/workflows/ingest.yml`, demo only** — once a day it runs
+  `python -m scripts.run_ingestion --trigger scheduled` against Neon *directly* (no dependency on
+  the web service being awake). Exits non-zero on any `failed` source, so a broken run is a red
+  workflow, not a silent no-op. `nightly-live.yml` runs the `@live` adapter tests daily.
 - **Scripts** (`scripts/`, mypy-strict + ruff like `app/`): `seed_sources` (idempotent),
-  `run_ingestion` (cron entrypoint + `make ingest`).
+  `run_ingestion` (defaults to `trigger=cli` for manual/personal use; `make ingest` calls it
+  unchanged).
 
-Operational detail — first-time setup, routine ops, incident playbook — is in
+Operational detail — first-time setup for both instances, routine ops, incident playbook — is in
 [`docs/runbook.md`](runbook.md).
 
 ## 10. CI/CD & testing

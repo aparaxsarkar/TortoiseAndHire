@@ -13,8 +13,25 @@ tracking (user-owned).
 
 Status: **MVP complete** (10-day build). Discovery pipeline, deterministic
 relevance filter, idempotent persistence, a public read API + a token-gated
-write/ops API (RFC 7807 errors), the Excel round-trip, and deployment
-(Neon + Render + a GitHub Actions ingestion cron) are all in place and tested.
+write/ops API (RFC 7807 errors), the Excel round-trip, and a two-environment
+deployment are all in place and tested.
+
+[![ingest](https://github.com/aparaxsarkar/TortoiseAndHire/actions/workflows/ingest.yml/badge.svg)](https://github.com/aparaxsarkar/TortoiseAndHire/actions/workflows/ingest.yml)
+[![CI](https://github.com/aparaxsarkar/TortoiseAndHire/actions/workflows/ci.yml/badge.svg)](https://github.com/aparaxsarkar/TortoiseAndHire/actions/workflows/ci.yml)
+
+## Environments
+
+**Same codebase, independent environments and databases** (ADR-0006 addendum) —
+they never share a database, a secret, or a backup:
+
+- **Personal** (real, private) — local PostgreSQL on my laptop, manual-only
+  ingestion, my real applications/notes/statuses. No Render, Neon, or
+  scheduled Actions required.
+- **Demo** (public, disposable) — Render + Neon, a daily GitHub Actions
+  ingestion cron against a small fixed board list
+  (`config/sources.demo.yml`), sample data only.
+
+Full setup for both is in [`docs/runbook.md`](docs/runbook.md).
 
 ## Design
 
@@ -24,7 +41,7 @@ the CI/CD + testing plan — is in [`docs/architecture.md`](docs/architecture.md
 with each locked decision recorded in [`docs/adr/`](docs/adr/). Operations live
 in [`docs/runbook.md`](docs/runbook.md).
 
-## Development
+## Development (the personal instance)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -40,17 +57,21 @@ make test         # pytest
 make migrate      # alembic upgrade head
 make seed         # insert the `sources` rows (idempotent)
 make run          # uvicorn app.main:app --reload
-make ingest       # run discovery for config/sources.yml  (make ingest s=greenhouse for one)
+make ingest       # run discovery for config/sources.yml, manually, whenever you want
+                   # (make ingest s=greenhouse for one source)
 ```
 
 Copy `.env.example` to `.env` before running anything that touches the
-database or the API.
+database or the API — it defaults to local Postgres and
+`TORTOISEANDHIRE_DEPLOYMENT=personal`. There is no scheduled ingestion here;
+`make ingest` is how this instance ever ingests anything.
 
-## Deploy
+## Deploy (the public demo)
 
-Neon (Postgres) + a Render Docker service + a GitHub Actions cron for scheduled
-ingestion. `render.yaml` is a Render Blueprint. Full setup and the incident
-playbook are in [`docs/runbook.md`](docs/runbook.md); the rationale is
+Neon (Postgres) + a Render Docker service + a GitHub Actions cron, once daily,
+for scheduled ingestion — this instance only; the personal instance above never
+touches any of it. `render.yaml` is a Render Blueprint. Full setup and the
+incident playbook are in [`docs/runbook.md`](docs/runbook.md); the rationale is
 [ADR-0006](docs/adr/0006-deployment.md).
 
 ## Repository layout
