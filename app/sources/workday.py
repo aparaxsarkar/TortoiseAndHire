@@ -9,7 +9,8 @@ Two calls per posting:
   1. `POST {base}/jobs`  body `{"appliedFacets":{}, "limit":20, "offset":0, "searchText":""}`
      -> `{"total": N, "jobPostings": [{title, externalPath, locationsText,
      postedOn, bulletFields}]}`. `limit` must be <= 20; page by `offset`.
-     `postedOn` is a localised string, not a date.
+     `postedOn` is a localised string, not a date. Only the first page's
+     `total` is real - later pages say `total: 0`.
   2. `GET {base}{externalPath}` -> `{"jobPostingInfo": {id, jobDescription, location,
      additionalLocations, startDate, timeType, remoteType, ...}, "hiringOrganization": {...}}`.
 
@@ -116,6 +117,7 @@ class WorkdaySource(BaseSource):
             board = _parse_target(target)
             seen = 0
             offset = 0
+            total: int | None = None
             while seen < _MAX_POSTINGS:
                 page = await self._http.post_json(
                     f"{board.base}/jobs", json_body={**_LIST_BODY, "offset": offset}
@@ -123,13 +125,17 @@ class WorkdaySource(BaseSource):
                 postings = page.get("jobPostings") or []
                 if not postings:
                     break
+                if offset == 0 and isinstance(page.get("total"), int):
+                    # Only the first page carries the real total; later pages
+                    # report `total: 0`, which once stopped paging at 40.
+                    total = page["total"]
                 for item in postings:
                     if seen >= _MAX_POSTINGS:
                         log.warning(
                             "sources.workday.capped",
                             target=target,
                             cap=_MAX_POSTINGS,
-                            total=page.get("total"),
+                            total=total,
                         )
                         return
                     seen += 1
@@ -138,8 +144,7 @@ class WorkdaySource(BaseSource):
                     )
                     yield await self._one(board, item, fetch_detail=wanted)
                 offset += len(postings)
-                total = page.get("total")
-                if len(postings) < _PAGE or (isinstance(total, int) and offset >= total):
+                if len(postings) < _PAGE or (total is not None and offset >= total):
                     break
 
     async def _one(

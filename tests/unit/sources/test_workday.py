@@ -240,6 +240,38 @@ async def test_pages_until_offset_reaches_total(load_fixture: Callable[[str], An
 
 
 @respx.mock
+async def test_later_pages_reporting_total_zero_do_not_stop_paging(
+    load_fixture: Callable[[str], Any],
+) -> None:
+    def _page(start: int, count: int, total: int) -> dict[str, Any]:
+        return {
+            "total": total,
+            "jobPostings": [
+                {"title": f"Role {i}", "externalPath": f"/job/x/R-{i}_JR{i}", "bulletFields": []}
+                for i in range(start, start + count)
+            ],
+        }
+
+    # Real Workday: the true total on page one only, `total: 0` after that.
+    respx.post(LIST).mock(
+        side_effect=[
+            httpx.Response(200, json=_page(0, 20, 65)),
+            httpx.Response(200, json=_page(20, 20, 0)),
+            httpx.Response(200, json=_page(40, 20, 0)),
+            httpx.Response(200, json=_page(60, 5, 0)),
+        ]
+    )
+    src = _source()
+    query = SourceQuery(targets=[TARGET], wanted_title=lambda _title: False)  # no detail calls
+    try:
+        raws = [raw async for raw in src.fetch(query)]
+    finally:
+        await src.aclose()
+
+    assert len(raws) == 65
+
+
+@respx.mock
 async def test_stops_at_the_max_postings_cap(
     load_fixture: Callable[[str], Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
