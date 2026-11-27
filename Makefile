@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report docker-build clean
 
 install:
 	pip install -e ".[dev]"
@@ -60,6 +60,9 @@ schedule-run-now:
 
 check-profile:
 	python -m scripts.check_profile
+
+resume-report:
+	python -m scripts.resume_choice_report $(a)
 
 docker-build:
 	docker build -f docker/Dockerfile -t tortoiseandhire:local .

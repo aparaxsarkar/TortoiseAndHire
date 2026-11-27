@@ -99,12 +99,15 @@ TortoiseAndHire/
 │   ├── eligibility/             pure (roadmap 2.1): posting requirements vs. the profile's answers
 │   │   ├── phrases.py           find_mentions(text) → requirement sentences, quoted verbatim, by family
 │   │   └── gate.py              check(description, work_authorization) → ok / unverified / blocked / unchecked
+│   ├── resume_choice/           pure (roadmap 2.2): which resume fits a posting, and why
+│   │   ├── signals.py           title words (tiered) + description keyword groups (strong / weak), quoted verbatim
+│   │   └── chooser.py           choose(title, description) → Choice(resume, basis, signals, shortlist, rules_version)
 │   └── exports/                 pure: no db/ models/ services/ (import-linter)
 │       ├── layout.py            the 9 visible columns + hidden job_id / revision; which are editable
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -138,11 +141,12 @@ TortoiseAndHire/
 | `exports/` | Row data ↔ `.xlsx` bytes: write the export, parse an upload | `schemas/exports`, openpyxl | `db/`, `models/`, `services/` |
 | `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
+| `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
 | `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 9 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 10 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -261,6 +265,15 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 |---|---|
 | `eligibility.find_mentions` | `(text) -> list[Mention]` — the first sentence of each `Family` found, quoted verbatim (whitespace collapsed). Families: `citizenship`, `us_person`, `export_license`, `clearance_active`, `clearance_obtainable`, `no_sponsorship`, `sponsorship_offered`. Regexes over sentences; "U.S." doesn't end a sentence, a short `Label:` line is joined with its value, a "Nice if you have:" list doesn't count for the blocking families. EEO boilerplate, conditional wording ("certain positions", "may require"), other countries' rules and clearance explanations are not requirements. |
 | `eligibility.check` | `(description, WorkAuthorization) -> Eligibility(status, findings, rules_version)`. `blocked` when a **blocking** family (`citizenship`, `us_person`, `clearance_active`) is `not_met` by the profile; `unverified` when the profile doesn't answer it; `unchecked` with no description. `no_sponsorship` never blocks (decided 2026-11-26: apply anyway), nor does `clearance_obtainable` (decided 2026-11-27: only a clearance already held blocks); `export_license` and `sponsorship_offered` are notes. Each `Finding` names the profile field it was compared with, never the value. `RULES_VERSION` is bumped with any phrase change. |
+
+### `resume_choice/` (roadmap 2.2)
+
+| Symbol | Notes |
+|---|---|
+| `resume_choice.title_signals` / `description_signals` | `(text) -> list[Signal]` — each `Signal` has the resume it points at, the rule's name, where it was found, and the matched text verbatim. Title rules carry a `Tier`; description groups count once each and are *strong* (a tool or technique: PyTorch, model training, object detection, SLAM, sensor calibration, publications) or *weak* (only the topic: machine learning, computer vision, robotics — what a company blurb says too). |
+| `resume_choice.choose` | `(title, description) -> Choice(resume, basis, signals, shortlist, rules_version)`. `basis = title` when the title names an area — the highest tier wins: data science / quant research (ml) > research role (research) > applied-ML role: research engineer, applied scientist, robot learning (ml) > vision / robotics / autonomy / graphics (cv) > ML / AI / LLM / inference (ml) > a specific software word (sde). The role beats the topic. `basis = description` for a generic title whose description has ≥ 3 groups of one area, at least one strong, and at least as many as sde. Otherwise `basis = default` → sde. `reason` is one checkable line. `shortlist` is the pick, then the runners-up with evidence, sde always on it — what a later LLM judge scores. Nothing is stored per job yet (2.4). `RULES_VERSION` is bumped with any signal change. |
+
+`scripts/resume_choice_report.py` (`make resume-report`, `a=--spread` / `a=--misses`) reports accuracy and a confusion table on the labelled fixtures (`tests/fixtures/resume_choice/labelled.jsonl` — real public postings: a `tuning` set picked per area incl. the borderline families, and a random `held_out` set never tuned on), and with `--spread` how the chooser divides the jobs table (read-only).
 
 ### `applications/` + `exports/` (day 9)
 

@@ -237,6 +237,11 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
 - **Inspect recent runs** — `GET /api/v1/ingestion/runs` (token), or query
   `ingestion_runs` / `ingestion_errors` directly, against that instance's own
   database only.
+- **Check the resume chooser** (roadmap 2.2) — `make resume-report` prints
+  accuracy and a confusion table on the labelled fixtures; `a=--misses` lists
+  each miss with its reason; `a=--spread` also tallies how the chooser divides
+  the personal `jobs` table (read-only, ~20 s). Run it after any change to
+  `app/resume_choice/signals.py` and bump `RULES_VERSION`.
 - **Rotate an API token** — change `TORTOISEANDHIRE_API_TOKEN` (Render env for
   the demo, `.env` for personal) → the demo redeploys; personal just needs a
   restart. No client holds the old one, so nothing else to update.

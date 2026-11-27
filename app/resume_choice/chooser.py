@@ -1,0 +1,138 @@
+"""Pick the resume for a posting from its title and description (roadmap 2.2).
+
+`choose(title, description)` is deterministic and always says why:
+
+1. **The title names an area** -> the highest-tier title word wins
+   (`signals.Tier`): "Machine Learning Engineer, 3D Perception" -> cv,
+   "Research Engineer, Robot Learning" -> ml, "Software Engineer, Backend" -> sde.
+   The description is not consulted.
+2. **The title is generic** ("Software Engineer", "Member of Technical
+   Staff", "Software Engineering Intern") -> the description decides, but only
+   when one area is clearly the work: at least `DESCRIPTION_MIN` keyword groups
+   of ml, cv or research, at least one of them *strong* (a tool or technique,
+   not just the topic), and at least as many of them as of sde. A company blurb
+   names topics, not techniques, so on its own it doesn't switch the resume.
+3. **Otherwise** -> sde, the default.
+
+The description is the weakest evidence here. Read by hand over the 8,724
+stored jobs (2026-11-27), about one description-based pick in eight is wrong
+and one in four debatable - usually a technique named in a nice-to-have list or
+in a list of the company's problems - so it always has sde on its shortlist.
+
+Every `Choice` also carries a `shortlist` - the pick, then the next resumes with
+evidence for them, with sde (the general resume) always on it. A later step
+(an LLM acting as the ATS) can score just those against the posting; until
+then, and whenever that judge is unavailable, the deterministic pick stands.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.profile.model import RESUME_KEYS, ResumeKey
+from app.resume_choice.signals import Signal, Tier, Where, description_signals, title_signals
+
+# Bump when a signal or the decision changes; stored next to every result.
+RULES_VERSION = "2026-11-27.a"
+
+DEFAULT: ResumeKey = "sde"
+# Keyword groups an ml / cv / research description needs to switch a generic title.
+DESCRIPTION_MIN = 3
+# Groups that put a resume on the shortlist when the title doesn't name it.
+SHORTLIST_MIN = 2
+SHORTLIST_SIZE = 3
+
+
+class Basis(StrEnum):
+    TITLE = "title"  # the title names the area
+    DESCRIPTION = "description"  # generic title; the description is clearly one area
+    DEFAULT = "default"  # nothing decisive -> sde
+
+
+@dataclass(frozen=True)
+class Choice:
+    resume: ResumeKey
+    basis: Basis
+    signals: tuple[Signal, ...]
+    shortlist: tuple[ResumeKey, ...]  # the pick first, then the runners-up
+    rules_version: str = RULES_VERSION
+
+    def matched(self, where: Where) -> tuple[Signal, ...]:
+        return tuple(s for s in self.signals if s.where is where)
+
+    def description_groups(self) -> Counter[ResumeKey]:
+        return Counter(s.track for s in self.matched(Where.DESCRIPTION))
+
+    @property
+    def reason(self) -> str:
+        """One line a person can check, e.g. `title "Perception" (perception) -> cv`."""
+        groups = self.description_groups()
+        if self.basis is Basis.TITLE:
+            winner = next(s for s in self.matched(Where.TITLE) if s.track == self.resume)
+            text = f'title "{winner.quote}" ({winner.name}) -> {self.resume}'
+            beaten = [s for s in self.matched(Where.TITLE) if s.track != self.resume]
+            if beaten:
+                text += "; outranks " + ", ".join(f'"{s.quote}" ({s.track})' for s in beaten)
+            return text
+        if self.basis is Basis.DESCRIPTION:
+            names = ", ".join(
+                s.name for s in self.matched(Where.DESCRIPTION) if s.track == self.resume
+            )
+            return (
+                f"generic title; description: {names} "
+                f"({groups[self.resume]} {self.resume} vs {groups['sde']} sde) -> {self.resume}"
+            )
+        counts = ", ".join(f"{key} {groups[key]}" for key in RESUME_KEYS)
+        return f"generic title; description not decisive ({counts}) -> {DEFAULT} (default)"
+
+
+def _title_tiers(signals: list[Signal]) -> dict[ResumeKey, Tier]:
+    tiers: dict[ResumeKey, Tier] = {}
+    for signal in signals:
+        assert signal.tier is not None  # title signals always carry one
+        tiers[signal.track] = max(tiers.get(signal.track, signal.tier), signal.tier)
+    return tiers
+
+
+def _shortlist(
+    resume: ResumeKey, tiers: dict[ResumeKey, Tier], groups: Counter[ResumeKey]
+) -> tuple[ResumeKey, ...]:
+    others = [
+        key
+        for key in RESUME_KEYS
+        if key != resume and (key in tiers or groups[key] >= SHORTLIST_MIN)
+    ]
+    others.sort(key=lambda key: (tiers.get(key, 0), groups[key]), reverse=True)
+    ranked = [resume, *others][:SHORTLIST_SIZE]
+    if DEFAULT not in ranked:  # the general resume is always worth weighing
+        ranked = [*ranked[: SHORTLIST_SIZE - 1], DEFAULT]
+    return tuple(ranked)
+
+
+def choose(title: str, description: str | None) -> Choice:
+    found_title = title_signals(title)
+    found_description = description_signals(description)
+    tiers = _title_tiers(found_title)
+    groups = Counter(s.track for s in found_description)
+
+    resume: ResumeKey
+    if tiers:
+        # One tier belongs to one track, so the highest tier names one resume.
+        resume = max(RESUME_KEYS, key=lambda key: tiers.get(key, 0))
+        basis = Basis.TITLE
+    else:
+        strong = {s.track for s in found_description if s.strong}
+        best = max((key for key in RESUME_KEYS if key != DEFAULT), key=lambda key: groups[key])
+        if groups[best] >= DESCRIPTION_MIN and best in strong and groups[best] >= groups[DEFAULT]:
+            resume, basis = best, Basis.DESCRIPTION
+        else:
+            resume, basis = DEFAULT, Basis.DEFAULT
+
+    return Choice(
+        resume=resume,
+        basis=basis,
+        signals=(*found_title, *found_description),
+        shortlist=_shortlist(resume, tiers, groups),
+    )

@@ -101,7 +101,7 @@ source_modules = ["app.core"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.schemas",
   "app.sources", "app.ingestion", "app.deduplication", "app.discovery", "app.exports",
-  "app.profile", "app.eligibility",
+  "app.profile", "app.eligibility", "app.resume_choice",
 ]
 
 [[tool.importlinter.contracts]]
@@ -111,6 +111,7 @@ source_modules = ["app.profile"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.eligibility",
+  "app.resume_choice",
 ]
 
 [[tool.importlinter.contracts]]
@@ -120,6 +121,16 @@ source_modules = ["app.eligibility"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "resume_choice/ is pure: reads only the profile's types - no DB, no services, no sources (roadmap 2.2)"
+type = "forbidden"
+source_modules = ["app.resume_choice"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources",
+  "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.core",
+  "app.eligibility",
 ]
 
 [[tool.importlinter.contracts]]

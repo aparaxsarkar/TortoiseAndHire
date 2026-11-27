@@ -10,8 +10,12 @@
   which is **not pushed** — pushing `main` redeploys the public demo, so it waits
   for an explicit go-ahead. Discovery now runs on its own every 4 hours (≈12 min
   per run).
-- **In progress:** Phase 2 on branch `phase-2`. 2.1 (eligibility gate) is done;
-  **next is 2.2, resume selection** — nothing to ask first.
+- **In progress:** Phase 2 on branch `phase-2`. 2.1 (eligibility gate) and 2.2
+  (resume selection) are done; **next is 2.3, fit score** — nothing to ask first
+  (it reads the profile's `skills` and the rubric in
+  `docs/reference/relevance-and-fit-rubric.md`).
+- **New since 2026-11-27:** 2.5b, an LLM judge that picks among 2.2's shortlist
+  of resumes (needs the AI port, 2.5); per-application tailoring is 4.2.
 - **Then:** the remaining open decisions are needed only at the step named
   next to each — don't ask them all up front.
 - Small leftovers that don't block anything are under *Follow-ups* at the end.
@@ -77,10 +81,11 @@ with what was sent, so callback rates can be measured per resume / source.
 | # | Step | Done when |
 |---|---|---|
 | 2.1 ✓ | **Eligibility gate** (`app/eligibility/`, pure): finds the requirement sentences in a description and quotes them verbatim — US citizens only, US person (ITAR / EAR), US person *or* an export license, clearance held, clearance obtainable, no sponsorship, sponsorship offered — and compares them with `profile.yml` → `blocked` / `unverified` / `ok` / `unchecked` (no description). **"Will not sponsor" never blocks — apply anyway** (decided 2026-11-26: the interview is worth having); nor does "US person or licensable", nor **a clearance to be obtained after hiring** (decided 2026-11-27 — only US-citizens-only, US-person-only and a clearance that must already be held block). Tuned on the 7,168 stored descriptions: 1,432 (20 %) carry a blocking requirement (citizenship 520, US person 216, clearance held 774, obtainable 538), 976 say no sponsorship, 240 offer it; two random samples of 40 blocking findings read by hand — 37/40, then 40/40 after fixes. Ruleset `2026-11-27.a`: 286 stored jobs that ask for a clearance obtainable after hiring are never blocked by it | fixture postings for each phrase family |
-| 2.2 | **Resume selection** (deterministic first): title + description signals → `sde` / `ml` / `cv` / `research`, with the reason recorded | labelled fixture set, accuracy reported |
+| 2.2 ✓ | **Resume selection** (`app/resume_choice/`, pure, rules `2026-11-27.a`): title words in tiers — the *role* beats the *topic* — and, only for a generic title ("Software Engineer", "Member of Technical Staff"), description keyword groups, one of them *strong* (a technique like PyTorch / object detection / SLAM / publications, not a topic a company blurb also names) → `sde` / `ml` / `cv` / `research`. Every matched signal is quoted, with a one-line reason and a **shortlist** (the pick, then runners-up, sde always on it) for the judge in 2.5b. Borderline families decided 2026-11-27: ML infra / MLOps / inference → ml; applied scientist and research engineer → ml; researcher / research scientist → research, even on a vision or robotics topic; data science and quant research → ml; any AI / GenAI / LLM / agentic title → ml; any vision word (VLM too), robotics, autonomy, graphics → cv; robot-learning ML roles → ml. Measured on 238 hand-labelled real postings (`tests/fixtures/resume_choice/`): tuning set 177/178 (99.4 %) — the miss is "Perception Intelligence Analyst" (public perception, a comms job) — and a random held-out set, never tuned on, 60/60; two of my labels were corrected after reading misses. Over the 8,724 stored jobs: sde 5,517 (63 %), ml 2,025 (23 %), research 922 (11 %), cv 260 (3 %); 68 % decided by the title, 31 % default to sde, 74 (0.8 %) by the description — of those, read by hand, about 1 in 8 is wrong and 1 in 4 debatable (a technique in a nice-to-have list), which is what the judge is for. `make resume-report` (`a=--spread`, `a=--misses`) | labelled fixture set, accuracy reported |
 | 2.3 | **Fit score**: deterministic score (function match, skills overlap with the profile, seniority); optional AI score later behind the same port | ranking is stable and explainable |
-| 2.4 | `application_packets` table (job, resume key, fit score, eligibility, reasons, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
+| 2.4 | `application_packets` table (job, resume key + shortlist, fit score, eligibility, reasons, rules versions, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
 | 2.5 | **AI port** (`app/llm/`): provider-agnostic client (Anthropic or an OpenAI-compatible API such as DeepSeek), `llm_calls` cost ledger, daily spend cap, response caching by job content hash | a fake provider in tests; cap stops drafting when hit |
+| 2.5b | **LLM resume judge** (asked for 2026-11-27): an LLM acting as the ATS scores each resume on 2.2's shortlist (2–3 of the eventual 8) against the posting; the best fit wins. The deterministic pick stays the fallback — judge off, over its spend cap, or failing. Cached by job content hash + resume version; both picks and the judge's scores stored on the packet | on the labelled fixtures, judge vs. deterministic pick compared and every disagreement readable |
 | 2.6 | **Answer drafting**: per job, prompt = job description + master resume + profile; drafter → fact-check pass; anything unverifiable is removed or the packet goes to review. Posting text is data, never instructions. Greenhouse exposes its form questions through the public board API, so its answers can be drafted before the form is opened | grounding test: an answer citing a fact not in the sources is rejected |
 | 2.7 | **Review queue + daily digest** — the first batch is the best ~1,000 of the existing backlog (5,081+ relevant jobs), ranked by freshness × fit; after that, new jobs join the ranking as they arrive: ranked packets with resume choice, eligibility notes, direct apply links (Excel export column or a small local HTML page) | usable by itself before any autofill exists |
 
@@ -102,7 +107,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | # | Step | Done when |
 |---|---|---|
 | 4.1 | **Outcome analytics**: callback rate by resume, source, fit score, eligibility status, time-to-apply; weekly report | numbers I can act on |
-| 4.2 | **Resume tailoring** behind a flag: reorder / emphasise facts from the master resume only, drafter → fresh-context reviewer → grounding check, render to PDF | no claim outside the master resume survives |
+| 4.2 | **Resume tailoring** behind a flag, per application (wanted 2026-11-27: tailor each one to maximise its chances): reorder / emphasise facts from the master resume only, drafter → fresh-context reviewer → grounding check, render to PDF | no claim outside the master resume survives |
 | 4.3 | Optional outreach drafts (recruiter / referral messages), always human-approved | — |
 
 ## Fixed rules (ADR-0014)
@@ -124,6 +129,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | ~~Postings that say "will not sponsor": skip, or apply anyway?~~ **Apply anyway** (2026-11-26) | 2.1 ✓ |
 | ~~Citizens-only / clearance postings?~~ **Block** US-citizens-only, US-person-only and "clearance must already be held" when the profile doesn't meet them; **apply** when the clearance is to be obtained after hiring (2026-11-27) | 2.1 ✓ |
 | AI provider + monthly budget | 2.5 |
+| The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py` | 2.5b |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
 | Master resume in an editable source format (LaTeX / Word / JSON) for tailoring | 4.2 |
