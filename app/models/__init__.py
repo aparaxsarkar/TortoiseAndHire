@@ -7,6 +7,7 @@ from __future__ import annotations
 from app.db.base import Base
 from app.models.application import Application
 from app.models.application_import_run import ApplicationImportRun
+from app.models.application_packet import ApplicationPacket
 from app.models.company import Company
 from app.models.filtered_posting import FilteredPosting
 from app.models.ingestion_error import IngestionError
@@ -19,6 +20,7 @@ from app.models.target_scan import TargetScan
 __all__ = [
     "Application",
     "ApplicationImportRun",
+    "ApplicationPacket",
     "Base",
     "Company",
     "FilteredPosting",

@@ -14,6 +14,8 @@ import re
 from collections.abc import Iterable
 from enum import IntEnum, StrEnum
 
+from app.discovery.experience import parse_min_years
+
 
 class Level(StrEnum):
     ENTRY = "entry"  # intern, co-op, new grad, junior, associate, "Engineer I"
@@ -34,15 +36,15 @@ _ENTRY = re.compile(
     r"\bintern(?:ship)?s?\b|\bco-?op\b|\bnew[\s-]?grad(?:uate)?s?\b|\bgraduate\b"
     r"|\bearly[\s-]career\b|\bentry[\s-]level\b|\bjunior\b|\bjr\b\.?|\bassociate\b"
     r"|\bapprentice(?:ship)?\b|\brotational\b|\bncg\b|\bpost-?bacc"
-    rf"|\blevel\s*[0i1]\b|\b{_ROLE}\s*,?\s*(?:i|1|0)\b(?![\w.])",
+    rf"|\blevel\s*[0i1]\b|\b{_ROLE}\s*[,–-]?\s*(?:i|1|0)\b(?![\w.])",
     re.IGNORECASE,
 )
 _MID = re.compile(
-    rf"\bmid(?:[\s-]level)?\b|\bintermediate\b|\blevel\s*(?:ii|2)\b|\b{_ROLE}\s*,?\s*(?:ii|2)\b(?![\w.])",
+    rf"\bmid(?:[\s-]level)?\b|\bintermediate\b|\blevel\s*(?:ii|2)\b|\b{_ROLE}\s*[,–-]?\s*(?:ii|2)\b(?![\w.])",
     re.IGNORECASE,
 )
 _ABOVE = re.compile(
-    rf"\bexperienced\b|\blevel\s*(?:iii|iv|v|[3-9])\b|\b{_ROLE}\s*,?\s*(?:iii|iv|v|[3-9])\b(?![\w.])",
+    rf"\bexperienced\b|\blevel\s*(?:iii|iv|v|[3-9])\b|\b{_ROLE}\s*[,–-]?\s*(?:iii|iv|v|[3-9])\b(?![\w.])",
     re.IGNORECASE,
 )
 
@@ -120,4 +122,43 @@ def required_degree(title: str, description: str | None) -> tuple[Degree | None,
         lowest = min(named)
         if best[0] is None or lowest > best[0]:
             best = (lowest, re.sub(r"\s+", " ", sentence).strip()[:300])
+    return best
+
+
+# --- required experience ------------------------------------------------------------
+
+# A year count only reads as the candidate's requirement in a sentence about
+# experience that isn't pay, the company ("we", "over 40 years of heritage"),
+# another level of the same posting ("Senior level (typically 6+ years)"),
+# an alternative path ("or 5+ years in lieu of a degree") or a ceiling ("up to").
+_EXPERIENCE = re.compile(r"experien|\bexp\b", re.IGNORECASE)
+_NOT_THE_REQUIREMENT = re.compile(
+    r"\$|\b(?:salary|pay|compensation|base\s+range|hiring\s+range|equity)\b"
+    r"|\b(?:we|our|us)\b(?!.*\b(?:you|your|candidates?|applicants?)\b)"
+    r"|\b(?:senior|sr|staff|lead|principal|levels?|tier|typically|usually|in\s+lieu|up\s+to"
+    r"|high\s+school|ged|diploma|associate'?s|heritage|history|founded|serving)\b"
+    r"|^\W*or\b|\bor\W*$",
+    re.IGNORECASE,
+)
+MAX_PLAUSIBLE_YEARS = 15  # beyond this it's a company's history, not a requirement
+
+
+def required_years(sentences: Iterable[tuple[str, bool]]) -> tuple[int | None, str | None]:
+    """The most experience the posting *requires*, with the sentence that says so.
+
+    `sentences` are (text, preferred) pairs - `fit.skills.segments` gives them.
+    Preferred sentences don't count ("5+ years preferred"). Within a sentence
+    the lowest figure is the requirement ("3-5 years" -> 3); across sentences
+    the highest is ("4 years of software engineering" and "2 years of cloud"
+    -> 4).
+    """
+    best: tuple[int | None, str | None] = (None, None)
+    for text, preferred in sentences:
+        if preferred or not _EXPERIENCE.search(text) or _NOT_THE_REQUIREMENT.search(text):
+            continue
+        years = parse_min_years(text)
+        if years is None or years > MAX_PLAUSIBLE_YEARS:
+            continue
+        if best[0] is None or years > best[0]:
+            best = (years, re.sub(r"\s+", " ", text).strip()[:300])
     return best

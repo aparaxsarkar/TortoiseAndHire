@@ -4,7 +4,14 @@ Pure - no DB, no services, no network; reads the profile's types and the
 resume choice (2.2).
 """
 
-from app.fit.level import Degree, Level, highest_degree, required_degree, title_level
+from app.fit.level import (
+    Degree,
+    Level,
+    highest_degree,
+    required_degree,
+    required_years,
+    title_level,
+)
 from app.fit.score import (
     RULES_VERSION,
     WEIGHTS,
@@ -16,7 +23,15 @@ from app.fit.score import (
     rank,
     score,
 )
-from app.fit.skills import VOCABULARY, Mention, Term, posting_mentions, profile_terms
+from app.fit.skills import (
+    VOCABULARY,
+    Mention,
+    Segment,
+    Term,
+    posting_mentions,
+    profile_terms,
+    segments,
+)
 
 __all__ = [
     "RULES_VERSION",
@@ -29,6 +44,7 @@ __all__ = [
     "FitProfile",
     "Level",
     "Mention",
+    "Segment",
     "Term",
     "band",
     "highest_degree",
@@ -36,6 +52,8 @@ __all__ = [
     "profile_terms",
     "rank",
     "required_degree",
+    "required_years",
     "score",
+    "segments",
     "title_level",
 ]

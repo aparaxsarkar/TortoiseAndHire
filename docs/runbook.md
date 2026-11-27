@@ -242,6 +242,15 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   each miss with its reason; `a=--spread` also tallies how the chooser divides
   the personal `jobs` table (read-only, ~20 s). Run it after any change to
   `app/resume_choice/signals.py` and bump `RULES_VERSION`.
+- **Prepare application packets** (roadmap 2.4) — `make prepare` builds a packet
+  (status, resume, fit score, eligibility, reasons) for every job that has none;
+  run it after ingestion. Idempotent — re-running prepares nothing twice.
+  `make prepare a=--refresh` also rebuilds packets made under older rule
+  versions (after a change to `app/eligibility/`, `app/resume_choice/`,
+  `app/fit/` or `app/packets/`; ~3 min for the whole table). Prints counts
+  only. Needs migration 0003 (`make migrate`). Not on the launchd schedule yet:
+  it reads `~/Documents/TortoiseAndHire-private`, which macOS blocks launchd
+  jobs from (see roadmap 3.7).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

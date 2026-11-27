@@ -1,6 +1,7 @@
 # Data model
 
-The schema as of the day-3 initial migration (`migrations/versions/0001_initial_schema.py`).
+The schema as of migration 0003 (`migrations/versions/`: 0001 initial schema, 0002
+`target_scans`, 0003 `application_packets`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -16,6 +17,7 @@ erDiagram
     SOURCES ||--o{ TARGET_SCANS : "boards of"
     JOBS ||--o{ SOURCE_POSTINGS : "seen as"
     JOBS ||--|| APPLICATIONS : "tracked by"
+    JOBS ||--o| APPLICATION_PACKETS : "prepared as"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
     INGESTION_RUNS |o--o{ SOURCE_POSTINGS : "last touched"
     APPLICATION_IMPORT_RUNS
@@ -70,6 +72,22 @@ erDiagram
         int revision "bumped every write"
         text updated_via "CHECK api|admin_ui|excel_import"
     }
+    APPLICATION_PACKETS {
+        uuid id PK
+        uuid job_id FK "-> jobs, RESTRICT, UNIQUE (1:1)"
+        text status "CHECK ready|review|blocked|skipped"
+        text resume_key "sde|ml|cv|research - no CHECK, areas will grow"
+        text_array shortlist
+        smallint fit_score
+        text fit_band
+        text eligibility
+        jsonb reasons "names profile skills - laptop DB only"
+        text packet_rules
+        text resume_rules
+        text fit_rules
+        text eligibility_rules
+        timestamptz prepared_at
+    }
     INGESTION_RUNS {
         uuid id PK
         smallint source_id FK "-> sources, RESTRICT"
@@ -113,6 +131,9 @@ erDiagram
 | `uq_filtered_postings_source_id_dedup_key` | `filtered_postings` | same dedup discipline for the reject ledger (ADR-0009) |
 | `uq_applications_job_id` | `applications` | 1:1 with `jobs` |
 | `fk_applications_job_id_jobs` (`ON DELETE RESTRICT`) | `applications` | ADR-0011 — a tracked job can't be deleted |
+| `uq_application_packets_job_id` | `application_packets` | one packet per job — what makes `prepare` idempotent (`ON CONFLICT DO NOTHING`) |
+| `fk_application_packets_job_id_jobs` (`ON DELETE RESTRICT`) | `application_packets` | a prepared job can't be deleted; only `PrepareService` writes the table, ingestion never does (ADR-0011's write-ownership, extended) |
+| `ix_application_packets_status_fit_score` | `application_packets` | the review queue reads "ready, best first" (roadmap 2.7) |
 | `fk_ingestion_errors_run_id_ingestion_runs` (`ON DELETE CASCADE`) | `ingestion_errors` | the one intentional cascade |
 | every `ck_*` | various | enum values enforced in the DB, sourced from `app/models/enums.py` |
 | *(none)* | — | **zero triggers** — asserted by a schema test (ADR-0011) |

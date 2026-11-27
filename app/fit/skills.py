@@ -289,15 +289,16 @@ _ALTERNATIVES = re.compile(
 
 
 @dataclass(frozen=True)
-class _Segment:
+class Segment:
     start: int  # offset of the sentence in the text
+    text: str
     preferred: bool  # under a nice-to-have header, or says so itself
     alternatives: bool  # lists options rather than requirements
 
 
-def _segments(text: str) -> list[_Segment]:
+def segments(text: str) -> list[Segment]:
     """Each sentence of each line, with its nice-to-have and any-of flags."""
-    segments: list[_Segment] = []
+    found: list[Segment] = []
     in_preferred_section = False
     offset = 0
     for line in text.split("\n"):
@@ -308,15 +309,16 @@ def _segments(text: str) -> list[_Segment]:
         for sentence in _SENTENCE_END.split(line):
             at = line.index(sentence, position)
             position = at + len(sentence)
-            segments.append(
-                _Segment(
+            found.append(
+                Segment(
                     offset + at,
+                    sentence,
                     in_preferred_section or bool(_PREFERRED_LINE.search(sentence)),
                     bool(_ALTERNATIVES.search(sentence)),
                 )
             )
         offset += len(line) + 1
-    return segments
+    return found
 
 
 def posting_mentions(text: str | None, terms: Iterable[Term]) -> list[Mention]:
@@ -329,8 +331,8 @@ def posting_mentions(text: str | None, terms: Iterable[Term]) -> list[Mention]:
     """
     if not text:
         return []
-    segments = _segments(text)
-    starts = [seg.start for seg in segments]
+    parts = segments(text)
+    starts = [seg.start for seg in parts]
     found: list[
         tuple[int, int, Term, str, bool]
     ] = []  # (segment, term order, term, quote, preferred)
@@ -339,7 +341,7 @@ def posting_mentions(text: str | None, terms: Iterable[Term]) -> list[Mention]:
         if not matches:
             continue
         where = [bisect.bisect_right(starts, m.start()) - 1 for m in matches]
-        only_preferred = all(segments[i].preferred for i in where)
+        only_preferred = all(parts[i].preferred for i in where)
         found.append((where[0], order, term, matches[0].group(0).strip(), only_preferred))
     found.sort(key=lambda item: (item[0], item[1]))
 
@@ -350,7 +352,7 @@ def posting_mentions(text: str | None, terms: Iterable[Term]) -> list[Mention]:
     shared_group: dict[int, int] = {}  # segment -> its any-of group
     next_group = 0
     for segment, _, term, quote, only_preferred in found:
-        shared = segments[segment].alternatives and per_segment[segment] > 1
+        shared = parts[segment].alternatives and per_segment[segment] > 1
         if shared and segment in shared_group:
             group = shared_group[segment]
         else:

@@ -57,6 +57,15 @@ class UpdatedVia(str, enum.Enum):
     EXCEL_IMPORT = "excel_import"
 
 
+class PacketStatus(str, enum.Enum):
+    """Mirrors `app.packets.Status` (a test keeps them equal)."""
+
+    READY = "ready"
+    REVIEW = "review"
+    BLOCKED = "blocked"
+    SKIPPED = "skipped"
+
+
 class IngestionStage(str, enum.Enum):
     FETCH = "fetch"
     PARSE = "parse"

@@ -29,7 +29,7 @@ def test_the_total_is_the_weighted_sum_and_every_dimension_says_why() -> None:
     assert fit.band is band(fit.total)
     assert all(d.reasons for d in fit.dimensions)
     assert fit.reason.startswith(f"{fit.total} {fit.band}: skills ")
-    assert (fit.rules_version, fit.method) == ("2026-11-27.a", "rules")
+    assert (fit.rules_version, fit.method) == ("2026-11-27.b", "rules")
 
 
 def test_skills_points_and_reasons() -> None:

@@ -7,7 +7,8 @@ Deterministic, 0-100, and every point is explained. Three dimensions:
   term named and held is 75, not 100, and a posting that names nothing known
   is a neutral 50.
 - **level** (40 %) - the lowest of: the title's level (entry 100, none stated
-  85, "II" 60, "III" / "4" 35), the stated minimum years (0 -> 100 ... 3 -> 50),
+  85, "II" 60, "III" / "4" 35), the *required* years - preferred ones don't count -
+  (0 -> 100 ... 3 -> 50),
   and a required degree above the profile's highest (one step short -> 40, two
   -> 25).
 - **function** (20 %) - from the resume choice (2.2): the title names the area
@@ -27,14 +28,27 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.discovery.experience import parse_min_years
-from app.fit.level import Degree, Level, highest_degree, required_degree, title_level
-from app.fit.skills import Mention, Term, posting_mentions, profile_terms, vocabulary_with
+from app.fit.level import (
+    Degree,
+    Level,
+    highest_degree,
+    required_degree,
+    required_years,
+    title_level,
+)
+from app.fit.skills import (
+    Mention,
+    Term,
+    posting_mentions,
+    profile_terms,
+    segments,
+    vocabulary_with,
+)
 from app.profile.model import Profile
 from app.resume_choice import Basis, Choice, Where, choose
 
 # Bump when a weight, a point table or a vocabulary term changes; stored with every score.
-RULES_VERSION = "2026-11-27.a"
+RULES_VERSION = "2026-11-27.b"  # .b: only *required* years count
 
 WEIGHTS = {"skills": 40, "level": 40, "function": 20}
 
@@ -167,9 +181,9 @@ def _level(title: str, description: str | None, profile: FitProfile) -> Dimensio
     level, quote = title_level(title)
     candidates = [(LEVEL_POINTS[level], f"title {level}" + (f' "{quote}"' if quote else ""))]
 
-    years = parse_min_years(description)
+    years, _ = required_years((s.text, s.preferred) for s in segments(description or ""))
     if years is not None:
-        candidates.append((YEARS_POINTS.get(years, YEARS_BEYOND), f"asks {years}+ years"))
+        candidates.append((YEARS_POINTS.get(years, YEARS_BEYOND), f"requires {years}+ years"))
 
     needed, said = required_degree(title, description)
     if needed is not None:

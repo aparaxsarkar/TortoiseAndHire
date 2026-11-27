@@ -17,6 +17,7 @@ TABLES = {
     "ingestion_errors",
     "application_import_runs",
     "target_scans",
+    "application_packets",
 }
 
 
@@ -104,4 +105,14 @@ def test_expected_indexes_exist() -> None:
         "ix_source_postings_job_id",
         "ix_ingestion_runs_source_id_started_at",
         "ix_ingestion_errors_run_id",
+        "ix_application_packets_status_fit_score",
     } <= names
+
+
+def test_application_packets_job_fk_is_restrict_and_one_per_job() -> None:
+    assert _fk("application_packets", "job_id").ondelete == "RESTRICT"
+    table = Base.metadata.tables["application_packets"]
+    assert any(
+        isinstance(c, UniqueConstraint) and [col.name for col in c.columns] == ["job_id"]
+        for c in table.constraints
+    )

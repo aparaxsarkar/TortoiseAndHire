@@ -101,7 +101,7 @@ source_modules = ["app.core"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.schemas",
   "app.sources", "app.ingestion", "app.deduplication", "app.discovery", "app.exports",
-  "app.profile", "app.eligibility", "app.resume_choice", "app.fit",
+  "app.profile", "app.eligibility", "app.resume_choice", "app.fit", "app.packets",
 ]
 
 [[tool.importlinter.contracts]]
@@ -111,7 +111,7 @@ source_modules = ["app.profile"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.eligibility",
-  "app.resume_choice", "app.fit",
+  "app.resume_choice", "app.fit", "app.packets",
 ]
 
 [[tool.importlinter.contracts]]
@@ -130,7 +130,7 @@ source_modules = ["app.resume_choice"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.core",
-  "app.eligibility", "app.fit",
+  "app.eligibility", "app.fit", "app.packets",
 ]
 
 [[tool.importlinter.contracts]]
@@ -139,7 +139,17 @@ type = "forbidden"
 source_modules = ["app.fit"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
-  "app.exports", "app.deduplication", "app.core", "app.eligibility",
+  "app.exports", "app.deduplication", "app.core", "app.eligibility", "app.packets",
+  "app.discovery.rules", "app.discovery.ruleset",
+]
+
+[[tool.importlinter.contracts]]
+name = "packets/ is pure: builds a packet from the pure checks - no DB, no services, no core (roadmap 2.4)"
+type = "forbidden"
+source_modules = ["app.packets"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.core",
   "app.discovery.rules", "app.discovery.ruleset",
 ]
 

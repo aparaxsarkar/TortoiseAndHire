@@ -58,7 +58,7 @@ TortoiseAndHire/
 │   ├── db/
 │   │   ├── base.py              DeclarativeBase + constraint naming convention
 │   │   ├── session.py           engine, sessionmaker, get_session
-│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans
+│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans · application_packets
 │   ├── models/                  SQLAlchemy ORM — persistence shape only
 │   ├── schemas/
 │   │   ├── canonical.py         RawPosting, CanonicalPosting — the adapter contract
@@ -71,6 +71,7 @@ TortoiseAndHire/
 │   │   ├── jobs.py              JobService.search / .get — read-side
 │   │   ├── applications.py      ApplicationService (get / patch) + write_application (the one mutation path)
 │   │   ├── exports.py           ExportService — snapshot + reconcile the Excel round-trip
+│   │   ├── prepare.py           PrepareService — builds + stores a packet per job without one; --refresh rebuilds stale ones
 │   │   └── health.py            readiness probe
 │   ├── sources/
 │   │   ├── base.py              JobSource Protocol, SourceQuery, BaseSource lifecycle
@@ -106,12 +107,14 @@ TortoiseAndHire/
 │   │   ├── skills.py            tech vocabulary; profile skills → terms; posting mentions (any-of groups, nice-to-haves)
 │   │   ├── level.py             title level (entry / unstated / mid / above), required degree, profile's highest degree
 │   │   └── score.py             score(title, description, FitProfile, choice) → Fit(total, band, dimensions) · rank()
+│   ├── packets/                 pure (roadmap 2.4): one packet's contents and its status
+│   │   └── build.py             build_packet(title, description, PacketProfile) → PacketDraft · skip_reasons()
 │   └── exports/                 pure: no db/ models/ services/ (import-linter)
 │       ├── layout.py            the 9 visible columns + hidden job_id / revision; which are editable
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -146,12 +149,13 @@ TortoiseAndHire/
 | `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
+| `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
 | `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 11 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 12 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -287,10 +291,21 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 | `fit.FitProfile` | What the score reads from `profile.yml`: `skills` as terms (`profile_terms`: "C/C++" → c, c++; "PostgreSQL" → postgres via the vocabulary's own patterns; unknown entries matched literally) and the highest `education[].degree`. `from_profile(Profile)`; `of(skills, degrees)` for tests. |
 | `fit.posting_mentions` | `(text, terms) -> list[Mention(term, quote, preferred, group)]` — each term once, quoted verbatim. Terms first named in one sentence that offers alternatives ("PyTorch, TensorFlow, or JAX", "such as", "e.g.") share a `group` (any one meets it). `preferred` when every mention is under a "Preferred / Nice to have / Bonus" header or in a sentence that says "a plus" / "familiarity with". Short names need context ("C" only beside C++, "R" / "Swift" / "Julia" only in a list, "Go" not in "go-to-market"). |
 | `fit.title_level` / `required_degree` | `title_level(title) -> (Level, quote)`: entry (intern, co-op, new grad, junior, associate, "Engineer I") > unstated > mid ("II", "Mid-level") > above ("III", "4", "Experienced"); the most junior level offered wins. `required_degree(title, description) -> (Degree, quote)`: a PhD in the title, or a sentence with "required / must / currently pursuing" naming a degree — the lowest degree the sentence names; "preferred" / "or equivalent" sentences don't count. |
-| `fit.score` | `(title, description, FitProfile, choice=None) -> Fit(total, band, dimensions, have, missing, rules_version, method="rules")`. **skills** 40 % = 100 × (met + ½) / (requirements + 1), nice-to-haves at half weight, 50 when there's nothing to compare; **level** 40 % = min(title level 100/85/60/35, stated years 0→100 … 3→50, required degree above the profile's → 40 / 25); **function** 20 % = the title names the area 100, generic 90, read from the description 80, not a software / ML / research title 40. `reason` names every dimension's points and why. Bands: strong 75+, good 60–74, moderate 45–59, weak 30–44, poor < 30. Never a filter. |
+| `fit.score` | `(title, description, FitProfile, choice=None) -> Fit(total, band, dimensions, have, missing, rules_version, method="rules")`. **skills** 40 % = 100 × (met + ½) / (requirements + 1), nice-to-haves at half weight, 50 when there's nothing to compare; **level** 40 % = min(title level 100/85/60/35, required years (`required_years`; preferred ones don't count) 0→100 … 3→50, required degree above the profile's → 40 / 25); **function** 20 % = the title names the area 100, generic 90, read from the description 80, not a software / ML / research title 40. `reason` names every dimension's points and why. Bands: strong 75+, good 60–74, moderate 45–59, weak 30–44, poor < 30. Never a filter. |
 | `fit.rank` | `(Iterable[(key, Fit)]) -> list` best first; ties → level, skills, function, then the key — independent of input order. |
 
 `scripts/fit_report.py` (`make fit-report`) scores every stored job against the private profile and prints bands, per-dimension spread, the top and bottom titles, and whether ranking shuffled input gives the same order. It prints titles, points and counts only — never a skill name, since matched skills reveal what the profile lists; a job's full reasons belong in the local review queue (2.7).
+
+### `packets/` + `services/prepare` (roadmap 2.4)
+
+| Symbol | Notes |
+|---|---|
+| `packets.build_packet` | `(title, description, PacketProfile) -> PacketDraft(status, resume, shortlist, fit_score, fit_band, eligibility, skip_reasons, reasons, versions)`. Status, in order: **blocked** (the eligibility gate blocks) > **skipped** (`skip_reasons`) > **review** (eligibility unverified) > **ready**. `reasons` is JSON: the resume signals + reason, the fit dimensions + have / missing skills, the eligibility findings (quotes, the profile field compared — never its value), the skip reasons. |
+| `packets.skip_reasons` | `(title, description) -> tuple[str, ...]` — decided 2026-11-27, "no point applying there": a title above entry level (`fit.title_level` mid / above: "II", "III", "4", "Mid-level"), or more than `MAX_REQUIRED_YEARS` (3) years **required** (`fit.required_years`: preferred sentences and sections don't count; company history, pay tables, other levels of the posting, alternative paths and "up to" are not the requirement; across sentences the highest bar wins). An entry-level title is never skipped on years. |
+| `services.prepare.PrepareService` | `prepare(*, refresh=False, limit=None) -> PrepareReport`. Jobs with no packet, oldest first, in batches committed one by one; `INSERT … ON CONFLICT (job_id) DO NOTHING`, so it's idempotent and safe against a concurrent run. `refresh` rebuilds packets whose four rule versions differ from the current ones while their status is still one prepare sets. Logs counts only. |
+| `db.repositories.application_packets` | `without_packet` · `stale` · `insert(rows) -> job ids added` · `rebuild(row)` · `counts()`. Takes plain `PacketRow`s — the repository layer never imports `packets/` (layers contract). |
+
+`scripts/prepare.py` (`make prepare`, `a=--refresh` / `a=--limit N` / `a=--json`) loads the private profile and runs the service; it prints counts only. Not yet on the launchd schedule — see the roadmap follow-ups.
 
 ### `applications/` + `exports/` (day 9)
 
