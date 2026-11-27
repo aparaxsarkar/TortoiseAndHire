@@ -50,7 +50,7 @@ fixture, example, or commit message.
 
 ## Personal setup (do this once, on your laptop)
 
-1. Clone to `~/Code/TortoiseAndHire` — **not** OneDrive / iCloud Drive: macOS
+1. Clone to `~/Projects/TortoiseAndHire` — **not** OneDrive / iCloud Drive: macOS
    won't let the scheduled job read `~/Library/CloudStorage`. Python 3.12 venv
    **outside the repo**: `uv venv --python 3.12 ~/.venvs/tortoiseandhire && source
    ~/.venvs/tortoiseandhire/bin/activate && make install`, then
@@ -138,7 +138,7 @@ while one is still going. A normal run takes ~12 min.
 - **Repo location:** macOS doesn't let a background job read
   `~/Library/CloudStorage` (OneDrive, iCloud Drive …) — the job fails with
   `Operation not permitted` / exit 126. Keep the repo elsewhere (it lives in
-  `~/Code/TortoiseAndHire`) and re-run `make schedule-install` after moving it.
+  `~/Projects/TortoiseAndHire`) and re-run `make schedule-install` after moving it.
 - **After `git pull` with a new migration:** `make migrate` — the scheduled
   run doesn't migrate; until then it fails and notifies.
 

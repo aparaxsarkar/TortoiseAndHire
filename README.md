@@ -70,7 +70,7 @@ make schedule-install   # ...and every 4 hours from launchd (status / run-now / 
 Copy `.env.example` to `.env` before running anything that touches the
 database or the API — it defaults to local Postgres and
 `TORTOISEANDHIRE_DEPLOYMENT=personal`. Keep the clone out of OneDrive / iCloud
-Drive (`~/Code/TortoiseAndHire`): macOS won't let the scheduled job read them.
+Drive (`~/Projects/TortoiseAndHire`): macOS won't let the scheduled job read them.
 Discovery runs every 4 hours on the laptop once `make schedule-install` is done;
 see [`docs/runbook.md`](docs/runbook.md).
 

@@ -15,13 +15,18 @@ it is [`docs/runbook.md`](docs/runbook.md); the code's shape is
 
 | What | Where |
 |---|---|
-| Repo | `~/Code/TortoiseAndHire` — **not** OneDrive (macOS blocks launchd jobs from reading `~/Library/CloudStorage`) |
+| Repo | `~/Projects/TortoiseAndHire` — **not** OneDrive (macOS blocks launchd jobs from reading `~/Library/CloudStorage`) |
 | Python | venv `~/.venvs/tortoiseandhire` (3.12, made by `uv`, **has no pip**). The system `python3` / `pip` are 3.9 — wrong. Reinstall: `uv pip install --python ~/.venvs/tortoiseandhire/bin/python --no-deps -e .` |
 | Database | Docker Compose service `postgres`, data in the named volume `tortoiseandhire_tortoiseandhire-postgres-data` (not in the repo). `docker compose exec -T postgres psql -U tortoiseandhire -d tortoiseandhire` |
 | Tests' database | always a `*_test` database, auto-created; tests can never touch the personal one |
 | Personal data | `~/Documents/TortoiseAndHire-private/` (`profile.yml`, `resumes/`) — outside the repo. `make check-profile` validates it without printing values |
 | Scheduled discovery | launchd agent `com.tortoiseandhire.ingest`, every 4 h + at login; `make schedule-status`; logs in `~/Library/Logs/TortoiseAndHire/` |
 | Secrets | `.env` (git-ignored — never commit it) |
+
+**If the repo folder is ever moved or renamed:** re-run
+`uv pip install --python ~/.venvs/tortoiseandhire/bin/python --no-deps -e .` and
+`make schedule-install` from the new location (both store the absolute path),
+then update the paths in this file, `README.md` and `docs/runbook.md`.
 
 ## How work is delivered
 
