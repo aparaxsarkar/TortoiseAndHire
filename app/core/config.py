@@ -11,7 +11,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "production"]
@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     # profile.yml + resumes (ADR-0014). Deliberately outside the repo, which
     # sits in a synced folder and may be public. `~` is expanded by the loader.
     private_dir: str = "~/Documents/TortoiseAndHire-private"
+    # The AI port (roadmap 2.5). The Anthropic SDK's own env var name, unprefixed;
+    # unset is fine - the SDK then falls back to an `ant auth login` profile.
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    # Hard spend caps on AI calls, in USD, over the calendar month / day in
+    # `timezone` (decided 2026-11-27: $50 a month). The daily cap only stops a
+    # runaway loop; the monthly one is the budget.
+    llm_monthly_cap_usd: float = Field(default=50.0, gt=0)
+    llm_daily_cap_usd: float = Field(default=5.0, gt=0)
 
     @property
     def is_production(self) -> bool:

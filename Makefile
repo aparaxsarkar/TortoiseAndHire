@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare llm-smoke llm-spend docker-build clean
 
 install:
 	pip install -e ".[dev]"
@@ -69,6 +69,12 @@ fit-report:
 
 prepare:
 	python -m scripts.prepare $(a)
+
+llm-smoke:
+	python -m scripts.llm_smoke
+
+llm-spend:
+	python -m scripts.llm_smoke --spend
 
 docker-build:
 	docker build -f docker/Dockerfile -t tortoiseandhire:local .

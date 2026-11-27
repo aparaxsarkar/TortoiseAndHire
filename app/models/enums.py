@@ -66,6 +66,15 @@ class PacketStatus(str, enum.Enum):
     SKIPPED = "skipped"
 
 
+class LlmCallStatus(str, enum.Enum):
+    """`app.llm.Outcome` plus `pending` (a batch item not back yet)."""
+
+    PENDING = "pending"
+    OK = "ok"
+    REFUSED = "refused"
+    ERROR = "error"
+
+
 class IngestionStage(str, enum.Enum):
     FETCH = "fetch"
     PARSE = "parse"

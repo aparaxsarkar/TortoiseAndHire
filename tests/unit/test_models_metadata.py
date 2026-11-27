@@ -18,6 +18,7 @@ TABLES = {
     "application_import_runs",
     "target_scans",
     "application_packets",
+    "llm_calls",
 }
 
 
@@ -106,6 +107,8 @@ def test_expected_indexes_exist() -> None:
         "ix_ingestion_runs_source_id_started_at",
         "ix_ingestion_errors_run_id",
         "ix_application_packets_status_fit_score",
+        "ix_llm_calls_created_at",
+        "ix_llm_calls_cache_key",
     } <= names
 
 
@@ -116,3 +119,7 @@ def test_application_packets_job_fk_is_restrict_and_one_per_job() -> None:
         isinstance(c, UniqueConstraint) and [col.name for col in c.columns] == ["job_id"]
         for c in table.constraints
     )
+
+
+def test_llm_calls_keep_their_cost_when_a_job_goes() -> None:
+    assert _fk("llm_calls", "job_id").ondelete == "SET NULL"

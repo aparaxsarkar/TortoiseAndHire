@@ -1,7 +1,7 @@
 # Data model
 
 The schema as of migration 0003 (`migrations/versions/`: 0001 initial schema, 0002
-`target_scans`, 0003 `application_packets`).
+`target_scans`, 0003 `application_packets`, 0004 `llm_calls`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -18,6 +18,7 @@ erDiagram
     JOBS ||--o{ SOURCE_POSTINGS : "seen as"
     JOBS ||--|| APPLICATIONS : "tracked by"
     JOBS ||--o| APPLICATION_PACKETS : "prepared as"
+    JOBS |o--o{ LLM_CALLS : "costs"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
     INGESTION_RUNS |o--o{ SOURCE_POSTINGS : "last touched"
     APPLICATION_IMPORT_RUNS
@@ -88,6 +89,29 @@ erDiagram
         text eligibility_rules
         timestamptz prepared_at
     }
+    LLM_CALLS {
+        uuid id PK
+        timestamptz created_at
+        timestamptz settled_at "batch items"
+        text purpose "judge|draft|factcheck|..."
+        text provider
+        text model
+        text served_model "a fallback may differ"
+        uuid job_id FK "-> jobs, SET NULL"
+        text cache_key "hash of the whole request - the prompt itself is not stored"
+        text prompt_version
+        text status "CHECK pending|ok|refused|error"
+        bool batch
+        text batch_id
+        text custom_id
+        int input_tokens
+        int cache_write_tokens
+        int cache_read_tokens
+        int output_tokens
+        numeric cost_usd
+        numeric reserved_usd "pending batch items"
+        text response_text "laptop DB only"
+    }
     INGESTION_RUNS {
         uuid id PK
         smallint source_id FK "-> sources, RESTRICT"
@@ -134,6 +158,9 @@ erDiagram
 | `uq_application_packets_job_id` | `application_packets` | one packet per job — what makes `prepare` idempotent (`ON CONFLICT DO NOTHING`) |
 | `fk_application_packets_job_id_jobs` (`ON DELETE RESTRICT`) | `application_packets` | a prepared job can't be deleted; only `PrepareService` writes the table, ingestion never does (ADR-0011's write-ownership, extended) |
 | `ix_application_packets_status_fit_score` | `application_packets` | the review queue reads "ready, best first" (roadmap 2.7) |
+| `fk_llm_calls_job_id_jobs` (`ON DELETE SET NULL`) | `llm_calls` | what was spent stays on the books when a job goes; only `RepositoryLedger` writes the table |
+| `uq_llm_calls_batch_id_custom_id` (partial, `batch_id IS NOT NULL`) | `llm_calls` | one ledger row per batch item — settling one can't touch another |
+| `ix_llm_calls_created_at` · `ix_llm_calls_cache_key` | `llm_calls` | the spend-cap sums and the response-cache lookup |
 | `fk_ingestion_errors_run_id_ingestion_runs` (`ON DELETE CASCADE`) | `ingestion_errors` | the one intentional cascade |
 | every `ck_*` | various | enum values enforced in the DB, sourced from `app/models/enums.py` |
 | *(none)* | — | **zero triggers** — asserted by a schema test (ADR-0011) |

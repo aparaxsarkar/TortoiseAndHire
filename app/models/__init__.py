@@ -13,6 +13,7 @@ from app.models.filtered_posting import FilteredPosting
 from app.models.ingestion_error import IngestionError
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
+from app.models.llm_call import LlmCall
 from app.models.source import Source
 from app.models.source_posting import SourcePosting
 from app.models.target_scan import TargetScan
@@ -27,6 +28,7 @@ __all__ = [
     "IngestionError",
     "IngestionRun",
     "Job",
+    "LlmCall",
     "Source",
     "SourcePosting",
     "TargetScan",

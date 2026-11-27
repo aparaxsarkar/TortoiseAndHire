@@ -58,7 +58,7 @@ TortoiseAndHire/
 │   ├── db/
 │   │   ├── base.py              DeclarativeBase + constraint naming convention
 │   │   ├── session.py           engine, sessionmaker, get_session
-│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans · application_packets
+│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans · application_packets · llm_calls
 │   ├── models/                  SQLAlchemy ORM — persistence shape only
 │   ├── schemas/
 │   │   ├── canonical.py         RawPosting, CanonicalPosting — the adapter contract
@@ -72,6 +72,7 @@ TortoiseAndHire/
 │   │   ├── applications.py      ApplicationService (get / patch) + write_application (the one mutation path)
 │   │   ├── exports.py           ExportService — snapshot + reconcile the Excel round-trip
 │   │   ├── prepare.py           PrepareService — builds + stores a packet per job without one; --refresh rebuilds stale ones
+│   │   ├── llm.py               RepositoryLedger (app/llm's CallLedger over llm_calls) + build_llm_client()
 │   │   └── health.py            readiness probe
 │   ├── sources/
 │   │   ├── base.py              JobSource Protocol, SourceQuery, BaseSource lifecycle
@@ -107,14 +108,23 @@ TortoiseAndHire/
 │   │   ├── skills.py            tech vocabulary; profile skills → terms; posting mentions (any-of groups, nice-to-haves)
 │   │   ├── level.py             title level (entry / unstated / mid / above), required degree, profile's highest degree
 │   │   └── score.py             score(title, description, FitProfile, choice) → Fit(total, band, dimensions) · rank()
+│   │   └── excerpt.py           relevant_excerpt(description) → the role, responsibilities, qualifications; no benefits / pay / EEO
 │   ├── packets/                 pure (roadmap 2.4): one packet's contents and its status
 │   │   └── build.py             build_packet(title, description, PacketProfile) → PacketDraft · skip_reasons()
+│   ├── llm/                     the AI port (roadmap 2.5) — no DB, no profile, no domain modules
+│   │   ├── types.py             LLMRequest (cached `system` + per-call `prompt`) · LLMResponse · Usage · Purpose · Outcome
+│   │   ├── routes.py            purpose → model + effort: judge → Claude Haiku 5.5, draft / factcheck → Claude Sonnet 5.5
+│   │   ├── pricing.py           list prices per model (dated), cost(usage, batch) · estimate(request) upper bound
+│   │   ├── ports.py             LLMProvider · CallLedger Protocols; CallRecord · PendingCall
+│   │   ├── client.py            LLMClient — cache → spend caps → call (live or batch) → ledger
+│   │   ├── anthropic_provider.py  the Anthropic SDK adapter (prompt caching, effort, JSON schema, fallbacks, Batches)
+│   │   └── fake.py              FakeProvider + InMemoryLedger for tests and dry runs
 │   └── exports/                 pure: no db/ models/ services/ (import-linter)
 │       ├── layout.py            the 9 visible columns + hidden job_id / revision; which are editable
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare · llm_smoke (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -149,13 +159,14 @@ TortoiseAndHire/
 | `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
+| `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
 | `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 12 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 13 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -306,6 +317,20 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 | `db.repositories.application_packets` | `without_packet` · `stale` · `insert(rows) -> job ids added` · `rebuild(row)` · `counts()`. Takes plain `PacketRow`s — the repository layer never imports `packets/` (layers contract). |
 
 `scripts/prepare.py` (`make prepare`, `a=--refresh` / `a=--limit N` / `a=--json`) loads the private profile and runs the service; it prints counts only. Not yet on the launchd schedule — see the roadmap follow-ups.
+
+### `llm/` + `services/llm` + `fit/excerpt` (roadmap 2.5)
+
+| Symbol | Notes |
+|---|---|
+| `llm.LLMRequest` | `(purpose, model, system, prompt, max_tokens, effort, json_schema=None, prompt_version="1")`. `system` is the stable part (instructions, resumes) and goes out as a prompt-cached block; `prompt` is the per-call part (the posting excerpt). `cache_key(provider)` hashes everything the model sees, the prompt version included. |
+| `llm.route` | `(Purpose) -> Route(model, effort)` — decided 2026-11-27: judge → `claude-haiku-5-5` (effort low), draft / factcheck → `claude-sonnet-5-5` (medium). A purpose without a route (tailoring) raises until it's chosen. |
+| `llm.pricing` | `PRICES` per model with `PRICES_AS_OF`; `cost(model, usage, batch)` exact (cache write / read rates, Haiku's >100K-prompt tier, batch −50 %); `estimate(request, batch)` an upper bound (all input at the cache-write rate, all of `max_tokens` as output). An unknown model raises — a call that can't be priced can't be capped. |
+| `llm.LLMClient` | `complete(request, job_id=None)` · `submit_batch([BatchItem])` · `collect_batch(batch_id)` · `spent()`. Order: a cached successful answer to the identical request comes back free → the estimate plus today's / this month's spend (in `TORTOISEANDHIRE_TIMEZONE`, pending batch reservations included) must fit the caps or `SpendCapReached` is raised and nothing is sent → the call → a ledger record (tokens, exact cost, outcome; failures at zero cost, then `ProviderError`). Batch items are reserved at their estimate and settled at their real half-price cost. Refusals and errors are never cached. |
+| `llm.anthropic_provider.AnthropicProvider` | The SDK adapter: `system` as one `cache_control: ephemeral` block, `output_config.effort` (+ `format: json_schema`), adaptive thinking at the model default, no sampling parameters. Live Sonnet 5.5 calls send `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`); Haiku 5.5 and batch requests can't. `stop_reason: "refusal"` → `Outcome.REFUSED`. SDK errors → `ProviderError` after the SDK's own retries. |
+| `services.llm` | `RepositoryLedger` (each write its own short transaction, so money spent is on the books even if the caller fails after) and `build_llm_client(settings)` — Anthropic, `ANTHROPIC_API_KEY`, `TORTOISEANDHIRE_LLM_DAILY_CAP_USD` (5) / `_MONTHLY_CAP_USD` (50). |
+| `fit.excerpt.relevant_excerpt` | `(description) -> Excerpt(text, kept, dropped, sentences_removed, original_chars, fallback)` — what a model is sent instead of the whole posting (suggested 2026-11-27): sections under keep headers (what you'll do, responsibilities, about the role / team, basic / preferred qualifications, nice to have, who you are) and the intro; not benefits, pay, perks, about-the-company, EEO, clearance / ITAR / visa, location, process. An unrecognised header continues its section; boilerplate sentences (pay, EEO, accommodation, sponsorship / authorization / clearance) are removed from kept text; under 25 % or 400 characters left → the whole posting minus boilerplate. Measured on 5,046 ready postings: 64 % of the text kept, 3.7 % fallbacks, every skill term kept in 88 % (the rest lose company-blurb mentions). |
+
+`scripts/llm_smoke.py`: `make llm-smoke` sends one tiny made-up Haiku request through the whole guarded path; `make llm-spend` prints today's / this month's spend against the caps without calling.
 
 ### `applications/` + `exports/` (day 9)
 

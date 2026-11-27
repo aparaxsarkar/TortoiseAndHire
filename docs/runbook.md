@@ -251,6 +251,17 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   only. Needs migration 0003 (`make migrate`). Not on the launchd schedule yet:
   it reads `~/Documents/TortoiseAndHire-private`, which macOS blocks launchd
   jobs from (see roadmap 3.7).
+- **AI calls** (roadmap 2.5) — put `ANTHROPIC_API_KEY=sk-ant-…` in `.env` (or
+  `ant auth login`), then `make llm-smoke`: one tiny made-up Claude Haiku 5.5
+  call through the response cache, the spend caps and the ledger (a fraction of
+  a cent; run it twice — the second answer is from the cache, free).
+  `make llm-spend` shows today's / this month's spend against the caps
+  (`TORTOISEANDHIRE_LLM_DAILY_CAP_USD`, default 5; `_MONTHLY_CAP_USD`, 50) in
+  `TORTOISEANDHIRE_TIMEZONE`, without calling. Every call is a row in
+  `llm_calls` (tokens, exact cost, outcome); prompts aren't stored, only their
+  hash. When a cap is reached, calls stop with `SpendCapReached` until the next
+  day / month — raise the cap in `.env` if that's deliberate. Prices live in
+  `app/llm/pricing.py` with their date; update both when Anthropic's change.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

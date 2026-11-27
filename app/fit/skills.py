@@ -267,7 +267,7 @@ _HEADER_START = re.compile(
 )
 
 
-def _is_header(line: str) -> bool:
+def is_header(line: str) -> bool:
     """A short, un-bulleted line that ends in ':', shouts, or starts like a header."""
     if _BULLET.match(line):
         return False
@@ -302,7 +302,7 @@ def segments(text: str) -> list[Segment]:
     in_preferred_section = False
     offset = 0
     for line in text.split("\n"):
-        if _is_header(line):
+        if is_header(line):
             # Any header ends the section before it; a preferred-looking one starts a new one.
             in_preferred_section = bool(_PREFERRED_HEADER.search(line))
         position = 0
