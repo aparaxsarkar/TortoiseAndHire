@@ -101,7 +101,7 @@ source_modules = ["app.core"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.schemas",
   "app.sources", "app.ingestion", "app.deduplication", "app.discovery", "app.exports",
-  "app.profile", "app.eligibility", "app.resume_choice",
+  "app.profile", "app.eligibility", "app.resume_choice", "app.fit",
 ]
 
 [[tool.importlinter.contracts]]
@@ -111,7 +111,7 @@ source_modules = ["app.profile"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.eligibility",
-  "app.resume_choice",
+  "app.resume_choice", "app.fit",
 ]
 
 [[tool.importlinter.contracts]]
@@ -130,7 +130,17 @@ source_modules = ["app.resume_choice"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources",
   "app.ingestion", "app.exports", "app.deduplication", "app.discovery", "app.core",
-  "app.eligibility",
+  "app.eligibility", "app.fit",
+]
+
+[[tool.importlinter.contracts]]
+name = "fit/ is pure: profile types, the resume choice and the years parser only - no DB, no services, no core (roadmap 2.3)"
+type = "forbidden"
+source_modules = ["app.fit"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.core", "app.eligibility",
+  "app.discovery.rules", "app.discovery.ruleset",
 ]
 
 [[tool.importlinter.contracts]]

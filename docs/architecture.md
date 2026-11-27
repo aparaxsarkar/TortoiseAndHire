@@ -102,12 +102,16 @@ TortoiseAndHire/
 │   ├── resume_choice/           pure (roadmap 2.2): which resume fits a posting, and why
 │   │   ├── signals.py           title words (tiered) + description keyword groups (strong / weak), quoted verbatim
 │   │   └── chooser.py           choose(title, description) → Choice(resume, basis, signals, shortlist, rules_version)
+│   ├── fit/                     pure (roadmap 2.3): how good a bet a posting is, and why
+│   │   ├── skills.py            tech vocabulary; profile skills → terms; posting mentions (any-of groups, nice-to-haves)
+│   │   ├── level.py             title level (entry / unstated / mid / above), required degree, profile's highest degree
+│   │   └── score.py             score(title, description, FitProfile, choice) → Fit(total, band, dimensions) · rank()
 │   └── exports/                 pure: no db/ models/ services/ (import-linter)
 │       ├── layout.py            the 9 visible columns + hidden job_id / revision; which are editable
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -142,11 +146,12 @@ TortoiseAndHire/
 | `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
+| `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
 | `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 10 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 11 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -274,6 +279,18 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 | `resume_choice.choose` | `(title, description) -> Choice(resume, basis, signals, shortlist, rules_version)`. `basis = title` when the title names an area — the highest tier wins: data science / quant research (ml) > research role (research) > applied-ML role: research engineer, applied scientist, robot learning (ml) > vision / robotics / autonomy / graphics (cv) > ML / AI / LLM / inference (ml) > a specific software word (sde). The role beats the topic. `basis = description` for a generic title whose description has ≥ 3 groups of one area, at least one strong, and at least as many as sde. Otherwise `basis = default` → sde. `reason` is one checkable line. `shortlist` is the pick, then the runners-up with evidence, sde always on it — what a later LLM judge scores. Nothing is stored per job yet (2.4). `RULES_VERSION` is bumped with any signal change. |
 
 `scripts/resume_choice_report.py` (`make resume-report`, `a=--spread` / `a=--misses`) reports accuracy and a confusion table on the labelled fixtures (`tests/fixtures/resume_choice/labelled.jsonl` — real public postings: a `tuning` set picked per area incl. the borderline families, and a random `held_out` set never tuned on), and with `--spread` how the chooser divides the jobs table (read-only).
+
+### `fit/` (roadmap 2.3)
+
+| Symbol | Notes |
+|---|---|
+| `fit.FitProfile` | What the score reads from `profile.yml`: `skills` as terms (`profile_terms`: "C/C++" → c, c++; "PostgreSQL" → postgres via the vocabulary's own patterns; unknown entries matched literally) and the highest `education[].degree`. `from_profile(Profile)`; `of(skills, degrees)` for tests. |
+| `fit.posting_mentions` | `(text, terms) -> list[Mention(term, quote, preferred, group)]` — each term once, quoted verbatim. Terms first named in one sentence that offers alternatives ("PyTorch, TensorFlow, or JAX", "such as", "e.g.") share a `group` (any one meets it). `preferred` when every mention is under a "Preferred / Nice to have / Bonus" header or in a sentence that says "a plus" / "familiarity with". Short names need context ("C" only beside C++, "R" / "Swift" / "Julia" only in a list, "Go" not in "go-to-market"). |
+| `fit.title_level` / `required_degree` | `title_level(title) -> (Level, quote)`: entry (intern, co-op, new grad, junior, associate, "Engineer I") > unstated > mid ("II", "Mid-level") > above ("III", "4", "Experienced"); the most junior level offered wins. `required_degree(title, description) -> (Degree, quote)`: a PhD in the title, or a sentence with "required / must / currently pursuing" naming a degree — the lowest degree the sentence names; "preferred" / "or equivalent" sentences don't count. |
+| `fit.score` | `(title, description, FitProfile, choice=None) -> Fit(total, band, dimensions, have, missing, rules_version, method="rules")`. **skills** 40 % = 100 × (met + ½) / (requirements + 1), nice-to-haves at half weight, 50 when there's nothing to compare; **level** 40 % = min(title level 100/85/60/35, stated years 0→100 … 3→50, required degree above the profile's → 40 / 25); **function** 20 % = the title names the area 100, generic 90, read from the description 80, not a software / ML / research title 40. `reason` names every dimension's points and why. Bands: strong 75+, good 60–74, moderate 45–59, weak 30–44, poor < 30. Never a filter. |
+| `fit.rank` | `(Iterable[(key, Fit)]) -> list` best first; ties → level, skills, function, then the key — independent of input order. |
+
+`scripts/fit_report.py` (`make fit-report`) scores every stored job against the private profile and prints bands, per-dimension spread, the top and bottom titles, and whether ranking shuffled input gives the same order. It prints titles, points and counts only — never a skill name, since matched skills reveal what the profile lists; a job's full reasons belong in the local review queue (2.7).
 
 ### `applications/` + `exports/` (day 9)
 

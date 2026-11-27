@@ -242,6 +242,11 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   each miss with its reason; `a=--spread` also tallies how the chooser divides
   the personal `jobs` table (read-only, ~20 s). Run it after any change to
   `app/resume_choice/signals.py` and bump `RULES_VERSION`.
+- **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
+  stored job against the private profile (~2.5 min, read-only) and prints bands,
+  per-dimension spread, the top / bottom titles and a ranking-stability check.
+  Titles, points and counts only — no skill names. Run it after changing
+  `app/fit/` and bump its `RULES_VERSION`.
 - **Rotate an API token** — change `TORTOISEANDHIRE_API_TOKEN` (Render env for
   the demo, `.env` for personal) → the demo redeploys; personal just needs a
   restart. No client holds the old one, so nothing else to update.
