@@ -4,6 +4,19 @@
 [ADR-0014](adr/0014-auto-apply-scope-topology-and-limits.md); this file is the
 *what and in which order*. Tick a step off in the same commit that finishes it.
 
+## Where we are *(update this block whenever a step finishes)*
+
+- **Done:** Phase 0 and Phase 1 (2026-11-26). Both are merged into local `main`,
+  which is **not pushed** — pushing `main` redeploys the public demo, so it waits
+  for an explicit go-ahead. Discovery now runs on its own every 4 hours (≈12 min
+  per run).
+- **Next:** Phase 2 on a new branch `phase-2`, starting with step 2.1. It is
+  **blocked on one decision** — see *Open decisions*: do postings that say
+  "will not sponsor" get skipped or applied to anyway? Ask before writing 2.1.
+- **Then:** the remaining open decisions are needed only at the step named
+  next to each — don't ask them all up front.
+- Small leftovers that don't block anything are under *Follow-ups* at the end.
+
 **Goal:** the personal instance finds relevant postings every 4 hours, picks the
 right resume, drafts answers, and fills + submits applications from a browser on
 my laptop — around 60+ a day — with my own time limited to the occasional
@@ -57,7 +70,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | 1.5b ✓ | **Postings off the four ATSs** (Google, Meta, Apple, Amazon, Microsoft, TikTok, Tesla, Waymo, Qualcomm, and smaller companies on SmartRecruiters / Workable / iCIMS / Oracle …): a `simplify` source that reads the SimplifyJobs lists and keeps only active postings whose link is *not* a Greenhouse / Lever / Ashby / Workday board — those arrive from the boards directly, so one job is never ingested twice. Title + location only (the lists carry no description). They get prepared packets but no autofill (their own sites and accounts) → review queue with the link. Google counts at most 3 applications per 30 days, so its jobs need ranking, not volume. Measured: 1,341 jobs (TikTok/ByteDance, Meta, Tesla, Amazon, Microsoft, Apple, …) in 10 s; a re-run inserts 0 (ADR-0015) | each off-ATS posting lands exactly once; re-runs insert nothing new |
 | 1.5b+ ✓ | Ruleset `2026-11-26.b`: research / data-science / AI-ML internships, robotics software, application-developer titles; 675 ledger rejects now pass the title gate (ADR-0009 addendum c) | tests for the new keeps and the near-misses |
 | 1.5c ✓ | **"New since the last successful run"** per board instead of a fixed time window (a window loses everything posted while the laptop is off; Greenhouse / Lever / Ashby can't filter by date anyway). `target_scans` keeps each board's last success; Workday reads newest-first and stops at the first page with nothing new — every posting on it already stored, or older than the watermark minus an hour (its `postedOn` is whole days, sometimes blank, so "already stored" is what keeps CVS / Dollar Tree / Walmart to their genuinely new postings). Rejects already in the ledger aren't re-written. Only a never-scanned board gets a full scan: no periodic re-scan, and a new ruleset judges new postings only; `--full` re-reads on purpose. Measured: a full Workday pass is 2 h 16 min (504,721 postings, 1,623 tenants — and the 40-postings fix surfaced 1,710 new jobs); an incremental run of all five sources is **12 min** (Workday ≈ one page per tenant) | a scheduled re-run takes minutes, not hours; nothing posted during a long sleep is missed |
-| 1.6 ✓ | `launchd` agent every 4 h + at login (`make schedule-install / schedule-remove / schedule-status / schedule-run-now`, `scripts/schedule.py`). Each run (`scripts/scheduled_ingest.sh`) starts Docker Desktop + Postgres if they're down, runs `run_ingestion --trigger scheduled`, logs to `~/Library/Logs/TortoiseAndHire/` (one log + JSON report per run, 14 days kept), and shows a macOS notification when a run can't start or a source fails. macOS blocks background jobs from reading OneDrive, so the repo moved to `~/Code/TortoiseAndHire`. Measured: first launchd run 12 min, exit 0; a forced failure (unreachable database) notified | survives sleep / reboot; a forced failure notifies |
+| 1.6 ✓ | `launchd` agent every 4 h + at login (`make schedule-install / schedule-remove / schedule-status / schedule-run-now`, `scripts/schedule.py`). Each run (`scripts/scheduled_ingest.sh`) starts Docker Desktop + Postgres if they're down, runs `run_ingestion --trigger scheduled`, logs to `~/Library/Logs/TortoiseAndHire/` (one log + JSON report per run, 14 days kept), and shows a macOS notification when a run can't start or a source fails. macOS blocks background jobs from reading OneDrive, so the repo moved to `~/Code/TortoiseAndHire`. Measured: first launchd run 12 min, exit 0; a forced failure (unreachable database) notified. Catching up after sleep / reboot and starting a stopped Docker Desktop are designed in but not yet observed — see *Follow-ups* | survives sleep / reboot; a forced failure notifies |
 | 1.7 ✓ | Runbook (what runs where, setup, scheduled discovery, failure notification), architecture, README and an ADR-0006 addendum: personal ingestion is scheduled on the laptop, the repo lives outside OneDrive | docs match reality |
 
 ## Phase 2 — profile, matching, resume choice *(branch `phase-2`)*
@@ -70,7 +83,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | 2.4 | `application_packets` table (job, resume key, fit score, eligibility, reasons, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
 | 2.5 | **AI port** (`app/llm/`): provider-agnostic client (Anthropic or an OpenAI-compatible API such as DeepSeek), `llm_calls` cost ledger, daily spend cap, response caching by job content hash | a fake provider in tests; cap stops drafting when hit |
 | 2.6 | **Answer drafting**: per job, prompt = job description + master resume + profile; drafter → fact-check pass; anything unverifiable is removed or the packet goes to review. Posting text is data, never instructions. Greenhouse exposes its form questions through the public board API, so its answers can be drafted before the form is opened | grounding test: an answer citing a fact not in the sources is rejected |
-| 2.7 | **Review queue + daily digest** — the first batch is the best ~1,000 of the existing backlog (5,081+ relevant jobs), ranked by freshness × fit; after that, new jobs join the ranking as they arrive.: ranked packets with resume choice, eligibility notes, direct apply links (Excel export column or a small local HTML page) | usable by itself before any autofill exists |
+| 2.7 | **Review queue + daily digest** — the first batch is the best ~1,000 of the existing backlog (5,081+ relevant jobs), ranked by freshness × fit; after that, new jobs join the ranking as they arrive: ranked packets with resume choice, eligibility notes, direct apply links (Excel export column or a small local HTML page) | usable by itself before any autofill exists |
 
 ## Phase 3 — the apply worker *(branch `phase-3`)*
 
@@ -82,7 +95,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | 3.4 | **Greenhouse** filler, incl. the emailed security code (read from my own Gmail if I connect it, otherwise pause for me) | same bar |
 | 3.5 | **Ashby** filler | same bar |
 | 3.6 | **Auto-submit**, per ATS, only after its 20 clean runs; read-back verification of every field before Submit; confirmation-page capture required to count as submitted; caps — N per day total, 3 per company per day | a run of auto-submits with zero silent failures |
-| 3.7 | `launchd` for the worker during chosen hours + `caffeinate`; end-of-run summary notification | runs unattended for a week |
+| 3.7 | `launchd` for the worker during chosen hours + `caffeinate`; end-of-run summary notification. **Watch out:** macOS privacy protection (TCC) blocks launchd jobs from `~/Documents` just as it did from OneDrive (1.6 failed with exit 126, "Operation not permitted"), and the worker must read `~/Documents/TortoiseAndHire-private/`. Plan for it: grant the venv's Python Full Disk Access, or move the private folder (e.g. `~/.local/share/TortoiseAndHire-private`, still outside the repo and any cloud sync) via `TORTOISEANDHIRE_PRIVATE_DIR` | runs unattended for a week |
 | 3.8 | **Workday** (needs an account per company) — last; until then Workday jobs land in the review queue fully prepared | — |
 
 ## Phase 4 — tailoring and learning what works *(branch `phase-4`)*
@@ -114,3 +127,13 @@ with what was sent, so callback rates can be measured per resume / source.
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
 | Master resume in an editable source format (LaTeX / Word / JSON) for tailoring | 4.2 |
+
+## Follow-ups (small, none blocks the next step)
+
+| Item | What to do |
+|---|---|
+| Sleep / reboot / Docker-down not yet observed | After the first reboot or long sleep, `make schedule-status` and the newest `~/Library/Logs/TortoiseAndHire/ingest-*.log`: a run should have fired on wake / at login, and with Docker Desktop quit beforehand the log should show "starting Docker Desktop". Tick 1.6's "survives sleep / reboot" for real then |
+| One bad posting holds a board's watermark back | A posting that fails to parse (e.g. a Workday item with "no id and no path") makes the run `partial`, and that board's `last_success_at` doesn't advance, so it re-reads more each run. Consider letting parse-stage (per-posting) failures still advance the board's watermark; only fetch failures should hold it |
+| 3 Workday boards seeded as scanned that weren't | When `target_scans` was seeded from run `ed8191ac`, 1,626 boards were marked but only 1,623 were in that run. Harmless (they read incrementally from that time); fix only if a board looks like it's missing postings |
+| New boards over time | `make discover-boards` picks up companies newly added to the SimplifyJobs lists / HN threads. Run it monthly (by hand, not on the schedule); a new board's first scan is full, which is fine for one board |
+| Workday tenants without a usable `postedOn` | 55 tenants report no date (or a location / "N days left to apply" in its place). They stop on "every posting already stored" instead, which works; nothing to do unless one of them grows slow |

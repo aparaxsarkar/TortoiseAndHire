@@ -1,0 +1,56 @@
+# Working on TortoiseAndHire — start here
+
+TortoiseAndHire finds new-grad / intern software, ML, CV and research postings
+on Greenhouse, Lever, Ashby, Workday and the SimplifyJobs lists. It is being
+extended into a personal auto-apply pipeline that runs **only on this laptop**.
+
+**Before doing anything, read [`docs/roadmap.md`](docs/roadmap.md).** It is the
+to-do list: what's done (✓), the next step, open decisions, and follow-ups.
+The *why* behind the fixed choices is
+[ADR-0014](docs/adr/0014-auto-apply-scope-topology-and-limits.md). How to operate
+it is [`docs/runbook.md`](docs/runbook.md); the code's shape is
+[`docs/architecture.md`](docs/architecture.md).
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Repo | `~/Code/TortoiseAndHire` — **not** OneDrive (macOS blocks launchd jobs from reading `~/Library/CloudStorage`) |
+| Python | venv `~/.venvs/tortoiseandhire` (3.12, made by `uv`, **has no pip**). The system `python3` / `pip` are 3.9 — wrong. Reinstall: `uv pip install --python ~/.venvs/tortoiseandhire/bin/python --no-deps -e .` |
+| Database | Docker Compose service `postgres`, data in the named volume `tortoiseandhire_tortoiseandhire-postgres-data` (not in the repo). `docker compose exec -T postgres psql -U tortoiseandhire -d tortoiseandhire` |
+| Tests' database | always a `*_test` database, auto-created; tests can never touch the personal one |
+| Personal data | `~/Documents/TortoiseAndHire-private/` (`profile.yml`, `resumes/`) — outside the repo. `make check-profile` validates it without printing values |
+| Scheduled discovery | launchd agent `com.tortoiseandhire.ingest`, every 4 h + at login; `make schedule-status`; logs in `~/Library/Logs/TortoiseAndHire/` |
+| Secrets | `.env` (git-ignored — never commit it) |
+
+## How work is delivered
+
+- One branch per roadmap phase (`phase-2`, …), **one commit per step**, the step
+  ticked ✓ in `docs/roadmap.md` in the same commit. Merge to `main` (fast-forward)
+  only when the whole phase is done.
+- Every commit is green: `ruff check`, `ruff format --check`, `mypy` (strict),
+  `lint-imports`, `pytest -m 'not live'` with Postgres up (so integration tests
+  run, not skip). **Activate the venv before `git commit`** — the pre-commit
+  mypy / import-linter hooks need it.
+- Layer rules in `docs/architecture.md` §3 are enforced by import-linter; a new
+  package gets its contract in the commit that creates it. Update
+  `architecture.md` in the commit that changes the shape it describes.
+- **Never push unless the user says so.** Pushing `main` redeploys the public
+  demo on Render.
+
+## Rules that don't change
+
+- Personal data never goes into the repo, logs (field names only, never values),
+  test fixtures, or any cloud service/database. The `no-personal-data` hook
+  guards the repo.
+- No CAPTCHA solving or automated clicking, no fingerprint spoofing or stealth.
+  A challenge pauses that job and notifies the user; timeout → review queue.
+- Work-authorization / sponsorship / demographic answers come verbatim from
+  `profile.yml`; anything that doesn't map clearly → review. Never inferred.
+- No invented facts: only the master resume and the profile.
+- **Start date never filters a job out.** Apply everywhere — big and small
+  companies; no company or industry targeting.
+- Discovery fetches only what's new since each board's last successful run.
+  **No full re-scans, no long "safety check" runs** without asking first
+  (a full Workday pass takes over 2 hours). A new ruleset judges new postings only.
+- Wellfound and LinkedIn are deliberately not sources (scraping forbidden).
