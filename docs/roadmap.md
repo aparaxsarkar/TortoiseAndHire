@@ -76,7 +76,7 @@ with what was sent, so callback rates can be measured per resume / source.
 
 | # | Step | Done when |
 |---|---|---|
-| 2.1 ✓ | **Eligibility gate** (`app/eligibility/`, pure): finds the requirement sentences in a description and quotes them verbatim — US citizens only, US person (ITAR / EAR), US person *or* an export license, clearance held, clearance obtainable, no sponsorship, sponsorship offered — and compares them with `profile.yml` → `blocked` / `unverified` / `ok` / `unchecked` (no description). **"Will not sponsor" never blocks — apply anyway** (decided 2026-11-26: the interview is worth having); nor does "US person or licensable". Tuned on the 7,168 stored descriptions: 1,432 (20 %) carry a blocking requirement (citizenship 520, US person 216, clearance held 774, obtainable 538), 976 say no sponsorship, 240 offer it; two random samples of 40 blocking findings read by hand — 37/40, then 40/40 after fixes. Ruleset `2026-11-26.a` | fixture postings for each phrase family |
+| 2.1 ✓ | **Eligibility gate** (`app/eligibility/`, pure): finds the requirement sentences in a description and quotes them verbatim — US citizens only, US person (ITAR / EAR), US person *or* an export license, clearance held, clearance obtainable, no sponsorship, sponsorship offered — and compares them with `profile.yml` → `blocked` / `unverified` / `ok` / `unchecked` (no description). **"Will not sponsor" never blocks — apply anyway** (decided 2026-11-26: the interview is worth having); nor does "US person or licensable", nor **a clearance to be obtained after hiring** (decided 2026-11-27 — only US-citizens-only, US-person-only and a clearance that must already be held block). Tuned on the 7,168 stored descriptions: 1,432 (20 %) carry a blocking requirement (citizenship 520, US person 216, clearance held 774, obtainable 538), 976 say no sponsorship, 240 offer it; two random samples of 40 blocking findings read by hand — 37/40, then 40/40 after fixes. Ruleset `2026-11-27.a`: 286 stored jobs that ask for a clearance obtainable after hiring are never blocked by it | fixture postings for each phrase family |
 | 2.2 | **Resume selection** (deterministic first): title + description signals → `sde` / `ml` / `cv` / `research`, with the reason recorded | labelled fixture set, accuracy reported |
 | 2.3 | **Fit score**: deterministic score (function match, skills overlap with the profile, seniority); optional AI score later behind the same port | ranking is stable and explainable |
 | 2.4 | `application_packets` table (job, resume key, fit score, eligibility, reasons, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
@@ -122,6 +122,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | Decision | Needed by |
 |---|---|
 | ~~Postings that say "will not sponsor": skip, or apply anyway?~~ **Apply anyway** (2026-11-26) | 2.1 ✓ |
+| ~~Citizens-only / clearance postings?~~ **Block** US-citizens-only, US-person-only and "clearance must already be held" when the profile doesn't meet them; **apply** when the clearance is to be obtained after hiring (2026-11-27) | 2.1 ✓ |
 | AI provider + monthly budget | 2.5 |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |

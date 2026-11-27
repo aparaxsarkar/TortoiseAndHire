@@ -78,16 +78,27 @@ def test_clearance_held(answers: dict[str, Any], status: Status) -> None:
 
 
 @pytest.mark.parametrize(
-    ("answers", "status"),
+    ("answers", "verdict"),
     [
-        ({"can_obtain_clearance": True}, Status.OK),
-        ({"can_obtain_clearance": False}, Status.BLOCKED),
-        ({"can_obtain_clearance": False, "hold_clearance": "Top Secret"}, Status.OK),
-        ({}, Status.UNVERIFIED),
+        ({"can_obtain_clearance": True}, Verdict.MET),
+        ({"can_obtain_clearance": False}, Verdict.NOT_MET),
+        ({"can_obtain_clearance": False, "hold_clearance": "Top Secret"}, Verdict.MET),
+        ({}, Verdict.UNKNOWN),
     ],
 )
-def test_clearance_obtainable(answers: dict[str, Any], status: Status) -> None:
-    assert check(OBTAINABLE_CLEARANCE, _auth(**answers)).status is status
+def test_clearance_to_be_obtained_never_blocks(answers: dict[str, Any], verdict: Verdict) -> None:
+    """Decided 2026-11-27: apply anyway - only a clearance already held blocks."""
+    result = check(OBTAINABLE_CLEARANCE, _auth(**answers))
+    assert result.status is Status.OK
+    assert _verdict(result, Family.CLEARANCE_OBTAINABLE) is verdict
+    finding = result.finding(Family.CLEARANCE_OBTAINABLE)
+    assert finding is not None and not finding.blocks
+
+
+def test_a_clearance_held_now_still_blocks_alongside_one_to_obtain() -> None:
+    text = "Active Secret clearance is required. Ability to obtain TS/SCI."
+    result = check(text, _auth(hold_clearance=False, can_obtain_clearance=True))
+    assert result.status is Status.BLOCKED
 
 
 @pytest.mark.parametrize(

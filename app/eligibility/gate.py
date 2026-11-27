@@ -3,7 +3,7 @@
 `check(description, work_authorization)` returns one of:
 
 - `blocked` - the posting has a hard legal requirement (US citizenship, US
-  person status, a clearance held or obtainable) that the profile says is not met;
+  person status, a clearance already held) that the profile says is not met;
 - `unverified` - it has such a requirement and the profile doesn't answer it
   (`___` in `profile.yml`) - a person decides;
 - `ok` - nothing blocks it;
@@ -12,7 +12,9 @@
 Sponsorship never blocks (decided 2026-11-26): a posting that says it won't
 sponsor is still applied to - an interview is worth having even if the offer
 can't follow. It's recorded as a finding so ranking and the review queue can
-show it. `export_license` (US person *or* licensable) never blocks either.
+show it. `export_license` (US person *or* licensable) never blocks either, nor
+does a clearance to be obtained after hiring (decided 2026-11-27: apply anyway;
+only a clearance that must already be held blocks).
 
 Answers are read verbatim from `profile.yml`, never inferred (ADR-0014). A
 finding names the profile field it was compared with, never the field's value,
@@ -28,7 +30,7 @@ from app.eligibility.phrases import Family, find_mentions
 from app.profile.model import WorkAuthorization
 
 # Bump when phrases or the comparison change; stored next to every result.
-RULES_VERSION = "2026-11-26.a"
+RULES_VERSION = "2026-11-27.a"
 
 
 class Status(StrEnum):
@@ -46,7 +48,7 @@ class Verdict(StrEnum):
 
 
 BLOCKING: frozenset[Family] = frozenset(
-    {Family.CITIZENSHIP, Family.US_PERSON, Family.CLEARANCE_ACTIVE, Family.CLEARANCE_OBTAINABLE}
+    {Family.CITIZENSHIP, Family.US_PERSON, Family.CLEARANCE_ACTIVE}
 )
 
 
@@ -107,6 +109,7 @@ def _clearance_active(auth: WorkAuthorization) -> tuple[Verdict, str]:
 
 
 def _clearance_obtainable(auth: WorkAuthorization) -> tuple[Verdict, str]:
+    """Informational - a clearance obtained after hiring never blocks."""
     fields = "work_authorization.can_obtain_clearance / hold_clearance"
     if _holds_clearance(auth):
         return Verdict.MET, fields
