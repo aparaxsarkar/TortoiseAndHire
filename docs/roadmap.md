@@ -10,9 +10,8 @@
   which is **not pushed** — pushing `main` redeploys the public demo, so it waits
   for an explicit go-ahead. Discovery now runs on its own every 4 hours (≈12 min
   per run).
-- **Next:** Phase 2 on a new branch `phase-2`, starting with step 2.1. It is
-  **blocked on one decision** — see *Open decisions*: do postings that say
-  "will not sponsor" get skipped or applied to anyway? Ask before writing 2.1.
+- **In progress:** Phase 2 on branch `phase-2`. 2.1 (eligibility gate) is done;
+  **next is 2.2, resume selection** — nothing to ask first.
 - **Then:** the remaining open decisions are needed only at the step named
   next to each — don't ask them all up front.
 - Small leftovers that don't block anything are under *Follow-ups* at the end.
@@ -77,7 +76,7 @@ with what was sent, so callback rates can be measured per resume / source.
 
 | # | Step | Done when |
 |---|---|---|
-| 2.1 | **Eligibility gate** (deterministic, quotes the posting verbatim): "US citizens only", ITAR / export control, clearance, "will not sponsor" → `blocked` / `unverified` / `ok`, compared against `profile.yml` answers — never inferred | fixture postings for each phrase family |
+| 2.1 ✓ | **Eligibility gate** (`app/eligibility/`, pure): finds the requirement sentences in a description and quotes them verbatim — US citizens only, US person (ITAR / EAR), US person *or* an export license, clearance held, clearance obtainable, no sponsorship, sponsorship offered — and compares them with `profile.yml` → `blocked` / `unverified` / `ok` / `unchecked` (no description). **"Will not sponsor" never blocks — apply anyway** (decided 2026-11-26: the interview is worth having); nor does "US person or licensable". Tuned on the 7,168 stored descriptions: 1,432 (20 %) carry a blocking requirement (citizenship 520, US person 216, clearance held 774, obtainable 538), 976 say no sponsorship, 240 offer it; two random samples of 40 blocking findings read by hand — 37/40, then 40/40 after fixes. Ruleset `2026-11-26.a` | fixture postings for each phrase family |
 | 2.2 | **Resume selection** (deterministic first): title + description signals → `sde` / `ml` / `cv` / `research`, with the reason recorded | labelled fixture set, accuracy reported |
 | 2.3 | **Fit score**: deterministic score (function match, skills overlap with the profile, seniority); optional AI score later behind the same port | ranking is stable and explainable |
 | 2.4 | `application_packets` table (job, resume key, fit score, eligibility, reasons, status) + migration; a `prepare` command that builds packets for new jobs | idempotent: re-running prepares nothing twice |
@@ -122,7 +121,7 @@ with what was sent, so callback rates can be measured per resume / source.
 
 | Decision | Needed by |
 |---|---|
-| Postings that say "will not sponsor": skip, or apply anyway? | 2.1 |
+| ~~Postings that say "will not sponsor": skip, or apply anyway?~~ **Apply anyway** (2026-11-26) | 2.1 ✓ |
 | AI provider + monthly budget | 2.5 |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
