@@ -78,3 +78,31 @@ never touches `applications` (ADR-0011).
   minutes a day rather than two hours.
 - Every application is attributable (resume, answers, fit score, source), so the
   strategy can be judged by callback rate instead of by volume.
+
+## Addendum — 2026-11-28: what personal data may leave the laptop, and which resume the AI sees
+
+§6 accepted "sending resume text to the chosen provider" without saying which
+text, and the start-here rule ("never … any cloud service") read as if nothing
+could be sent at all. Settled by me on 2026-11-28:
+
+- **Personal data goes to two places only:** the AI provider's API (Anthropic,
+  through the pipeline's own key, §6), and the employer's own application form.
+  Nothing else — no other cloud service, database, analytics, error tracker or
+  sync folder. Logs keep field names only.
+- **What the AI receives is a resume, as it is** — name and contact details
+  included; that's an accepted trade-off. `profile.yml` itself is never sent:
+  work authorization, citizenship, demographics, salary and the other form
+  facts go only to the employer's form, verbatim (§4).
+- **The resume chosen for that job, not the master resume.** The master is long
+  and would fill every prompt; the chosen resume is the one that gets uploaded,
+  so an answer grounded in it can't claim something the uploaded resume doesn't
+  show. This replaces §4's "the master resume and the profile" as the fact source
+  for drafted answers.
+- **Two calls per job.** First the resume judge (roadmap 2.5b, Haiku) compares
+  the 2–3 shortlisted resumes against the posting excerpt — skipped when the
+  shortlist has only one distinct file. Then drafting (2.6, Sonnet) answers the
+  posting's short questions with the winning resume as context, and the
+  fact-check checks against that same resume.
+- **Per-application tailoring (roadmap 4.2) is deferred** as likely too
+  expensive for the gain; one resume per area stands in for it. Revisit after
+  outcome analytics (4.1) show whether it would pay.

@@ -16,12 +16,13 @@
   **Before the first real AI call:** buy credits in the Claude Console, put
   the key in `.env` as `TORTOISEANDHIRE_ANTHROPIC_API_KEY` (the pipeline's own
   setting — never another account's key), then `make llm-smoke`.
-- **Next:** 2.5b (resume judge) has nothing to choose between until the
-  resumes differ — today `sde` and `ml` are the same file, and the 8 areas are
-  an open decision. So **2.6, answer drafting** can go first; 2.5b follows once
-  the resumes are in.
-- **New since 2026-11-27:** 2.5b, an LLM judge that picks among 2.2's shortlist
-  of resumes (needs the AI port, 2.5); per-application tailoring is 4.2.
+- **The key works** (2026-11-28): `make llm-smoke` made its first real call.
+- **Next: 2.5b, then 2.6** (order decided 2026-11-28, ADR-0014 addendum): per
+  job, call 1 — the judge picks the best of the shortlisted resumes; call 2 —
+  drafting answers the short questions with that winner as context. The AI sees
+  the chosen resume as it is, never the master resume or `profile.yml`. Until
+  `sde` and `ml` differ, the judge is skipped for that pair (one distinct file).
+- **Deferred:** per-application tailoring (4.2), as likely too expensive.
 - **Then:** the remaining open decisions are needed only at the step named
   next to each — don't ask them all up front.
 - Small leftovers that don't block anything are under *Follow-ups* at the end.
@@ -91,8 +92,8 @@ with what was sent, so callback rates can be measured per resume / source.
 | 2.3 ✓ | **Fit score** (`app/fit/`, pure, rules `2026-11-27.a`): 0–100 from **skills** 40 % (of the requirements the posting names — a tech vocabulary in code plus the profile's own entries — the share the profile meets; "PyTorch, TensorFlow, or JAX" is one any-of requirement, nice-to-haves weigh half), **level** 40 % (title level intern / new grad / "I" > none > "II" > "III" / "4", stated minimum years, and a required degree above the profile's highest — each ranks lower, none filters) and **function** 20 % (from 2.2: title names the area > generic > read from the description > not a software / ML / research title). Every dimension states its points and why; `rank` breaks ties on level, skills, function, then job id. Measured on the 8,724 stored jobs with the real profile: median 73 (p10 56, p90 84); strong 42 %, good 43 %, moderate 15 %, weak 33 jobs — the bands are coarse because discovery already dropped poor fits, the ranking is what spreads them. Top of the list: AI / SWE internships and new-grad roles with high skill overlap; bottom: "III" / "4" / "5" levels, PhD-only research, an off-function technician. Ranking shuffled input gives the identical order. The 1,556 jobs with no description (mostly SimplifyJobs) get a neutral skills 50 — about the described median — so they sit slightly above average (median 78) on their mostly intern / new-grad titles. 59 skill terms come from the profile's 56 entries (29 vocabulary, 30 literal, none matching > 3 % of postings). ~18 ms per job. `make fit-report`. An AI score can later sit behind the same `Fit` shape (`method`) | ranking is stable and explainable |
 | 2.4 ✓ | `application_packets` (migration 0003; one row per job, `ON DELETE RESTRICT`): status, resume key + shortlist, fit score + band, eligibility, reasons (JSON: every part's findings), the four rule versions. `app/packets/` (pure) builds a packet and decides its **status**: `blocked` (eligibility) > `skipped` > `review` (eligibility unverified) > `ready`. **Skipped** (decided 2026-11-27, "no point applying there"): titles above entry level ("II", "III", "4", "Mid-level") and postings that **require** more than 3 years — preferred years don't count, company history / pay tables / other levels / alternative paths aren't the requirement, an entry-level title is never skipped on years; 30 of 30 sampled years-only skips read as real requirements. The fit score's level now counts required years only (fit rules `2026-11-27.b`). `PrepareService` + `make prepare` (`--refresh` rebuilds packets made under older rules, `--limit`, `--json`); batches committed one by one, insert `ON CONFLICT DO NOTHING`. Measured on the laptop: 8,724 packets in 3 min 12 s — **ready 6,601** (strong 3,261, good 2,833), **skipped 977**, **blocked 1,146** (348 of them also too senior), review 0 (the profile answers every blocking question). A second run prepares 0; `--refresh` rebuilds 0 | idempotent: re-running prepares nothing twice |
 | 2.5 ✓ | **AI port** (`app/llm/`, a leaf: no DB, no profile): provider-agnostic `LLMClient` behind two ports (`LLMProvider`, `CallLedger`) — **response cache** (an identical request — same model, instructions, posting text, settings, prompt version — is answered from the ledger for free), **spend caps** checked *before* sending (an upper-bound estimate plus today's / this month's spend in the local timezone, pending batch reservations included: $5 a day stops a runaway loop, $50 a month is the budget — `SpendCapReached`, nothing sent), **`llm_calls` ledger** (migration 0004: tokens, exact cost from a dated price table, outcome; the prompt is stored only as a hash), **Batch API** (reserve at the estimate, settle at the real half-price cost). Routes decided 2026-11-27 (docs/reference/llm-provider-roi-2026-11.md): resume judge → Claude Haiku 5.5 (effort low), drafting + fact-check → Claude Sonnet 5.5 (medium). Anthropic adapter: stable prompt part sent as a cached block, structured output via JSON schema, refusal → `refused` (live Sonnet calls opt into server-side fallbacks; Haiku and batches can't). DeepSeek ruled out (data stored in China, may train on input). **Posting excerpt** (`fit/excerpt.py`, suggested 2026-11-27, refined 2026-11-28): the role, the qualifications **and what the company does** are sent ("works in robotics and AI" is worth tailoring towards); legal and benefits text is not — pay, benefits, perks, EEO, clearance / ITAR / export / visa — nor logistics. On 5,046 ready postings: 74 % of the text kept, 0.7 % fall back to the whole posting minus those sentences, every skill term kept in 96 %, and no excerpt still contains EEO, ITAR / clearance, visa, pay or benefits text. **The key** is the pipeline's own `TORTOISEANDHIRE_ANTHROPIC_API_KEY` in `.env`, read at each process start, never another credential on the machine (a second Anthropic account runs Claude Code here); missing → an error, not a fallback. `make llm-smoke` / `make llm-spend`; a live test runs with a key | a fake provider in tests; cap stops drafting when hit |
-| 2.5b | **LLM resume judge** (asked for 2026-11-27): an LLM acting as the ATS scores each resume on 2.2's shortlist (2–3 of the eventual 8) against the posting; the best fit wins. The deterministic pick stays the fallback — judge off, over its spend cap, or failing. Cached by job content hash + resume version; both picks and the judge's scores stored on the packet | on the labelled fixtures, judge vs. deterministic pick compared and every disagreement readable |
-| 2.6 | **Answer drafting**: per job, prompt = job description + master resume + profile; drafter → fact-check pass; anything unverifiable is removed or the packet goes to review. Posting text is data, never instructions. Greenhouse exposes its form questions through the public board API, so its answers can be drafted before the form is opened | grounding test: an answer citing a fact not in the sources is rejected |
+| 2.5b | **LLM resume judge** (asked for 2026-11-27): an LLM acting as the ATS scores each resume on 2.2's shortlist (2–3 of the eventual 8) against the posting excerpt; the best fit wins. Resumes are PDFs: their text is extracted on the laptop and sent as it is (cheaper than sending the PDF). A shortlist with one distinct file (`sde` = `ml` today) makes no call. The deterministic pick stays the fallback — judge off, over its spend cap, or failing. Cached by job content hash + resume version; both picks and the judge's scores stored on the packet | on the labelled fixtures, judge vs. deterministic pick compared and every disagreement readable |
+| 2.6 | **Answer drafting** (the posting's short questions — "why us", "a project you're proud of"; form facts come from the profile, never a model): per job, prompt = posting excerpt + the question + **the resume 2.5b chose** (decided 2026-11-28: not the master resume, not `profile.yml`); drafter → fact-check pass against that resume; anything unverifiable is removed or the packet goes to review. Posting text is data, never instructions. Greenhouse exposes its form questions through the public board API, so its answers can be drafted before the form is opened | grounding test: an answer citing a fact not in the sources is rejected |
 | 2.7 | **Review queue + daily digest** — the first batch is the best ~1,000 of the existing backlog (5,081+ relevant jobs), ranked by freshness × fit; after that, new jobs join the ranking as they arrive: ranked packets with resume choice, eligibility notes, direct apply links (Excel export column or a small local HTML page) | usable by itself before any autofill exists |
 
 ## Phase 3 — the apply worker *(branch `phase-3`)*
@@ -113,7 +114,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | # | Step | Done when |
 |---|---|---|
 | 4.1 | **Outcome analytics**: callback rate by resume, source, fit score, eligibility status, time-to-apply; weekly report | numbers I can act on |
-| 4.2 | **Resume tailoring** behind a flag, per application (wanted 2026-11-27: tailor each one to maximise its chances): reorder / emphasise facts from the master resume only, drafter → fresh-context reviewer → grounding check, render to PDF | no claim outside the master resume survives |
+| 4.2 | **Deferred 2026-11-28** (likely too expensive; one resume per area stands in — revisit with 4.1's numbers). **Resume tailoring** behind a flag, per application (wanted 2026-11-27: tailor each one to maximise its chances): reorder / emphasise facts from the master resume only, drafter → fresh-context reviewer → grounding check, render to PDF | no claim outside the master resume survives |
 | 4.3 | Optional outreach drafts (recruiter / referral messages), always human-approved | — |
 
 ## Fixed rules (ADR-0014)
@@ -122,11 +123,12 @@ with what was sent, so callback rates can be measured per resume / source.
   patches. A challenge is mine to click; if I'm away it goes to the review queue.
 - Work-authorization, sponsorship and demographic answers come verbatim from
   `profile.yml`. A question that doesn't clearly map to a stored answer → review.
-- No invented facts: resumes, answers and tailoring use only the master resume
-  and the profile.
+- No invented facts: drafted answers use only the resume chosen for that job
+  (2026-11-28); tailoring, if it comes back, only the master resume.
 - Start date never filters a job out.
 - Personal data never enters the repo, logs (field names only, never values), or
-  a cloud database.
+  a cloud database. It leaves the laptop only to the AI provider's API (the
+  chosen resume, as it is) and to employers' application forms (2026-11-28).
 
 ## Open decisions (needed before the step named)
 
@@ -139,7 +141,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py` | 2.5b |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
-| Master resume in an editable source format (LaTeX / Word / JSON) for tailoring | 4.2 |
+| Master resume in an editable source format (LaTeX / Word / JSON) for tailoring — only if 4.2 comes back | 4.2 |
 
 ## Follow-ups (small, none blocks the next step)
 
