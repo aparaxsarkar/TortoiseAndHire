@@ -6,12 +6,21 @@ one lives in `services/llm.py`) plug in through the ports in `ports.py`. This
 package never touches the database or the profile.
 """
 
-from app.llm.client import BatchItem, BatchSubmission, Caps, LLMClient, SpendCapReached
+from app.llm.client import (
+    BatchItem,
+    BatchSubmission,
+    Caps,
+    LLMClient,
+    SpendCapReached,
+    period_starts,
+    spent,
+)
 from app.llm.ports import (
     CachedAnswer,
     CallLedger,
     CallRecord,
     LLMProvider,
+    MissingAPIKeyError,
     PendingCall,
     ProviderError,
 )
@@ -33,6 +42,7 @@ __all__ = [
     "LLMProvider",
     "LLMRequest",
     "LLMResponse",
+    "MissingAPIKeyError",
     "Outcome",
     "PendingCall",
     "ProviderError",
@@ -44,5 +54,7 @@ __all__ = [
     "Usage",
     "cost",
     "estimate",
+    "period_starts",
     "route",
+    "spent",
 ]

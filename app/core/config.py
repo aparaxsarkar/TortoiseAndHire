@@ -57,9 +57,11 @@ class Settings(BaseSettings):
     # profile.yml + resumes (ADR-0014). Deliberately outside the repo, which
     # sits in a synced folder and may be public. `~` is expanded by the loader.
     private_dir: str = "~/Documents/TortoiseAndHire-private"
-    # The AI port (roadmap 2.5). The Anthropic SDK's own env var name, unprefixed;
-    # unset is fine - the SDK then falls back to an `ant auth login` profile.
-    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    # The AI port's own key (roadmap 2.5): TORTOISEANDHIRE_ANTHROPIC_API_KEY in .env,
+    # deliberately not the SDK's ANTHROPIC_API_KEY. This machine also runs Claude
+    # Code under a different Anthropic account; the pipeline must bill only the
+    # account this key belongs to and never pick up another credential.
+    anthropic_api_key: SecretStr | None = None
     # Hard spend caps on AI calls, in USD, over the calendar month / day in
     # `timezone` (decided 2026-11-27: $50 a month). The daily cap only stops a
     # runaway loop; the monthly one is the budget.

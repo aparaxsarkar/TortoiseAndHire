@@ -15,6 +15,7 @@ from app.llm import (
     BatchItem,
     CallRecord,
     LLMRequest,
+    MissingAPIKeyError,
     Outcome,
     PendingCall,
     Purpose,
@@ -24,7 +25,7 @@ from app.llm import (
 from app.llm.fake import FakeProvider
 from app.llm.routes import HAIKU, SONNET
 from app.models import Company, Job, LlmCall
-from app.services.llm import RepositoryLedger, build_llm_client, caps_from
+from app.services.llm import RepositoryLedger, build_llm_client, caps_from, spend
 from tests.integration.conftest import SessionFactory
 
 LONG_AGO = dt.datetime(2000, 1, 1, tzinfo=dt.UTC)
@@ -174,9 +175,34 @@ def test_caps_come_from_settings() -> None:
     )
 
 
-def test_the_default_client_is_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_default_client_is_anthropic_with_the_pipelines_own_key() -> None:
     from app.llm.anthropic_provider import AnthropicProvider
 
-    client = build_llm_client(Settings(ANTHROPIC_API_KEY="sk-ant-test"))  # type: ignore[call-arg]
-    assert isinstance(client._provider, AnthropicProvider)
-    assert isinstance(build_llm_client(Settings())._provider, AnthropicProvider)
+    client = build_llm_client(Settings(anthropic_api_key="sk-ant-api03-test-key-wxyz"))
+    assert isinstance(client.provider, AnthropicProvider)
+    assert client.provider.key_hint == "…wxyz"
+
+
+@pytest.mark.parametrize("key", [None, "", "   "])
+def test_no_key_is_an_error_never_a_fallback(
+    key: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Another account's credentials on this machine must not be used instead.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-the-other-account")
+    with pytest.raises(MissingAPIKeyError, match="TORTOISEANDHIRE_ANTHROPIC_API_KEY"):
+        build_llm_client(Settings(anthropic_api_key=key))
+
+
+def test_spend_reads_the_ledger_without_a_key(
+    ledger: RepositoryLedger, session_factory: SessionFactory
+) -> None:
+    now = dt.datetime.now(dt.UTC)
+    today_before, month_before = spend(
+        Settings(anthropic_api_key=None), session_factory=session_factory, now=now
+    )
+    ledger.record(_record(f"key-{uuid.uuid4()}", cost="0.25"))
+    later = now + dt.timedelta(seconds=5)
+    today, month = spend(
+        Settings(anthropic_api_key=None), session_factory=session_factory, now=later
+    )
+    assert (today - today_before, month - month_before) == (Decimal("0.25"), Decimal("0.25"))

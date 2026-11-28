@@ -22,6 +22,10 @@ class ProviderError(Exception):
     """The vendor call failed (network, rate limit after retries, 5xx, bad request)."""
 
 
+class MissingAPIKeyError(RuntimeError):
+    """No key configured for the provider - the port never falls back to other credentials."""
+
+
 class LLMProvider(Protocol):
     name: str
 

@@ -1,4 +1,4 @@
-"""The posting excerpt sent to a model: the role, not the benefits."""
+"""The posting excerpt sent to a model: the role and the company, not legal or benefits text."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ POSTING = f"""\
 Acme builds tools for finance teams. {ROLE}
 
 About Acme
-Acme was founded in 2015 and has raised $200M from top investors.
+Acme builds robotics and AI software for warehouses. It has raised $200M from top investors.
+We offer competitive salary and great benefits.
 
 What You'll Do
 - {ROLE}
@@ -44,24 +45,26 @@ Applicants must be U.S. persons as defined by ITAR.
 """
 
 
-def test_the_role_and_qualifications_are_kept_and_the_rest_dropped() -> None:
+def test_the_role_the_company_and_the_qualifications_are_kept() -> None:
     excerpt = relevant_excerpt(POSTING)
     assert excerpt.kept == (
         "(intro)",
+        "About Acme",
         "What You'll Do",
         "Basic Qualifications",
         "Preferred Qualifications",
     )
-    assert excerpt.dropped == (
-        "About Acme",
-        "Compensation",
-        "Benefits",
-        "Equal Opportunity",
-        "ITAR Requirements",
-    )
-    for needed in ("What You'll Do", "Experience with AWS", "Kubernetes", "Familiarity with Spark"):
+    assert excerpt.dropped == ("Compensation", "Benefits", "Equal Opportunity", "ITAR Requirements")
+    for needed in (
+        "robotics and AI software",  # what the company does: worth tailoring towards
+        "raised $200M",  # a company fact with a number stays
+        "What You'll Do",
+        "Experience with AWS",
+        "Kubernetes",
+        "Familiarity with Spark",
+    ):
         assert needed in excerpt.text
-    for gone in ("$120,000", "401(k)", "equal opportunity", "founded in 2015", "ITAR"):
+    for gone in ("competitive salary", "$120,000", "401(k)", "equal opportunity", "ITAR"):
         assert gone not in excerpt.text
     assert not excerpt.fallback
     assert excerpt.original_chars == len(POSTING)
@@ -96,6 +99,7 @@ def test_boilerplate_sentences_inside_kept_sections_are_removed() -> None:
         "SteerBridge supports the Modern Disability Claims program with NLP.",
         "You will build applied ML for our ads sponsorship products.",
         "We build hybrid cloud infrastructure for robotics.",
+        "We have raised $1.5B and serve 300,000 customers.",
     ],
 )
 def test_role_sentences_that_only_sound_like_boilerplate_stay(sentence: str) -> None:
@@ -109,6 +113,11 @@ def test_role_sentences_that_only_sound_like_boilerplate_stay(sentence: str) -> 
         "We will not sponsor visas for this role.",
         "Visa sponsorship is not available.",
         "We consider individuals with disabilities for all roles.",
+        "We are unable to accommodate temporary student work authorizations.",
+        "Aurora's pay ranges are determined by role, level, and location.",
+        "Short-and-Long Term Disability, Life and Accidental Death Insurance.",
+        "The salary is $45/hour.",
+        "Pay: $120k - $150k.",
         "Benefits include medical and dental coverage.",
         "Recruiting scams are on the rise; we never ask for payment.",
     ],
@@ -119,8 +128,8 @@ def test_boilerplate_sentences_go(sentence: str) -> None:
 
 
 def test_text_before_the_first_header_is_kept() -> None:
-    excerpt = relevant_excerpt(f"{ROLE}\n{ROLE}\n{ROLE}\n\nAbout Us\nWe are great.\n")
-    assert excerpt.kept == ("(intro)",) and excerpt.dropped == ("About Us",)
+    excerpt = relevant_excerpt(f"{ROLE}\n{ROLE}\n{ROLE}\n\nBenefits\nGreat ones.\n")
+    assert excerpt.kept == ("(intro)",) and excerpt.dropped == ("Benefits",)
 
 
 @pytest.mark.parametrize(
@@ -133,9 +142,14 @@ def test_text_before_the_first_header_is_kept() -> None:
         ("Who You Are", True),
         ("The Opportunity", True),
         ("Minimum Qualifications:", True),
-        ("About OpenAI", False),
+        ("About OpenAI", True),
+        ("Who We Are", True),
+        ("Our Mission", True),
+        ("What We Offer", False),
+        ("Equal Opportunity Employer", False),
+        ("Export Control Requirements", False),
         ("What You'll Get", False),
-        ("Why Join Us", False),
+        ("Why Join Us", True),
         ("Pay Range", False),
         ("Security Clearance", False),
         ("Visa Sponsorship", False),
@@ -151,7 +165,7 @@ def test_section_headers(header: str, kept: bool) -> None:
 
 def test_a_misread_posting_falls_back_to_the_whole_text_minus_boilerplate() -> None:
     # Everything sits under a header that reads as "drop" - the cut would leave nothing.
-    posting = f"About Acme\n{ROLE} {ROLE} {ROLE}\nAcme is an equal opportunity employer."
+    posting = f"Benefits\n{ROLE} {ROLE} {ROLE}\nAcme is an equal opportunity employer."
     excerpt = relevant_excerpt(posting)
     assert excerpt.fallback and excerpt.kept == ("(whole posting)",)
     assert ROLE in excerpt.text and "equal opportunity" not in excerpt.text

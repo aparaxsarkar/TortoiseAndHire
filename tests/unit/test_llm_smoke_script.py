@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.llm import Caps, LLMClient, LLMResponse, Outcome, Purpose, Usage
-from app.llm.fake import FakeProvider, InMemoryLedger
+from app.llm import LLMResponse, Outcome, Purpose, Usage
 from app.llm.routes import HAIKU
 from scripts.llm_smoke import format_call, format_spend, smoke_request
 
@@ -26,6 +25,6 @@ def test_format_call_and_spend() -> None:
     )
     free = LLMResponse(Outcome.OK, "Hi.", HAIKU, "end_turn", Usage(), Decimal(0), cached=True)
     assert "cache (free)" in format_call(free)
-    client = LLMClient(FakeProvider(), InMemoryLedger(), Caps(Decimal(5), Decimal(50)))
-    client.complete(smoke_request())
-    assert format_spend(client, daily_cap=5, monthly_cap=50).startswith("AI spend: today $0.0")
+    assert format_spend(Decimal("0.0123"), Decimal("1.5"), daily_cap=5, monthly_cap=50) == (
+        "AI spend: today $0.0123 of $5.00 · this month $1.5000 of $50.00"
+    )

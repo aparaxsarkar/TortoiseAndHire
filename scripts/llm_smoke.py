@@ -4,27 +4,29 @@
     python -m scripts.llm_smoke --spend    # today's and this month's spend vs the caps; no call
 
 The smoke call sends a made-up sentence - nothing from the profile - and
-costs a fraction of a cent. It needs ANTHROPIC_API_KEY in `.env` (or an
-`ant auth login` profile). Run it twice: the second answer comes from the
-cache and costs nothing.
+costs a fraction of a cent. It needs TORTOISEANDHIRE_ANTHROPIC_API_KEY in
+`.env` - the key of the Console account that holds the API credits - and prints
+its last four characters so you can check which one it is. Run it twice: the
+second answer comes from the cache and costs nothing.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from decimal import Decimal
 
 from app.core.config import get_settings
 from app.llm import (
-    LLMClient,
     LLMRequest,
     LLMResponse,
+    MissingAPIKeyError,
     ProviderError,
     Purpose,
     SpendCapReached,
     route,
 )
-from app.services.llm import build_llm_client
+from app.services.llm import build_llm_client, spend
 
 SMOKE_SYSTEM = "You are a terse assistant. Reply with one short sentence."
 SMOKE_PROMPT = "In one sentence: what does a software engineer intern usually work on?"
@@ -35,8 +37,7 @@ def smoke_request() -> LLMRequest:
     return LLMRequest(Purpose.SMOKE, chosen.model, SMOKE_SYSTEM, SMOKE_PROMPT, 300, chosen.effort)
 
 
-def format_spend(client: LLMClient, *, daily_cap: float, monthly_cap: float) -> str:
-    today, month = client.spent()
+def format_spend(today: Decimal, month: Decimal, *, daily_cap: float, monthly_cap: float) -> str:
     return (
         f"AI spend: today ${today:.4f} of ${daily_cap:.2f}"
         f" · this month ${month:.4f} of ${monthly_cap:.2f}"
@@ -58,16 +59,25 @@ def main() -> None:  # pragma: no cover - needs the network and the personal dat
     parser = argparse.ArgumentParser(description="AI port smoke test and spend report.")
     parser.add_argument("--spend", action="store_true", help="only report spend; make no call")
     args = parser.parse_args()
-    settings = get_settings()
-    client = build_llm_client(settings)
-    caps = {"daily_cap": settings.llm_daily_cap_usd, "monthly_cap": settings.llm_monthly_cap_usd}
+    settings = get_settings()  # reads .env now, in this process
     if not args.spend:
         try:
+            client = build_llm_client(settings)
+            hint = getattr(client.provider, "key_hint", None)
+            print(f"key {hint} from TORTOISEANDHIRE_ANTHROPIC_API_KEY in .env")
             print(format_call(client.complete(smoke_request())))
-        except (ProviderError, SpendCapReached) as exc:
+        except (MissingAPIKeyError, ProviderError, SpendCapReached) as exc:
             print(f"smoke call failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
-    print(format_spend(client, **caps))
+    today, month = spend(settings)
+    print(
+        format_spend(
+            today,
+            month,
+            daily_cap=settings.llm_daily_cap_usd,
+            monthly_cap=settings.llm_monthly_cap_usd,
+        )
+    )
 
 
 if __name__ == "__main__":

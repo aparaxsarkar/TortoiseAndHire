@@ -81,3 +81,14 @@ def test_private_dir_defaults_outside_the_repo(monkeypatch: pytest.MonkeyPatch) 
     assert Settings(_env_file=None).private_dir == "~/Documents/TortoiseAndHire-private"
     monkeypatch.setenv("TORTOISEANDHIRE_PRIVATE_DIR", "/tmp/elsewhere")
     assert Settings(_env_file=None).private_dir == "/tmp/elsewhere"
+
+
+def test_the_ai_key_is_the_pipelines_own_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The SDK's ANTHROPIC_API_KEY may belong to another account on this machine.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-the-other-account")
+    monkeypatch.delenv("TORTOISEANDHIRE_ANTHROPIC_API_KEY", raising=False)
+    assert Settings(_env_file=None).anthropic_api_key is None  # type: ignore[call-arg]
+    monkeypatch.setenv("TORTOISEANDHIRE_ANTHROPIC_API_KEY", "sk-ant-pipeline")
+    key = Settings(_env_file=None).anthropic_api_key  # type: ignore[call-arg]
+    assert key is not None and key.get_secret_value() == "sk-ant-pipeline"
+    assert "sk-ant-pipeline" not in repr(Settings(_env_file=None))  # type: ignore[call-arg]

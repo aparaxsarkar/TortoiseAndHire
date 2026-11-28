@@ -70,6 +70,19 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+def period_starts(now: dt.datetime, timezone: str) -> tuple[dt.datetime, dt.datetime]:
+    """Start of today and of this month, as local midnight in `timezone`."""
+    local = now.astimezone(ZoneInfo(timezone))
+    day = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return day, day.replace(day=1)
+
+
+def spent(ledger: CallLedger, now: dt.datetime, timezone: str) -> tuple[Decimal, Decimal]:
+    """(today, this month) in USD, pending batch reservations included."""
+    day, month = period_starts(now, timezone)
+    return ledger.spent_since(day), ledger.spent_since(month)
+
+
 def _settle(
     *,
     provider: str,
@@ -129,17 +142,15 @@ class LLMClient:
         self._caps = caps
         self._now = now
 
-    # --- spend ----------------------------------------------------------------
+    @property
+    def provider(self) -> LLMProvider:
+        return self._provider
 
-    def _period_starts(self) -> tuple[dt.datetime, dt.datetime]:
-        local = self._now().astimezone(ZoneInfo(self._caps.timezone))
-        day = local.replace(hour=0, minute=0, second=0, microsecond=0)
-        return day, day.replace(day=1)
+    # --- spend ----------------------------------------------------------------
 
     def spent(self) -> tuple[Decimal, Decimal]:
         """(today, this month) in USD, pending batch reservations included."""
-        day, month = self._period_starts()
-        return self._ledger.spent_since(day), self._ledger.spent_since(month)
+        return spent(self._ledger, self._now(), self._caps.timezone)
 
     def _check_caps(self, needed: Decimal) -> None:
         today, month = self.spent()

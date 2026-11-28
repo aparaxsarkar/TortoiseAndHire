@@ -25,8 +25,10 @@ from app.llm import (
     Caps,
     LLMClient,
     LLMProvider,
+    MissingAPIKeyError,
     PendingCall,
 )
+from app.llm.client import spent
 from app.models import LlmCall
 from app.models.enums import LlmCallStatus
 
@@ -141,11 +143,34 @@ def build_llm_client(
     provider: LLMProvider | None = None,
     session_factory: SessionFactory = session_scope,
 ) -> LLMClient:
-    """The app's `LLMClient`: Anthropic by default, the settings' caps, the database ledger."""
+    """The app's `LLMClient`: Anthropic by default, the settings' caps, the database ledger.
+
+    The key is read from TORTOISEANDHIRE_ANTHROPIC_API_KEY (`.env`) each time a
+    process starts, and only from there - a missing key is an error, never a
+    fall back to whatever other Anthropic credentials this machine has.
+    """
     settings = settings or get_settings()
     if provider is None:
         from app.llm.anthropic_provider import AnthropicProvider
 
         key = settings.anthropic_api_key
-        provider = AnthropicProvider(key.get_secret_value() if key else None)
+        if key is None or not key.get_secret_value().strip():
+            raise MissingAPIKeyError(
+                "TORTOISEANDHIRE_ANTHROPIC_API_KEY is not set in .env - add the key from the "
+                "Claude Console account that holds the API credits"
+            )
+        provider = AnthropicProvider(key.get_secret_value().strip())
     return LLMClient(provider, RepositoryLedger(session_factory), caps_from(settings))
+
+
+def spend(
+    settings: Settings | None = None,
+    *,
+    session_factory: SessionFactory = session_scope,
+    now: dt.datetime | None = None,
+) -> tuple[Decimal, Decimal]:
+    """(today, this month) spent on AI calls - read from the ledger; no key needed."""
+    settings = settings or get_settings()
+    return spent(
+        RepositoryLedger(session_factory), now or dt.datetime.now(dt.UTC), settings.timezone
+    )

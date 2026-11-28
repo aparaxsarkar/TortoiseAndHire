@@ -251,10 +251,18 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   only. Needs migration 0003 (`make migrate`). Not on the launchd schedule yet:
   it reads `~/Documents/TortoiseAndHire-private`, which macOS blocks launchd
   jobs from (see roadmap 3.7).
-- **AI calls** (roadmap 2.5) — put `ANTHROPIC_API_KEY=sk-ant-…` in `.env` (or
-  `ant auth login`), then `make llm-smoke`: one tiny made-up Claude Haiku 5.5
-  call through the response cache, the spend caps and the ledger (a fraction of
-  a cent; run it twice — the second answer is from the cache, free).
+- **AI calls** (roadmap 2.5) — buy credits in the Claude Console
+  (platform.claude.com → Settings → Billing; start with $10–20, auto-reload
+  off; credits expire a year after purchase), create a key (API Keys), and put
+  it in `.env` as `TORTOISEANDHIRE_ANTHROPIC_API_KEY=sk-ant-…`. That is the
+  only key the pipeline uses: it never reads `ANTHROPIC_API_KEY`, an
+  `ANTHROPIC_AUTH_TOKEN`, an `ant` login profile or `ANTHROPIC_BASE_URL`, so a
+  second Anthropic account on this machine (Claude Code's) is never billed;
+  with no key, AI calls fail with a message naming the setting. Then
+  `make llm-smoke`: it prints the key's last four characters (check it's the
+  API-credits account's) and makes one tiny made-up Claude Haiku 5.5 call
+  through the response cache, the spend caps and the ledger (a fraction of a
+  cent; run it twice — the second answer is from the cache, free).
   `make llm-spend` shows today's / this month's spend against the caps
   (`TORTOISEANDHIRE_LLM_DAILY_CAP_USD`, default 5; `_MONTHLY_CAP_USD`, 50) in
   `TORTOISEANDHIRE_TIMEZONE`, without calling. Every call is a row in

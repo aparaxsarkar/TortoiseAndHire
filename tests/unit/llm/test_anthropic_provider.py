@@ -14,8 +14,8 @@ from anthropic.types.messages import (
     MessageBatchSucceededResult,
 )
 
-from app.llm import LLMRequest, Outcome, ProviderError, Purpose, Usage
-from app.llm.anthropic_provider import FALLBACK_BETA, AnthropicProvider
+from app.llm import LLMRequest, MissingAPIKeyError, Outcome, ProviderError, Purpose, Usage
+from app.llm.anthropic_provider import API_URL, FALLBACK_BETA, AnthropicProvider
 from app.llm.routes import HAIKU, SONNET
 
 
@@ -210,6 +210,23 @@ def test_batch_sdk_errors_become_provider_errors() -> None:
         provider.batch_results("msgbatch_1")
 
 
-def test_without_a_client_it_builds_the_sdk_client() -> None:
-    provider = AnthropicProvider(api_key="sk-ant-test")
-    assert isinstance(provider._client, anthropic.Anthropic)
+def test_it_uses_only_the_key_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Credentials and an API address from the environment (another account,
+    # another tool) must not leak into the pipeline's calls.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-the-other-account")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "the-other-token")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://somewhere-else.example")
+    provider = AnthropicProvider(api_key="sk-ant-api03-pipeline-key-abcd")
+    client = provider._client
+    assert isinstance(client, anthropic.Anthropic)
+    assert client.api_key == "sk-ant-api03-pipeline-key-abcd"
+    assert client.auth_token is None
+    assert str(client.base_url).rstrip("/") == API_URL
+    assert provider.key_hint == "…abcd"
+
+
+def test_without_a_key_it_refuses_to_build_a_client() -> None:
+    for key in (None, ""):
+        with pytest.raises(MissingAPIKeyError):
+            AnthropicProvider(api_key=key)
+    assert AnthropicProvider(client=_stub()).key_hint is None

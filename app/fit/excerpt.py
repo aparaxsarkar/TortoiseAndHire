@@ -1,23 +1,27 @@
 """The part of a posting worth sending to a model (roadmap 2.5, suggested 2026-11-27).
 
-Choosing a resume, drafting answers and tailoring need the role: what the job
-is, what you'd do, what's required, what's preferred. Benefits, pay, perks,
-equal-opportunity text, work-authorization / clearance / export rules (the
-eligibility gate reads those from the full text, 2.1), application logistics
-and the company's "about us" don't help - they only cost tokens.
+Choosing a resume, drafting answers and tailoring need the role - what the
+job is, what you'd do, what's required, what's preferred - and the company:
+"this company works in robotics and AI" tells a tailored resume which
+experience to bring forward even when the role is plain software (decided
+2026-11-28). What never helps is legal and benefits text: pay, benefits and
+perks, equal-opportunity / affirmative-action text, work-authorization /
+visa / clearance / export / ITAR rules (the eligibility gate reads those from
+the full text, 2.1), and logistics (location, travel, how to apply).
 
 `relevant_excerpt(description)`:
 
-1. Sections are found by their header lines (`skills.is_header`). A section
-   under a *keep* header ("What you'll do", "Responsibilities", "About the
-   role", "Basic / Preferred qualifications", "Nice to have", "Who you are")
-   is kept; one under a *drop* header ("Benefits", "Compensation", "Pay
-   range", "About us", "About OpenAI", "ITAR requirements", "Location",
-   "Equal opportunity") is dropped. An unrecognised header continues the
-   section it sits in - it's usually a sub-header. Text before the first
-   header (the role summary, often) is kept.
-2. Within what's kept, single sentences about pay, benefits, EEO,
-   accommodation, sponsorship / authorization / clearance are removed.
+1. Sections are found by their header lines. A section under a *keep*
+   header ("What you'll do", "Responsibilities", "About the role", "Basic /
+   Preferred qualifications", "Nice to have", "Who you are", "About us",
+   "About OpenAI", "Our mission") is kept; one under a *drop* header
+   ("Benefits", "Compensation", "Pay range", "What we offer", "ITAR
+   requirements", "Security clearance", "Location", "Equal opportunity") is
+   dropped. An unrecognised header continues the section it sits in - it's
+   usually a sub-header. Text before the first header is kept.
+2. Within what's kept, single sentences about pay, benefits and perks, EEO,
+   accommodation, sponsorship / authorization / clearance are removed -
+   company facts with a number in them ("raised $450M") stay.
 3. If that leaves too little - under `MIN_SHARE` of the posting, or under
    `MIN_CHARS` - the headers were misread: the whole posting is used, minus
    the sentences in step 2.
@@ -45,18 +49,19 @@ _KEEP = re.compile(
     r"|\bpreferred\b|\bdesired\b|\bskills\b|\bexperience\b|\beducation\b|\bcertifications?\b"
     r"|\blooking for\b|\bwho you are\b|\babout you\b|\byou have\b|\byou bring\b|\bideal candidate\b"
     r"|\bthrive\b|\bneed to see\b|\btech(?:nology)? stack\b|\bday[\s-]to[\s-]day\b"
-    r"|\bwhat we need\b",
+    r"|\bwhat we need\b"
+    # the company: what it builds tells a tailored resume what to emphasise (decided 2026-11-28)
+    r"|^about\b|\bwho we are\b|\bwhat we do\b|\bour (?:mission|story|values|culture|company)\b"
+    r"|\bmission\b|\bcompany\b|\bculture\b|\blife at\b|\bwhy (?:join|work)\b",
     re.IGNORECASE,
 )
 # Checked first: "ITAR requirements", "Security clearance", "Language requirements"
-# and "Benefits & perks" name a keep word but are not about the work.
+# and "Company benefits" name a keep word but are legal / benefits text.
 _DROP = re.compile(
     r"\bbenefits?\b|\bperks?\b|\bcompensation\b|\bpay\b|\bsalary\b|\bwages?\b|\btotal rewards\b"
     r"|\bwhat (?:you(?:'|’)?ll|you will) get\b|\blove working\b|\byou(?:'|’)?ll love\b"
-    r"|\bwhat we (?:can )?offer\b|\bwhy (?:join|work)\b|\blife at\b"
-    r"|\bour (?:values|mission|story|culture)\b"
-    r"|\bculture\b|^about (?!(?:the |this )?(?:role|job|position|opportunity|team|work|you)\b)"
-    r"|\bwho we are\b|\bcompany\b|\blocation\b|\brelocation\b|\bshift\b|\btravel\b"
+    r"|\bwhat we (?:can )?offer\b"
+    r"|\blocation\b|\brelocation\b|\bshift\b|\btravel\b"
     r"|\bremote\b|\bhybrid\b"
     r"|\bclearance\b|\bitar\b|\bexport\b|\bvisa\b|\bsponsorship\b|\bcitizen|\bimmigration\b"
     r"|\bauthori[sz]ation\b|\bequal (?:employment )?opportunity\b|\beeo\b|\baffirmative action\b"
@@ -72,12 +77,21 @@ _BOILERPLATE = re.compile(
     r"\bequal (?:employment )?opportunity\b|\bwithout regard to\b|\bregardless of (?:race|age|sex)"
     r"|\baffirmative action\b|\be-?verify\b|\breasonable accommodation"
     r"|\bdisability status\b|\b(?:individuals|persons?|people) with disabilities\b"
-    r"|\bveteran status\b|\bwork authori[sz]ation\b|\bauthori[sz]ed to work\b"
+    r"|\bveteran status\b|\bwork authori[sz]ations?\b|\bauthori[sz]ed to work\b"
     r"|\bsponsor(?:ship)?\b(?=.{0,60}\b(?:visas?|immigration|employment|work|h-?1b|status)\b)"
     r"|\b(?:visas?|immigration|h-?1b)\b.{0,40}\bsponsor"
     r"|\bcitizen(?:s|ship)?\b|\bpermanent resident\b|\bgreen card\b|\bexport control"
     r"|\bitar\b|\bsecurity clearance\b|\bclearance\b|\bsalary\b|\bcompensation\b"
-    r"|\bpay (?:range|transparency|scale|rate)\b|\bbase pay\b|\$\s?\d|\b\d{2,3},\d{3}\b"
+    r"|\bpay (?:ranges?|transparency|scales?|rates?)\b|\bbase pay\b"
+    # a pay figure - a $ range or a rate - not "we've raised $450M" or "300,000 customers"
+    r"|\$\s?\d[\d,.]*\s?[kK]?\s*(?:-|–|—|to)\s*\$?\s?\d"
+    r"|\$\s?\d[\d,.]*\s?[kK]?\s*(?:/|per|an|a)\s*(?:hr|hour|year|yr|annum)\b"
+    r"|\b(?:annual|base|starting|hourly) (?:salary|pay|rate|wage)"
+    r"|\b(?:health|medical|wellness|great|comprehensive) benefits\b|\bcompetitive (?:salary|pay|"
+    r"compensation|benefits)|\bunlimited (?:pto|vacation|time off)\b|\bvacation\b|\bstipend\b"
+    r"|\bfree (?:lunch|meals|snacks)\b|\bcatered\b|\bcommuter\b|\bwellness program"
+    r"|\b(?:life|disability|accidental death|vision|dental|medical|illness) insurance\b"
+    r"|\b(?:short|long)[\s-](?:and[\s-]long[\s-])?term disability\b|\btime[\s-]off programs?\b"
     r"|\bbenefits (?:include|package|program)|\b401\s?\(?k\)?|\bpaid time off\b|\bpto\b"
     r"|\bparental leave\b|\bhealth(?:care)? insurance\b|\bmedical, dental\b|\bdental\b"
     r"|\bstock options\b|\bequity (?:grant|package|award)|\bprivacy (?:notice|policy)\b"

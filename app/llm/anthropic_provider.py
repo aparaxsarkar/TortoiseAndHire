@@ -12,6 +12,10 @@
   carry one - a decline there comes back as `Outcome.REFUSED`.
 - Every SDK error becomes `ProviderError`; the SDK has already retried the
   retryable ones (429, 5xx, connection) by then.
+- Credentials are only the key it's given. Passing it explicitly stops the
+  SDK from reading `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` or a saved
+  `ant` profile, and the API address is pinned so `ANTHROPIC_BASE_URL` can't
+  redirect calls: this machine also runs Claude Code under another account.
 """
 
 from __future__ import annotations
@@ -24,9 +28,10 @@ from anthropic.types.message_create_params import MessageCreateParamsNonStreamin
 from anthropic.types.messages import MessageBatchErroredResult, MessageBatchSucceededResult
 from anthropic.types.messages.batch_create_params import Request
 
-from app.llm.ports import ProviderError
+from app.llm.ports import MissingAPIKeyError, ProviderError
 from app.llm.types import LLMRequest, Outcome, ProviderResult, Usage
 
+API_URL = "https://api.anthropic.com"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SERVER_FALLBACK_MODELS = frozenset({"claude-sonnet-5-5"})
 
@@ -67,10 +72,14 @@ class AnthropicProvider:
         timeout: float = 300.0,
         max_retries: int = 3,
     ) -> None:
-        # No key -> the SDK resolves ANTHROPIC_API_KEY / an `ant auth login` profile itself.
-        self._client = client or anthropic.Anthropic(
-            api_key=api_key, timeout=timeout, max_retries=max_retries
-        )
+        self.key_hint = f"…{api_key[-4:]}" if api_key and len(api_key) > 8 else None
+        if client is None:
+            if not api_key:
+                raise MissingAPIKeyError("no Anthropic API key given")
+            client = anthropic.Anthropic(
+                api_key=api_key, base_url=API_URL, timeout=timeout, max_retries=max_retries
+            )
+        self._client = client
 
     @staticmethod
     def params(request: LLMRequest) -> dict[str, Any]:

@@ -251,3 +251,8 @@ def test_the_default_clock_is_the_real_one() -> None:
     assert client.complete(_request()).ok
     today, month = client.spent()
     assert today == month > 0
+
+
+def test_the_client_exposes_its_provider() -> None:
+    client, provider, _, _ = _client()
+    assert client.provider is provider

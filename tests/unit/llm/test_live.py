@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from app.core.config import get_settings
@@ -16,9 +14,9 @@ pytestmark = pytest.mark.live
 
 def test_a_real_haiku_call() -> None:
     key = get_settings().anthropic_api_key
-    if key is None and not os.environ.get("ANTHROPIC_API_KEY"):
-        pytest.skip("no ANTHROPIC_API_KEY")
-    provider = AnthropicProvider(key.get_secret_value() if key else None)
+    if key is None:
+        pytest.skip("no TORTOISEANDHIRE_ANTHROPIC_API_KEY in .env")
+    provider = AnthropicProvider(key.get_secret_value())
     result = provider.complete(smoke_request())
     assert result.outcome is Outcome.OK and result.text.strip()
     assert result.model.startswith("claude-haiku-5-5")
