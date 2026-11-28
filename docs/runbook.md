@@ -270,6 +270,19 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   hash. When a cap is reached, calls stop with `SpendCapReached` until the next
   day / month — raise the cap in `.env` if that's deliberate. Prices live in
   `app/llm/pricing.py` with their date; update both when Anthropic's change.
+- **Judge the resumes** (roadmap 2.5b) — `make judge` lets Claude Haiku 5.5
+  pick the best of each packet's shortlisted resumes, best fit first, 50
+  packets a run (`a="--limit 300"`). Run it after `make prepare`.
+  `make judge a=--plan` says how many packets need a call and the most it
+  could cost, without calling. Each resume's text is read on the laptop and
+  its contact header removed; `make check-profile` and the start of every
+  judge run show the check per resume — "NOT SENT" means that resume never
+  goes to the AI (packets that need it are marked `not_sent`). Measured
+  2026-11-28: about $0.0004 and 2.5 s per call, prompt caching on; of the top
+  300 packets 255 need no call (the shortlist has one distinct resume — today
+  `sde` and `ml` are the same file). A failed judgement is retried only with
+  `a=--retry-failed`. Changing a resume or the judge's prompt re-judges on the
+  next runs. Needs migration 0005 (`make migrate`).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

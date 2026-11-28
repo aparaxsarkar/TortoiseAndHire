@@ -1,7 +1,8 @@
 # Data model
 
-The schema as of migration 0003 (`migrations/versions/`: 0001 initial schema, 0002
-`target_scans`, 0003 `application_packets`, 0004 `llm_calls`).
+The schema as of migration 0005 (`migrations/versions/`: 0001 initial schema, 0002
+`target_scans`, 0003 `application_packets`, 0004 `llm_calls`, 0005 the resume judge's
+columns on `application_packets`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -88,6 +89,11 @@ erDiagram
         text fit_rules
         text eligibility_rules
         timestamptz prepared_at
+        text judge_status "NULL | CHECK judged|single|no_posting|not_sent|failed"
+        text judged_resume "the judge's pick - used instead of resume_key when set"
+        jsonb judge "labels, scores, one-line reasons, model, cost - laptop DB only"
+        text judge_version "prompt version + digest of the resume texts"
+        timestamptz judged_at
     }
     LLM_CALLS {
         uuid id PK
@@ -157,7 +163,8 @@ erDiagram
 | `fk_applications_job_id_jobs` (`ON DELETE RESTRICT`) | `applications` | ADR-0011 — a tracked job can't be deleted |
 | `uq_application_packets_job_id` | `application_packets` | one packet per job — what makes `prepare` idempotent (`ON CONFLICT DO NOTHING`) |
 | `fk_application_packets_job_id_jobs` (`ON DELETE RESTRICT`) | `application_packets` | a prepared job can't be deleted; only `PrepareService` writes the table, ingestion never does (ADR-0011's write-ownership, extended) |
-| `ix_application_packets_status_fit_score` | `application_packets` | the review queue reads "ready, best first" (roadmap 2.7) |
+| `ix_application_packets_status_fit_score` | `application_packets` | the review queue reads "ready, best first" (roadmap 2.7); the resume judge works best fit first too |
+| `ck_application_packets_judge_status` | `application_packets` | the judge's outcomes (2.5b); NULL = not judged. Only `JudgeService` writes the `judge_*` columns; a rebuild by `PrepareService` clears them (the shortlist may have changed) |
 | `fk_llm_calls_job_id_jobs` (`ON DELETE SET NULL`) | `llm_calls` | what was spent stays on the books when a job goes; only `RepositoryLedger` writes the table |
 | `uq_llm_calls_batch_id_custom_id` (partial, `batch_id IS NOT NULL`) | `llm_calls` | one ledger row per batch item — settling one can't touch another |
 | `ix_llm_calls_created_at` · `ix_llm_calls_cache_key` | `llm_calls` | the spend-cap sums and the response-cache lookup |

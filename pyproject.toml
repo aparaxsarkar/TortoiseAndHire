@@ -24,6 +24,7 @@ dependencies = [
   "openpyxl>=3.1",
   "pyyaml>=6.0",
   "anthropic>=2.14",
+  "pypdf>=7.2",
 ]
 
 [project.optional-dependencies]
@@ -106,7 +107,7 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "profile/ is pure: reads one private file, no DB, no services, no sources (ADR-0014)"
+name = "profile/ is pure: reads the private folder (profile.yml, resume PDFs), no DB, no services, no sources (ADR-0014)"
 type = "forbidden"
 source_modules = ["app.profile"]
 forbidden_modules = [

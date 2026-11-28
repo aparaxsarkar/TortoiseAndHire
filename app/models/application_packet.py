@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TIMESTAMP, Uuid
 
 from app.db.base import Base, TimestampMixin
-from app.models.enums import PacketStatus, enum_check
+from app.models.enums import JudgeStatus, PacketStatus, enum_check
 
 
 class ApplicationPacket(Base, TimestampMixin):
@@ -27,12 +27,21 @@ class ApplicationPacket(Base, TimestampMixin):
     `resume_key` is plain text, not a CHECK list: the resume areas will grow
     (roadmap 2.5b). The four `*_rules` columns record the rule versions that
     built the packet, so `prepare --refresh` can rebuild stale ones.
+
+    The `judge_*` columns are the resume judge's (roadmap 2.5b, migration
+    0005), written by `services/judge.py`: what it did (`judge_status`), the
+    resume it chose (`judged_resume` - the one to use when set, else
+    `resume_key`), its scores and one-line reasons per resume (`judge`), and
+    `judge_version` - the prompt version plus a digest of the resume texts, so
+    a new prompt or a changed resume gets the packet judged again. A rebuild
+    clears them: the shortlist may have changed.
     """
 
     __tablename__ = "application_packets"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_application_packets_job_id"),
         enum_check("status", PacketStatus, name="packet_status"),
+        enum_check("judge_status", JudgeStatus, name="judge_status"),
         Index("ix_application_packets_status_fit_score", "status", "fit_score"),
     )
 
@@ -54,3 +63,8 @@ class ApplicationPacket(Base, TimestampMixin):
     prepared_at: Mapped[dt.datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
+    judge_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judged_resume: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judge: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    judge_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judged_at: Mapped[dt.datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

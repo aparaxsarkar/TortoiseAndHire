@@ -66,6 +66,16 @@ class PacketStatus(str, enum.Enum):
     SKIPPED = "skipped"
 
 
+class JudgeStatus(str, enum.Enum):
+    """What the resume judge (roadmap 2.5b) did with a packet. NULL = not judged yet."""
+
+    JUDGED = "judged"  # the model scored the shortlisted resumes
+    SINGLE = "single"  # one distinct resume on the shortlist - nothing to choose, no call
+    NO_POSTING = "no_posting"  # the posting has no text to judge against - no call
+    NOT_SENT = "not_sent"  # a resume failed the contact-details check - nothing sent
+    FAILED = "failed"  # the call failed, was refused, or its answer was unusable
+
+
 class LlmCallStatus(str, enum.Enum):
     """`app.llm.Outcome` plus `pending` (a batch item not back yet)."""
 

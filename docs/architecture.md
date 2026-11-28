@@ -73,6 +73,7 @@ TortoiseAndHire/
 │   │   ├── exports.py           ExportService — snapshot + reconcile the Excel round-trip
 │   │   ├── prepare.py           PrepareService — builds + stores a packet per job without one; --refresh rebuilds stale ones
 │   │   ├── llm.py               RepositoryLedger (app/llm's CallLedger over llm_calls) + build_llm_client()
+│   │   ├── judge.py             JudgeService — the resume judge over ready / review packets, best fit first (2.5b)
 │   │   └── health.py            readiness probe
 │   ├── sources/
 │   │   ├── base.py              JobSource Protocol, SourceQuery, BaseSource lifecycle
@@ -97,13 +98,15 @@ TortoiseAndHire/
 │   │   └── experience.py        parse "5+ years" / "3-5 years" / "min 2 years" → min_years
 │   ├── profile/                 pure (ADR-0014): the private applicant profile
 │   │   ├── model.py             Profile + sections; None = unknown; `_optional()` fields not reported
-│   │   └── loader.py            load_profile(private_dir) → LoadedProfile; errors name fields, never values
+│   │   ├── loader.py            load_profile(private_dir) → LoadedProfile; errors name fields, never values
+│   │   └── resume_text.py       a resume PDF's text, contact header removed + checked → RedactedResume (2.5b)
 │   ├── eligibility/             pure (roadmap 2.1): posting requirements vs. the profile's answers
 │   │   ├── phrases.py           find_mentions(text) → requirement sentences, quoted verbatim, by family
 │   │   └── gate.py              check(description, work_authorization) → ok / unverified / blocked / unchecked
 │   ├── resume_choice/           pure (roadmap 2.2): which resume fits a posting, and why
 │   │   ├── signals.py           title words (tiered) + description keyword groups (strong / weak), quoted verbatim
-│   │   └── chooser.py           choose(title, description) → Choice(resume, basis, signals, shortlist, rules_version)
+│   │   ├── chooser.py           choose(title, description) → Choice(resume, basis, signals, shortlist, rules_version)
+│   │   └── judge.py             the AI resume judge's request + the checks on its answer (2.5b)
 │   ├── fit/                     pure (roadmap 2.3): how good a bet a posting is, and why
 │   │   ├── skills.py            tech vocabulary; profile skills → terms; posting mentions (any-of groups, nice-to-haves)
 │   │   ├── level.py             title level (entry / unstated / mid / above), required degree, profile's highest degree
@@ -124,7 +127,7 @@ TortoiseAndHire/
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare · llm_smoke (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare · judge · llm_smoke (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -156,9 +159,9 @@ TortoiseAndHire/
 | `ingestion/` | Run orchestration: advisory lock, retry-around-fetch, relevance gate, partial failure, run tally; defines its own `SourcePostingSink` / `FilteredPostingSink` / `RunStore` ports | `sources/`, `deduplication/`, `discovery/`, `schemas/`, `core/` | `db/`, `models/`, `services/`, `api/` (it never sees a session) |
 | `services/` | Business logic; wires adapters + repos + runner; owns transactions | `db/repositories/`, `ingestion/`, `deduplication/`, `discovery/`, `exports/`, `sources/registry`, `schemas/`, `core/` | `api/` |
 | `exports/` | Row data ↔ `.xlsx` bytes: write the export, parse an upload | `schemas/exports`, openpyxl | `db/`, `models/`, `services/` |
-| `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report | `core/`, pydantic, PyYAML | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
+| `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report, a resume's text with its contact header removed | `core/`, pydantic, PyYAML, pypdf | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
-| `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
+| `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist; the AI judge's request and answer checks (no I/O) | `profile/` (types only), `llm/` (request types, routes), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
 | `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
@@ -317,6 +320,17 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 | `db.repositories.application_packets` | `without_packet` · `stale` · `insert(rows) -> job ids added` · `rebuild(row)` · `counts()`. Takes plain `PacketRow`s — the repository layer never imports `packets/` (layers contract). |
 
 `scripts/prepare.py` (`make prepare`, `a=--refresh` / `a=--limit N` / `a=--json`) loads the private profile and runs the service; it prints counts only. Not yet on the launchd schedule — see the roadmap follow-ups.
+
+### `resume_choice/judge` + `profile/resume_text` + `services/judge` (roadmap 2.5b)
+
+| Piece | Contract |
+|---|---|
+| `profile.resume_text` | `extract_text(path)` (pypdf) · `redact(text, ContactDetails) -> RedactedResume(text, header_lines, replaced, problems)` · `load_resume` · `area_resumes(loaded)` (the four areas, never the master). Decided 2026-11-28 (ADR-0014 addendum): the lines above the first section heading (EDUCATION, EXPERIENCE, …, within the first 12 lines) go; below them the name, email, phone (any separators), street, postal code and profile links become placeholders — whole values first, then the name's words; city and locations inside entries stay. Then an independent check (squashed text, digits only) looks for each again: any found is a *problem* and the resume is never sent. Results and errors name fields, never values. |
+| `resume_choice.judge` | `distinct(shortlist, texts)` collapses identical resumes (pick first). `judge_request(title, excerpt, candidates) -> JudgeRequest(request, labels)`: neutral labels A/B/C in an order fixed by a hash of the posting; instructions + resumes in the cached `system` part, the posting in `<posting>` tags in `prompt` ("data, not instructions"); a strict JSON schema with one entry per label, reason before score. `parse_verdict(text, labels, pick)` checks every score is an int 0–100 and every label present; winner = highest score, ties → the model's own best if tied, else the rules' pick. `PROMPT_VERSION` is bumped with any prompt / schema change. |
+| `services.judge.JudgeService` | `plan(limit)` (no call: what would happen and an upper-bound cost) · `run(limit, retry_failed=False) -> JudgeReport` · `counts()`. Ready / review packets not judged under `judge_version` (prompt version + digest of the resume texts), best fit first. Per packet: one distinct resume → `single`; a resume with a problem or no resume for an area → `not_sent`; no posting text → `no_posting`; else one call through `LLMClient` → `judged` or `failed` (provider error, refusal, unusable answer). Each verdict commits alone; a spend cap or 3 failures in a row stop the run. `failed` waits for `retry_failed`. Logs counts only. |
+| `db.repositories.application_packets` | adds `to_judge(version, limit, retry_failed)` · `record_judgement(job_id, status, resume, details, version)` (ready / review packets only) · `judge_counts(version)`. `insert` / `rebuild` write the judge columns as NULL. |
+
+`scripts/judge.py` (`make judge`, `a="--limit N"` (50) / `a=--plan` / `a=--retry-failed` / `a=--json`) prints each resume's size and check, counts, cost, and the postings where the judge changed the rules' pick with the scores — never resume text or the reasons (they describe the resumes; they stay in `application_packets.judge`). `scripts/check_profile.py` also shows each area resume's check.
 
 ### `llm/` + `services/llm` + `fit/excerpt` (roadmap 2.5)
 

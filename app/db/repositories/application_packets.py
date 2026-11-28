@@ -10,11 +10,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models import ApplicationPacket, Job
-from app.models.enums import PacketStatus, values
+from app.models.enums import JudgeStatus, PacketStatus, values
 
 # Statuses `prepare --refresh` may rebuild: nothing has been done with them yet.
 # (Later phases add statuses past these - drafted, submitted - and those are never rebuilt.)
 REBUILDABLE = values(PacketStatus)
+# Packets the resume judge works on: ones that may still be applied to.
+JUDGEABLE = (PacketStatus.READY.value, PacketStatus.REVIEW.value)
+NOT_JUDGED = "not judged"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +50,18 @@ class PacketRow:
     versions: RuleVersions
 
 
+@dataclass(frozen=True, slots=True)
+class JudgeWork:
+    """A packet waiting for the resume judge, with what the judge reads."""
+
+    job_id: uuid.UUID
+    title: str
+    description: str | None
+    resume_key: str
+    shortlist: list[str]
+    fit_score: int
+
+
 def _values(row: PacketRow) -> dict[str, object]:
     return {
         "job_id": row.job_id,
@@ -61,6 +76,12 @@ def _values(row: PacketRow) -> dict[str, object]:
         "resume_rules": row.versions.resume,
         "fit_rules": row.versions.fit,
         "eligibility_rules": row.versions.eligibility,
+        # A new or rebuilt packet has no verdict: its shortlist may have changed.
+        "judge_status": None,
+        "judged_resume": None,
+        "judge": None,
+        "judge_version": None,
+        "judged_at": None,
     }
 
 
@@ -129,6 +150,74 @@ class ApplicationPacketRepository:
             .values(**values, prepared_at=func.now())
         )
         return bool(result.rowcount)  # type: ignore[attr-defined]
+
+    def to_judge(self, version: str, *, limit: int, retry_failed: bool = False) -> list[JudgeWork]:
+        """Packets not judged under `version` yet, best fit first.
+
+        A packet whose judging failed under this version waits for `retry_failed`
+        (a refusal or an unusable answer would most likely fail again).
+        """
+        packet = ApplicationPacket
+        stale = or_(packet.judge_version.is_(None), packet.judge_version != version)
+        waiting = (
+            or_(stale, packet.judge_status == JudgeStatus.FAILED.value) if retry_failed else stale
+        )
+        rows = self.session.execute(
+            select(
+                Job.id,
+                Job.title,
+                Job.description_text,
+                packet.resume_key,
+                packet.shortlist,
+                packet.fit_score,
+            )
+            .join(packet, packet.job_id == Job.id)
+            .where(packet.status.in_(JUDGEABLE), waiting)
+            .order_by(packet.fit_score.desc(), Job.id)
+            .limit(limit)
+        ).all()
+        return [JudgeWork(*row) for row in rows]
+
+    def record_judgement(
+        self,
+        job_id: uuid.UUID,
+        *,
+        status: JudgeStatus,
+        resume: str | None,
+        details: dict[str, Any],
+        version: str,
+    ) -> bool:
+        """Store the judge's verdict, while the packet may still be applied to."""
+        result = self.session.execute(
+            update(ApplicationPacket)
+            .where(ApplicationPacket.job_id == job_id, ApplicationPacket.status.in_(JUDGEABLE))
+            .values(
+                judge_status=status.value,
+                judged_resume=resume,
+                judge=details,
+                judge_version=version,
+                judged_at=func.now(),
+            )
+        )
+        return bool(result.rowcount)  # type: ignore[attr-defined]
+
+    def judge_counts(self, version: str) -> dict[str, int]:
+        """Judge outcomes among the packets it works on; older verdicts count as not judged."""
+        packet = ApplicationPacket
+        current = packet.judge_version == version
+        rows = self.session.execute(
+            select(packet.judge_status, func.count())
+            .where(packet.status.in_(JUDGEABLE), current)
+            .group_by(packet.judge_status)
+        ).all()
+        counts = {row[0] or NOT_JUDGED: row[1] for row in rows}
+        waiting = self.session.scalar(
+            select(func.count())
+            .select_from(packet)
+            .where(packet.status.in_(JUDGEABLE), or_(packet.judge_version.is_(None), ~current))
+        )
+        counts[NOT_JUDGED] = waiting or 0
+        return counts
 
     def counts(self) -> dict[str, int]:
         rows = self.session.execute(
