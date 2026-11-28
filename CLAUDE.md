@@ -48,8 +48,8 @@ then update the paths in this file, `README.md` and `docs/runbook.md`.
 - Personal data never goes into the repo, logs (field names only, never values),
   test fixtures, or any cloud service/database. **Two exceptions only:** the AI
   provider's API (Anthropic, the pipeline's own key) receives the resume chosen
-  for that job, as it is; and employers' own application forms receive what they
-  ask for. `profile.yml` is never sent to the AI. The `no-personal-data` hook
+  for that job with name / contact details removed first; and employers' own
+  application forms receive what they ask for. `profile.yml` is never sent to the AI. The `no-personal-data` hook
   guards the repo. (ADR-0014 addendum, 2026-11-28.)
 - No CAPTCHA solving or automated clicking, no fingerprint spoofing or stealth.
   A challenge pauses that job and notifies the user; timeout → review queue.
