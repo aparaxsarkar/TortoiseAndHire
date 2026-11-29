@@ -76,6 +76,14 @@ class JudgeStatus(str, enum.Enum):
     FAILED = "failed"  # the call failed, was refused, or its answer was unusable
 
 
+class DraftStatus(str, enum.Enum):
+    """Mirrors `app.drafting.answers.AnswerStatus` (a test keeps them equal)."""
+
+    OK = "ok"
+    REVIEW = "review"
+    FAILED = "failed"
+
+
 class LlmCallStatus(str, enum.Enum):
     """`app.llm.Outcome` plus `pending` (a batch item not back yet)."""
 

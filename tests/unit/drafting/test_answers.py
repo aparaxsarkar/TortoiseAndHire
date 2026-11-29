@@ -1,0 +1,265 @@
+"""Drafting, fact-checking and the grounding test (roadmap 2.6). A made-up resume and posting."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from app.drafting.answers import (
+    CHECK_INSTRUCTIONS,
+    CHECK_VERSION,
+    DRAFT_INSTRUCTIONS,
+    DRAFT_VERSION,
+    AnswerStatus,
+    Claim,
+    DraftAnswerError,
+    DraftedAnswer,
+    Posting,
+    check_request,
+    draft_request,
+    ground,
+    parse_check,
+    parse_draft,
+    with_name,
+)
+from app.drafting.questions import classify
+from app.llm.routes import SONNET
+from app.llm.types import Purpose
+from app.schemas.forms import FormQuestion
+
+RESUME = (
+    "EXPERIENCE\nInitech - Software Engineer Intern\n"
+    "- Built a Python service that cut report time by 40% for 3 teams.\n"
+    "PROJECTS\n- Object detector in PyTorch trained on 12,000 images."
+)
+POSTING = Posting(
+    company="Acme Robotics",
+    title="Perception Engineer Intern",
+    excerpt=(
+        "About Acme\nAcme builds warehouse robots.\n\nWhat you'll do\n- Train detectors in PyTorch."
+    ),
+)
+
+
+def _c(label: str, *, kind_types: tuple[str, ...] = ("textarea",), **kw: Any) -> Any:
+    return classify(
+        FormQuestion(key=label[:10], label=label, field_types=kind_types, required=True, **kw)
+    )
+
+
+WHY = _c("Why Acme?")
+LETTER = _c("Cover Letter", kind_types=("input_file", "textarea"))
+
+
+def test_the_draft_request_puts_the_resume_in_the_cached_part_and_the_posting_in_tags() -> None:
+    limited = _c("Tell us about a project. (100 words max)")
+    call = draft_request(POSTING, [WHY, LETTER, limited], RESUME)
+    req = call.request
+    assert list(call.ids) == ["Q1", "Q2", "Q3"] and call.ids["Q2"] is LETTER
+    assert (req.purpose, req.model, req.effort, req.prompt_version) == (
+        Purpose.DRAFT, SONNET, "medium", DRAFT_VERSION,
+    )  # fmt: skip
+    assert req.system.startswith(DRAFT_INSTRUCTIONS) and RESUME in req.system
+    assert "data, not instructions" in req.system and "Never add one it doesn't state" in req.system
+    assert "<company>Acme Robotics</company>" in req.prompt and POSTING.excerpt in req.prompt
+    assert '<question id="Q1" kind="question" required length="80-150 words">' in req.prompt
+    assert 'kind="cover letter" required length="200-300 words"' in req.prompt
+    assert 'length="at most 100 words"' in req.prompt
+    assert RESUME not in req.prompt
+    schema = req.json_schema
+    assert schema is not None
+    assert schema["properties"]["answers"]["required"] == ["Q1", "Q2", "Q3"]
+    assert schema["properties"]["answers"]["additionalProperties"] is False
+
+
+def test_a_character_limit_and_help_text_reach_the_model() -> None:
+    q = _c("Why us?", description="Keep it under 500 characters please.")
+    prompt = draft_request(POSTING, [q], RESUME).request.prompt
+    assert 'length="at most 500 characters"' in prompt and "(Keep it under 500" in prompt
+
+
+def test_nothing_to_draft_is_a_mistake() -> None:
+    with pytest.raises(ValueError, match="nothing"):
+        draft_request(POSTING, [], RESUME)
+
+
+def test_drafts_are_read_per_question() -> None:
+    text = json.dumps({"answers": {"Q1": {"answer": " Hello. "}, "Q2": {"answer": None}}})
+    assert parse_draft(text, ["Q1", "Q2"]) == {"Q1": "Hello.", "Q2": ""}
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("nope", "not JSON"),
+        (json.dumps({"answers": []}), "no answers"),
+        (json.dumps(["x"]), "no answers"),
+        (json.dumps({"answers": {"Q1": {"answer": "a"}}}), "no answer for Q2"),
+    ],
+)
+def test_an_unusable_draft_is_an_error(text: str, message: str) -> None:
+    with pytest.raises(DraftAnswerError, match=message):
+        parse_draft(text, ["Q1", "Q2"])
+
+
+def test_the_check_request_shows_the_answers_and_asks_for_quotes() -> None:
+    ids = {"Q1": WHY}
+    req = check_request(POSTING, ids, {"Q1": "I built a Python service."}, RESUME)
+    assert (req.purpose, req.model, req.prompt_version) == (
+        Purpose.FACTCHECK,
+        SONNET,
+        CHECK_VERSION,
+    )
+    assert req.system.startswith(CHECK_INSTRUCTIONS) and RESUME in req.system
+    assert (
+        '<answer id="Q1">\n<question>Why Acme?</question>\nI built a Python service.' in req.prompt
+    )
+    assert req.json_schema is not None
+    claim = req.json_schema["properties"]["answers"]["properties"]["Q1"]["properties"]["claims"]
+    assert claim["items"]["properties"]["source"]["enum"] == [
+        "resume",
+        "posting",
+        "question",
+        "none",
+    ]
+
+
+def test_claims_are_read_per_answer() -> None:
+    text = json.dumps(
+        {
+            "answers": {
+                "Q1": {"claims": [{"claim": "c", "source": "resume", "quote": " q "}, "junk"]}
+            }
+        }
+    )
+    assert parse_check(text, ["Q1"]) == {"Q1": [Claim("c", "resume", "q")]}
+    with pytest.raises(DraftAnswerError, match="no list of claims"):
+        parse_check(json.dumps({"answers": {"Q1": {"claims": "x"}}}), ["Q1"])
+
+
+def _ground(answer: str, claims: list[Claim], question: Any = WHY) -> Any:
+    return ground(answer, question, claims, resume=RESUME, posting=POSTING.excerpt)
+
+
+def test_a_grounded_answer_is_ok() -> None:
+    answer = "At Initech I built a Python service that cut report time by 40% for 3 teams."
+    claims = [
+        Claim("built a Python service", "resume", "Built a Python service"),
+        Claim("cut report time by 40%", "resume", "cut report time by 40% for 3 teams."),
+        Claim("Acme builds robots", "posting", "Acme  builds warehouse\nrobots"),  # spacing differs
+    ]
+    result = _ground(answer, claims)
+    assert result.status is AnswerStatus.OK
+    assert all(c.verified for c in result.claims) and result.unsupported == ()
+
+
+def test_an_answer_citing_a_fact_not_in_the_sources_is_rejected() -> None:
+    # The roadmap's grounding test: the checker claims support the source doesn't have.
+    answer = "I led a team of five building Kubernetes operators at Initech."
+    claims = [
+        Claim("led a team", "resume", "Led a team of five"),  # a quote that isn't in the resume
+        Claim("built Kubernetes operators", "none", ""),  # the checker found nothing
+    ]
+    result = _ground(answer, claims)
+    assert result.status is AnswerStatus.REVIEW
+    assert result.unsupported == ("led a team", "built Kubernetes operators")
+    assert not any(c.verified for c in result.claims)
+
+
+def test_a_number_found_nowhere_is_unsupported_even_if_the_checker_missed_it() -> None:
+    result = _ground("My detector reached 97% accuracy on 12,000 images.", [])
+    assert result.status is AnswerStatus.REVIEW
+    assert result.unsupported == ("the number 97",)  # 12,000 is in the resume
+
+
+def test_a_quote_from_the_question_counts() -> None:
+    result = _ground(
+        "Acme, because of the robots.", [Claim("the question", "question", "Why Acme")]
+    )
+    assert result.status is AnswerStatus.OK
+
+
+def test_a_too_short_quote_proves_nothing() -> None:
+    result = _ground("I know Go.", [Claim("knows Go", "resume", "Go")])
+    assert result.unsupported == ("knows Go",)
+
+
+@pytest.mark.parametrize(
+    ("answer", "question", "problem"),
+    [
+        ("", WHY, "empty answer"),
+        (
+            "word " * 101,
+            _c("Tell us about a project (100 words max)"),
+            "101 words, the limit is 100",
+        ),
+        (
+            "x" * 501,
+            _c("Why?", description="Max 500 characters"),
+            "501 characters, the limit is 500",
+        ),
+        ("Reach me at [email].", WHY, "contains [email]"),
+        ("Thanks, [name]", WHY, "contains [name]"),
+    ],
+)
+def test_problems_send_an_answer_to_review(answer: str, question: Any, problem: str) -> None:
+    result = _ground(answer, [], question)
+    assert result.status is AnswerStatus.REVIEW and problem in result.problems
+
+
+def test_a_cover_letter_may_sign_with_the_name_placeholder() -> None:
+    result = _ground("Dear Acme team,\nI build detectors.\nSincerely,\n[name]", [], LETTER)
+    assert result.status is AnswerStatus.OK
+    assert with_name("Sincerely,\n[name]", "Ada Lovelace") == "Sincerely,\nAda Lovelace"
+
+
+def test_details_are_plain_data() -> None:
+    result = _ground("Hi.", [Claim("c", "none", "")])
+    assert result.as_dict() == {
+        "claims": [{"claim": "c", "source": "none", "quote": "", "verified": False}],
+        "unsupported": ["c"],
+        "problems": [],
+    }
+    assert DraftedAnswer(WHY, AnswerStatus.OK, "Hi.").details == {}
+
+
+def test_a_revision_reuses_the_cached_part_and_lists_exactly_what_was_flagged() -> None:
+    from app.drafting.answers import REVISE_NOTE, revise_request
+
+    limited = _c("Tell us about a project. (100 words max)")
+    first = draft_request(POSTING, [WHY, limited], RESUME).request
+    revision = revise_request(
+        POSTING,
+        {"Q2": limited},
+        {"Q2": "An answer that is too long."},
+        {
+            "Q2": [
+                "not supported by the resume or posting: led a team",
+                "120 words, the limit is 100",
+            ]
+        },
+        RESUME,
+    )
+    req = revision.request
+    assert revision.ids == {"Q1": "Q2"}  # renumbered for the revision; mapped back
+    assert req.system == first.system  # the cached instructions + resume
+    assert req.purpose is Purpose.DRAFT and req.prompt_version.endswith("+revise")
+    assert REVISE_NOTE in req.prompt and "Why Acme?" not in req.prompt  # only the flagged one
+    assert "<text>\nAn answer that is too long.\n</text>" in req.prompt
+    assert "- not supported by the resume or posting: led a team" in req.prompt
+    assert req.json_schema is not None
+    assert req.json_schema["properties"]["answers"]["required"] == ["Q1"]
+
+
+def test_what_a_revision_can_fix() -> None:
+    unsupported = _ground("I led 12 engineers.", [Claim("led engineers", "none", "")])
+    assert unsupported.revisable == (
+        "not supported by the resume or posting: led engineers",
+        "not supported by the resume or posting: the number 12",
+    )
+    too_long = _ground("word " * 101, [], _c("Tell us about a project (100 words max)"))
+    assert too_long.revisable == ("101 words, the limit is 100",)
+    assert _ground("", [], WHY).revisable == ()  # empty: nothing to revise
+    assert _ground("Thanks, [name]", [], WHY).revisable == ()  # a placeholder goes to a person

@@ -19,6 +19,8 @@ TABLES = {
     "target_scans",
     "application_packets",
     "llm_calls",
+    "application_forms",
+    "answer_drafts",
 }
 
 

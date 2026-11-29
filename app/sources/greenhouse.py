@@ -3,6 +3,10 @@
 Public, no auth: `boards-api.greenhouse.io/v1/boards/{token}` for the company
 name, `.../jobs?content=true` for the postings (HTML-entity-encoded `content`).
 `token` is the board slug in `SourceQuery.targets`.
+
+`fetch_form(token, job_id)` reads one posting's application questions
+(`.../jobs/{id}?questions=true`, roadmap 2.6) - Greenhouse is the one ATS that
+publishes them before the form is opened.
 """
 
 from __future__ import annotations
@@ -10,10 +14,11 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import AsyncIterator
 from html import unescape
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from app.core.rate_limit import TokenBucket
 from app.schemas.canonical import CanonicalPosting, RawPosting
+from app.schemas.forms import FormQuestion
 from app.sources._html import html_to_text
 from app.sources.base import BaseSource, SourceQuery
 from app.sources.errors import SourcePayloadError
@@ -37,6 +42,36 @@ def _parse_dt(value: str | None) -> dt.datetime | None:
         return None
 
 
+def parse_form(payload: dict[str, Any]) -> list[FormQuestion]:
+    """The `questions` of a `?questions=true` job payload, in form order.
+
+    Each question has one or more fields (a cover letter: a file or pasted text);
+    the first field's name is the question's key.
+    """
+    out: list[FormQuestion] = []
+    for question in payload.get("questions") or []:
+        fields = [f for f in question.get("fields") or [] if f.get("name")]
+        if not fields:
+            continue
+        options = tuple(
+            str(v.get("label"))
+            for f in fields
+            for v in f.get("values") or []
+            if isinstance(v, dict) and v.get("label") is not None
+        )
+        out.append(
+            FormQuestion(
+                key=str(fields[0]["name"]),
+                label=(question.get("label") or "").strip(),
+                required=bool(question.get("required")),
+                field_types=tuple(str(f.get("type") or "") for f in fields),
+                description=html_to_text(unescape(question.get("description") or "")) or None,
+                options=options,
+            )
+        )
+    return out
+
+
 class GreenhouseSource(BaseSource):
     slug: ClassVar[str] = "greenhouse"
 
@@ -55,6 +90,14 @@ class GreenhouseSource(BaseSource):
                     source_url=job.get("absolute_url") or "",
                     payload={**job, "_board_token": token, "_company_name": company_name},
                 )
+
+    async def fetch_form(self, token: str, job_id: str) -> list[FormQuestion]:
+        payload = await self._http.get_json(
+            f"{_BASE}/{token}/jobs/{job_id}", params={"questions": "true"}
+        )
+        if not isinstance(payload, dict):
+            raise SourcePayloadError(f"greenhouse form {token}/{job_id}: not an object")
+        return parse_form(payload)
 
     def parse(self, raw: RawPosting) -> CanonicalPosting:
         p = raw.payload

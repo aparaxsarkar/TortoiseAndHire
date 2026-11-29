@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 from app.db.base import Base
+from app.models.answer_draft import AnswerDraft
 from app.models.application import Application
+from app.models.application_form import ApplicationForm
 from app.models.application_import_run import ApplicationImportRun
 from app.models.application_packet import ApplicationPacket
 from app.models.company import Company
@@ -19,7 +21,9 @@ from app.models.source_posting import SourcePosting
 from app.models.target_scan import TargetScan
 
 __all__ = [
+    "AnswerDraft",
     "Application",
+    "ApplicationForm",
     "ApplicationImportRun",
     "ApplicationPacket",
     "Base",

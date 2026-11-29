@@ -104,6 +104,7 @@ forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.schemas",
   "app.sources", "app.ingestion", "app.deduplication", "app.discovery", "app.exports",
   "app.profile", "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.llm",
+  "app.drafting",
 ]
 
 [[tool.importlinter.contracts]]
@@ -159,6 +160,16 @@ forbidden_modules = [
 name = "llm/ is a leaf port: no DB, no services, no profile, no domain modules (roadmap 2.5)"
 type = "forbidden"
 source_modules = ["app.llm"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",
+  "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.drafting",
+]
+
+[[tool.importlinter.contracts]]
+name = "drafting/ is pure: question kinds, prompts and the grounding test - no DB, no services, no sources, no core, no profile (roadmap 2.6)"
+type = "forbidden"
+source_modules = ["app.drafting"]
 forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
   "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",

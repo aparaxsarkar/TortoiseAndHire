@@ -283,6 +283,21 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `sde` and `ml` are the same file). A failed judgement is retried only with
   `a=--retry-failed`. Changing a resume or the judge's prompt re-judges on the
   next runs. Needs migration 0005 (`make migrate`).
+- **Draft answers** (roadmap 2.6) — `make draft` reads up to 100 new
+  Greenhouse forms (public API, a few seconds) and drafts the open questions of
+  up to 10 postings (`a="--limit 25"`), best fit first, with the resume the
+  judge chose — so run `make judge` first. `a=--plan` reads forms and says what
+  drafting would cover and the most it could cost, without calling the AI.
+  Each answer is drafted, fact-checked claim by claim against the resume and
+  the posting, revised once if something was unsupported or too long, and
+  stored as **ok**, **review** (something still unsupported — read it) or
+  **failed**. Read them with `make draft a=--read` (prints every stored
+  answer and what was flagged — your resume's content, so on your screen
+  only). Optional cover letters are off; `a=--cover-letters` drafts them too.
+  Measured 2026-11-28 on 5 postings (9 answers): ≈ $0.06 and 23 s a posting;
+  every first draft had 1–3 claims beyond the resume, and after the revision
+  6 of 9 were ok. Questions on other ATSs are read when Phase 3 opens the
+  form. Needs migration 0006 (`make migrate`).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

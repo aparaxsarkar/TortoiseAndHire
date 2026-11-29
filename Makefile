@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge llm-smoke llm-spend docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge draft llm-smoke llm-spend docker-build clean
 
 install:
 	pip install -e ".[dev]"
@@ -72,6 +72,9 @@ prepare:
 
 judge:
 	python -m scripts.judge $(a)
+
+draft:
+	python -m scripts.draft $(a)
 
 llm-smoke:
 	python -m scripts.llm_smoke

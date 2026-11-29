@@ -58,10 +58,11 @@ TortoiseAndHire/
 │   ├── db/
 │   │   ├── base.py              DeclarativeBase + constraint naming convention
 │   │   ├── session.py           engine, sessionmaker, get_session
-│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans · application_packets · llm_calls
+│   │   └── repositories/        companies · jobs · source_postings · filtered_postings · applications · ingestion · import_runs · target_scans · application_packets · llm_calls · drafts (application_forms + answer_drafts)
 │   ├── models/                  SQLAlchemy ORM — persistence shape only
 │   ├── schemas/
 │   │   ├── canonical.py         RawPosting, CanonicalPosting — the adapter contract
+│   │   ├── forms.py             FormQuestion — an application form's question, as an adapter reads it (2.6)
 │   │   ├── jobs.py              JobFilters (search input) · JobSummary · JobSearchResult
 │   │   ├── ingestion.py         RunRequest · SourceRunResult · IngestionReport · IngestionRunSummary
 │   │   ├── applications.py      ApplicationPatch (user-owned fields only) · ApplicationView
@@ -74,6 +75,7 @@ TortoiseAndHire/
 │   │   ├── prepare.py           PrepareService — builds + stores a packet per job without one; --refresh rebuilds stale ones
 │   │   ├── llm.py               RepositoryLedger (app/llm's CallLedger over llm_calls) + build_llm_client()
 │   │   ├── judge.py             JudgeService — the resume judge over ready / review packets, best fit first (2.5b)
+│   │   ├── drafting.py          DraftService — read Greenhouse forms ahead; draft, fact-check, revise once (2.6)
 │   │   └── health.py            readiness probe
 │   ├── sources/
 │   │   ├── base.py              JobSource Protocol, SourceQuery, BaseSource lifecycle
@@ -82,7 +84,7 @@ TortoiseAndHire/
 │   │   ├── _html.py             minimal HTML → plain text (stdlib only)
 │   │   ├── registry.py          slug → adapter factory (available() · get_source())
 │   │   ├── boards.py            board_from_url() · is_ats_hosted() — recognise the four ATSs from a link
-│   │   └── greenhouse.py · lever.py · ashby.py · workday.py · simplify.py
+│   │   └── greenhouse.py · lever.py · ashby.py · workday.py · simplify.py   (greenhouse also: fetch_form)
 │   ├── ingestion/               ORM-free: persists only through the ports in ports.py
 │   │   ├── runner.py            IngestionRunner — advisory lock, per-target fetch + retry, relevance gate, partial failure, run tally
 │   │   ├── pipeline.py          prepare(raw): parse → identity → relevance → content_hash; PipelineError tags the failing stage
@@ -114,6 +116,9 @@ TortoiseAndHire/
 │   │   └── excerpt.py           relevant_excerpt(description) → the role, responsibilities, qualifications; no benefits / pay / EEO
 │   ├── packets/                 pure (roadmap 2.4): one packet's contents and its status
 │   │   └── build.py             build_packet(title, description, PacketProfile) → PacketDraft · skip_reasons()
+│   ├── drafting/                pure (roadmap 2.6): application questions and their drafted answers
+│   │   ├── questions.py         classify(FormQuestion) → Kind (essay / cover letter / profile / eligibility / human check …); to_draft()
+│   │   └── answers.py           draft / fact-check / revise requests; ground() — the grounding test in code
 │   ├── llm/                     the AI port (roadmap 2.5) — no DB, no profile, no domain modules
 │   │   ├── types.py             LLMRequest (cached `system` + per-call `prompt`) · LLMResponse · Usage · Purpose · Outcome
 │   │   ├── routes.py            purpose → model + effort: judge → Claude Haiku 5.5, draft / factcheck → Claude Sonnet 5.5
@@ -127,7 +132,7 @@ TortoiseAndHire/
 │       └── excel.py             write_workbook / read_workbook — openpyxl only, cell coercion, no DB
 ├── tests/                       unit · integration (needs Postgres) · api · fixtures
 ├── migrations/                  Alembic (env.py + versions/) — run out of band, never on container start
-├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare · judge · llm_smoke (mypy-strict + ruff, like app/)
+├── scripts/                     seed_sources · run_ingestion · discover_boards · check_profile · resume_choice_report · fit_report · prepare · judge · draft · llm_smoke (mypy-strict + ruff, like app/)
 ├── config/                      discovery.yml (relevance ruleset) · sources.yml (personal boards) ·
 │                                 sources.demo.yml (demo's fixed board list, ADR-0006 addendum)
 ├── docs/
@@ -150,7 +155,7 @@ TortoiseAndHire/
 | Module | Owns | May import | Must NOT import |
 |---|---|---|---|
 | `core/` | Config, logging, retry, rate-limit, metrics, base errors | stdlib, third-party infra libs | any other `app/` package |
-| `schemas/` | Pydantic models: canonical posting + API DTOs | `core/`, pydantic | `models/`, `db/`, `sources/`, SQLAlchemy |
+| `schemas/` | Pydantic models: canonical posting, a form's questions (`forms.FormQuestion`) + API DTOs | `core/`, pydantic | `models/`, `db/`, `sources/`, SQLAlchemy |
 | `sources/` | Fetch, parse, normalize → `CanonicalPosting` | `schemas/canonical`, `core/` (http, retry, rate_limit, errors) | `db/`, `models/`, `services/`, `ingestion/`, `api/`, SQLAlchemy |
 | `deduplication/` | Deterministic identity key; URL canonicalization; (stretch) match scoring | `schemas/canonical`, stdlib | `db/`, `models/`, `services/`, `api/` |
 | `discovery/` | Deterministic relevance filter: target-function / seniority / experience match → keep or reject + reason | `schemas/canonical`, `core/config`, stdlib | `db/`, `models/`, `services/`, `ingestion/`, `api/`, SQLAlchemy |
@@ -162,6 +167,7 @@ TortoiseAndHire/
 | `profile/` | The private applicant profile (`profile.yml` + resumes in `TORTOISEANDHIRE_PRIVATE_DIR`, outside the repo — ADR-0014): typed model, loader, unknown-field report, a resume's text with its contact header removed | `core/`, pydantic, PyYAML, pypdf | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist; the AI judge's request and answer checks (no I/O) | `profile/` (types only), `llm/` (request types, routes), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
+| `drafting/` | Application questions: what each one is, which a model drafts; the drafting, fact-check and revision requests; the grounding test | `llm/` (request types, routes), `schemas/forms`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
@@ -320,6 +326,18 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 | `db.repositories.application_packets` | `without_packet` · `stale` · `insert(rows) -> job ids added` · `rebuild(row)` · `counts()`. Takes plain `PacketRow`s — the repository layer never imports `packets/` (layers contract). |
 
 `scripts/prepare.py` (`make prepare`, `a=--refresh` / `a=--limit N` / `a=--json`) loads the private profile and runs the service; it prints counts only. Not yet on the launchd schedule — see the roadmap follow-ups.
+
+### `drafting/` + `services/drafting` + `sources/greenhouse.fetch_form` (roadmap 2.6)
+
+| Piece | Contract |
+|---|---|
+| `sources.greenhouse` | `GreenhouseSource.fetch_form(token, job_id)` → `list[FormQuestion]` from `…/jobs/{id}?questions=true` (public; Greenhouse is the one ATS that publishes its form ahead). `parse_form(payload)`: one question per entry, keyed by its first field's name, help text as plain text, select options. |
+| `drafting.questions` | `classify(FormQuestion) -> Classified(kind, max_words, max_chars)`. Precedence: human check ("to prevent automated applications, solve for X", attestations — always the user's, ADR-0014) > cover letter > resume / file > eligibility, legal, demographic (verbatim from the profile or review — never a model) > follow-up ("If yes…") > select > note ("Additional information") > profile facts phrased as questions ("How did you hear…", address, salary) > essay phrasings ("Why…", "Describe…", "Tell us…") > other profile facts > a textarea is an essay, short text is other. `to_draft(questions, optional_cover_letters=False)`: essays, plus cover letters when required or switched on. Measured on 150 Greenhouse forms: 32 have something to draft by default (49 questions); 96 have a cover-letter field, 2 required. `CLASSIFIER_VERSION`. |
+| `drafting.answers` | `draft_request(Posting, questions, resume)` (Sonnet 5.5: instructions + the judge's resume — contact header removed — as the cached `system`; posting excerpt and questions in tags; one answer per `Q1…Qn` in a strict schema) · `check_request` (Sonnet, fresh context: every factual claim with source `resume` / `posting` / `question` / `none` and an exact quote) · `revise_request` (same cached system; only the flagged answers with exactly what was flagged) · `ground(answer, question, claims, resume, posting) -> Grounded(status, claims, unsupported, problems)`: a claim counts only if its quote is really in that source (squashed text), a number must appear in a source, plus empty / over-limit / contact-placeholder problems → `ok` or `review`. `with_name()` fills a cover letter's "[name]" at fill time. `DRAFT_VERSION`, `CHECK_VERSION`. |
+| `services.drafting.DraftService` | `fetch_forms(limit)` (Greenhouse packets that may still be applied to, without a form, best fit first; 4 at a time; a failed read is retried next run) · `plan(limit)` · `run(limit, retry_failed=False) -> DraftReport` · `drafts(job_ids=None)` · `counts()`. Per posting: the judge's resume (else the rules' pick when the judge failed; waits when not judged; never a resume that failed its contact check) → draft → fact-check → ground → one revision + second fact-check for unsupported or over-long answers → store each answer `ok` / `review` / `failed` with claims, first-round findings and problems. A drafted question isn't redrafted (`retry_failed` redoes failed ones). A spend cap stops the run (an unchecked draft is stored as `review`); so do 3 failed drafts in a row. |
+| `db.repositories.drafts` | `greenhouse_without_form` · `store_form` (upsert) · `with_forms` · `save` (upsert per question) · `drafts` · `counts`. |
+
+`scripts/draft.py` (`make draft`, `a="--fetch N"` (100) / `--limit N` (10 postings) / `--plan` / `--cover-letters` / `--retry-failed` / `--show` / `--read` / `--json`) prints counts, cost and posting titles; answers only with `--show` (this run's) or `--read` (all stored) — they come from the resume.
 
 ### `resume_choice/judge` + `profile/resume_text` + `services/judge` (roadmap 2.5b)
 

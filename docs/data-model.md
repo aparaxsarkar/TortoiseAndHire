@@ -1,8 +1,8 @@
 # Data model
 
-The schema as of migration 0005 (`migrations/versions/`: 0001 initial schema, 0002
+The schema as of migration 0006 (`migrations/versions/`: 0001 initial schema, 0002
 `target_scans`, 0003 `application_packets`, 0004 `llm_calls`, 0005 the resume judge's
-columns on `application_packets`).
+columns on `application_packets`, 0006 `application_forms` + `answer_drafts`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -19,6 +19,8 @@ erDiagram
     JOBS ||--o{ SOURCE_POSTINGS : "seen as"
     JOBS ||--|| APPLICATIONS : "tracked by"
     JOBS ||--o| APPLICATION_PACKETS : "prepared as"
+    JOBS ||--o| APPLICATION_FORMS : "form read ahead"
+    JOBS ||--o{ ANSWER_DRAFTS : "drafted answers"
     JOBS |o--o{ LLM_CALLS : "costs"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
     INGESTION_RUNS |o--o{ SOURCE_POSTINGS : "last touched"
@@ -95,6 +97,29 @@ erDiagram
         text judge_version "prompt version + digest of the resume texts"
         timestamptz judged_at
     }
+    APPLICATION_FORMS {
+        uuid id PK
+        uuid job_id FK "-> jobs, RESTRICT, UNIQUE (1:1)"
+        text ats "greenhouse"
+        jsonb questions "FormQuestion + kind, max_words, max_chars - the employer's text"
+        text classifier_version
+        timestamptz fetched_at
+    }
+    ANSWER_DRAFTS {
+        uuid id PK
+        uuid job_id FK "-> jobs, RESTRICT"
+        text question_key "UNIQUE with job_id"
+        text label
+        text kind "essay|cover_letter"
+        bool required
+        text answer "drafted from the resume - laptop DB only"
+        text status "CHECK ok|review|failed"
+        jsonb details "claims + quotes, unsupported, problems, first round, revised"
+        text resume_key
+        text draft_version
+        timestamptz created_at
+        timestamptz updated_at
+    }
     LLM_CALLS {
         uuid id PK
         timestamptz created_at
@@ -165,6 +190,9 @@ erDiagram
 | `fk_application_packets_job_id_jobs` (`ON DELETE RESTRICT`) | `application_packets` | a prepared job can't be deleted; only `PrepareService` writes the table, ingestion never does (ADR-0011's write-ownership, extended) |
 | `ix_application_packets_status_fit_score` | `application_packets` | the review queue reads "ready, best first" (roadmap 2.7); the resume judge works best fit first too |
 | `ck_application_packets_judge_status` | `application_packets` | the judge's outcomes (2.5b); NULL = not judged. Only `JudgeService` writes the `judge_*` columns; a rebuild by `PrepareService` clears them (the shortlist may have changed) |
+| `uq_application_forms_job_id` · `fk_application_forms_job_id_jobs` (`RESTRICT`) | `application_forms` | one stored form per job; only `DraftService` writes it |
+| `uq_answer_drafts_job_id_question_key` · `fk_answer_drafts_job_id_jobs` (`RESTRICT`) | `answer_drafts` | one draft per question — re-running never duplicates; only `DraftService` writes it |
+| `ck_answer_drafts_draft_status` · `ix_answer_drafts_status` | `answer_drafts` | `ok` / `review` / `failed` (mirrors `app.drafting.answers.AnswerStatus`); the review queue reads by status (2.7) |
 | `fk_llm_calls_job_id_jobs` (`ON DELETE SET NULL`) | `llm_calls` | what was spent stays on the books when a job goes; only `RepositoryLedger` writes the table |
 | `uq_llm_calls_batch_id_custom_id` (partial, `batch_id IS NOT NULL`) | `llm_calls` | one ledger row per batch item — settling one can't touch another |
 | `ix_llm_calls_created_at` · `ix_llm_calls_cache_key` | `llm_calls` | the spend-cap sums and the response-cache lookup |

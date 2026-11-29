@@ -116,3 +116,82 @@ async def test_board_without_a_name_falls_back_to_the_token(
         await src.aclose()
 
     assert src.parse(raws[0]).company_name == "acme"
+
+
+# --- the application form (roadmap 2.6) ---------------------------------------------
+
+FORM = "https://boards-api.greenhouse.io/v1/boards/acme/jobs/123"
+FORM_PAYLOAD = {
+    "id": 123,
+    "questions": [
+        {
+            "label": "First Name",
+            "required": True,
+            "description": None,
+            "fields": [{"name": "first_name", "type": "input_text", "values": []}],
+        },
+        {
+            "label": "Cover Letter",
+            "required": False,
+            "description": None,
+            "fields": [
+                {"name": "cover_letter", "type": "input_file", "values": []},
+                {"name": "cover_letter_text", "type": "textarea", "values": []},
+            ],
+        },
+        {
+            "label": "Why Acme?",
+            "required": True,
+            "description": "<p>A few sentences &amp; no more than 150 words.</p>",
+            "fields": [{"name": "question_9", "type": "textarea", "values": []}],
+        },
+        {
+            "label": "Are you legally authorized to work in the United States?",
+            "required": True,
+            "fields": [
+                {
+                    "name": "question_10",
+                    "type": "multi_value_single_select",
+                    "values": [{"label": "Yes", "value": 1}, {"label": "No", "value": 0}],
+                }
+            ],
+        },
+        {"label": "A question with no fields", "fields": []},
+    ],
+}
+
+
+def test_a_form_is_parsed_question_by_question() -> None:
+    from app.sources.greenhouse import parse_form
+
+    questions = parse_form(FORM_PAYLOAD)
+    assert [q.key for q in questions] == ["first_name", "cover_letter", "question_9", "question_10"]
+    cover = questions[1]
+    assert cover.field_types == ("input_file", "textarea") and not cover.required
+    why = questions[2]
+    assert why.required and why.description == "A few sentences & no more than 150 words."
+    assert questions[3].options == ("Yes", "No")
+    assert parse_form({}) == []
+
+
+@respx.mock
+async def test_fetch_form_asks_for_the_questions() -> None:
+    route = respx.get(FORM).mock(return_value=httpx.Response(200, json=FORM_PAYLOAD))
+    src = _source()
+    try:
+        questions = await src.fetch_form("acme", "123")
+    finally:
+        await src.aclose()
+    assert route.calls.last.request.url.params["questions"] == "true"
+    assert len(questions) == 4
+
+
+@respx.mock
+async def test_a_form_that_is_not_an_object_is_a_payload_error() -> None:
+    respx.get(FORM).mock(return_value=httpx.Response(200, json=["not", "an", "object"]))
+    src = _source()
+    try:
+        with pytest.raises(SourcePayloadError, match="not an object"):
+            await src.fetch_form("acme", "123")
+    finally:
+        await src.aclose()

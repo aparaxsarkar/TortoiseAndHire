@@ -1,0 +1,183 @@
+"""`application_forms` + `answer_drafts` (roadmap 2.6): written only by the drafting service."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.db.repositories.application_packets import JUDGEABLE
+from app.models import (
+    AnswerDraft,
+    ApplicationForm,
+    ApplicationPacket,
+    Company,
+    Job,
+    Source,
+    SourcePosting,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FormTarget:
+    """A Greenhouse posting whose form hasn't been read yet."""
+
+    job_id: uuid.UUID
+    board_token: str
+    source_job_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DraftWork:
+    """A packet with a stored form: what drafting needs to know about it."""
+
+    job_id: uuid.UUID
+    company: str
+    title: str
+    description: str | None
+    resume_key: str
+    judged_resume: str | None
+    judge_status: str | None
+    questions: list[dict[str, Any]]
+    drafted: dict[str, str]  # question key -> status of the stored draft
+
+
+@dataclass(frozen=True, slots=True)
+class DraftRow:
+    question_key: str
+    label: str
+    kind: str
+    required: bool
+    answer: str | None
+    status: str
+    details: dict[str, Any]
+    resume_key: str
+    draft_version: str
+
+
+class DraftRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def greenhouse_without_form(self, *, limit: int) -> list[FormTarget]:
+        """Greenhouse postings that may still be applied to and have no form; best fit first."""
+        token = SourcePosting.raw_payload["_board_token"].astext
+        rows = self.session.execute(
+            select(ApplicationPacket.job_id, token, SourcePosting.source_job_id)
+            .join(SourcePosting, SourcePosting.job_id == ApplicationPacket.job_id)
+            .join(Source, Source.id == SourcePosting.source_id)
+            .outerjoin(ApplicationForm, ApplicationForm.job_id == ApplicationPacket.job_id)
+            .where(
+                Source.slug == "greenhouse",
+                ApplicationPacket.status.in_(JUDGEABLE),
+                ApplicationForm.id.is_(None),
+                token.is_not(None),
+                SourcePosting.source_job_id.is_not(None),
+            )
+            .ext(distinct_on(ApplicationPacket.fit_score, ApplicationPacket.job_id))
+            .order_by(ApplicationPacket.fit_score.desc(), ApplicationPacket.job_id)
+            .limit(limit)
+        ).all()
+        return [FormTarget(job_id, str(tok), str(gid)) for job_id, tok, gid in rows]
+
+    def store_form(
+        self, job_id: uuid.UUID, *, ats: str, questions: list[dict[str, Any]], version: str
+    ) -> None:
+        values = {"ats": ats, "questions": questions, "classifier_version": version}
+        stmt = pg_insert(ApplicationForm).values(job_id=job_id, **values)
+        self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["job_id"], set_={**values, "fetched_at": func.now()}
+            )
+        )
+
+    def with_forms(self) -> list[DraftWork]:
+        """Every packet that may still be applied to and has a stored form, best fit first."""
+        rows = self.session.execute(
+            select(
+                Job.id,
+                Company.name,
+                Job.title,
+                Job.description_text,
+                ApplicationPacket.resume_key,
+                ApplicationPacket.judged_resume,
+                ApplicationPacket.judge_status,
+                ApplicationForm.questions,
+            )
+            .join(Company, Company.id == Job.company_id)
+            .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
+            .join(ApplicationForm, ApplicationForm.job_id == Job.id)
+            .where(ApplicationPacket.status.in_(JUDGEABLE))
+            .order_by(ApplicationPacket.fit_score.desc(), Job.id)
+        ).all()
+        drafted: dict[uuid.UUID, dict[str, str]] = {}
+        for job_id, key, status in self.session.execute(
+            select(AnswerDraft.job_id, AnswerDraft.question_key, AnswerDraft.status)
+        ).all():
+            drafted.setdefault(job_id, {})[key] = status
+        return [
+            DraftWork(
+                job_id=row[0],
+                company=row[1],
+                title=row[2],
+                description=row[3],
+                resume_key=row[4],
+                judged_resume=row[5],
+                judge_status=row[6],
+                questions=row[7],
+                drafted=drafted.get(row[0], {}),
+            )
+            for row in rows
+        ]
+
+    def save(self, job_id: uuid.UUID, rows: Sequence[DraftRow]) -> None:
+        """Insert or replace each question's draft."""
+        for row in rows:
+            values = {
+                "label": row.label,
+                "kind": row.kind,
+                "required": row.required,
+                "answer": row.answer,
+                "status": row.status,
+                "details": row.details,
+                "resume_key": row.resume_key,
+                "draft_version": row.draft_version,
+            }
+            stmt = pg_insert(AnswerDraft).values(
+                job_id=job_id, question_key=row.question_key, **values
+            )
+            self.session.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=["job_id", "question_key"],
+                    set_={**values, "updated_at": func.now()},
+                )
+            )
+
+    def drafts(
+        self, job_ids: Sequence[uuid.UUID] | None = None
+    ) -> list[tuple[AnswerDraft, str, str]]:
+        """(draft, company, title) for these jobs - or every job with a draft - best fit first."""
+        query = (
+            select(AnswerDraft, Company.name, Job.title)
+            .join(Job, Job.id == AnswerDraft.job_id)
+            .join(Company, Company.id == Job.company_id)
+            .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
+            .order_by(ApplicationPacket.fit_score.desc(), Job.id, AnswerDraft.created_at)
+        )
+        if job_ids is not None:
+            query = query.where(AnswerDraft.job_id.in_(job_ids))
+        return [(d, company, title) for d, company, title in self.session.execute(query).all()]
+
+    def counts(self) -> dict[str, int]:
+        rows = self.session.execute(
+            select(AnswerDraft.status, func.count()).group_by(AnswerDraft.status)
+        ).all()
+        counts = {row[0]: row[1] for row in rows}
+        counts["forms"] = self.session.scalar(select(func.count(ApplicationForm.id))) or 0
+        return counts
