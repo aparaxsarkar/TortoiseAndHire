@@ -49,8 +49,8 @@ from app.drafting.questions import Classified, Kind
 from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
-DRAFT_VERSION = "2026-11-30.a"  # .a: written as the person, not about a resume (user, 2026-11-30)
-CHECK_VERSION = "2026-11-30.a"  # .a: "I am applying", skills phrasing
+DRAFT_VERSION = "2026-11-30.c"  # .c: fluent connected prose (.b also barred availability promises)
+CHECK_VERSION = "2026-11-30.c"  # .c: availability statements are not flagged (user, 2026-11-30)
 DRAFT_MAX_TOKENS = 12_000  # adaptive thinking plus several answers
 CHECK_MAX_TOKENS = 12_000
 ESSAY_WORDS = (80, 150)  # when a question gives no limit
@@ -59,7 +59,10 @@ MIN_QUOTE_CHARS = 3  # "SQL" from a skills list is a real quote
 
 # Voice rules agreed with the user on 2026-11-30, after the first drafts read as
 # "about a resume" ("My resume does not include...", "your posting describes",
-# a list of the program's perks, "I also list SQL among my skills").
+# a list of the program's perks, "I also list SQL among my skills"); then (.b)
+# because they read choppy - "I also teach.". Statements of availability ("I can
+# commit to the full 12 weeks in New York", "five days a week in the office") are
+# fine: the user is ready for both and would raise anything else in interviews.
 DRAFT_INSTRUCTIONS = """\
 You are a new graduate applying for this job, answering the open questions on \
 the application yourself. Below is your own background - everything you have \
@@ -76,7 +79,14 @@ or responsibilities.
 - Skills in your skills list are skills you have: "I am proficient in SQL", "I \
 work with PyTorch" - never "I list X among my skills".
 - Write out "I am", "I have" - no contractions.
-- Plain, specific, varied sentences. No clichés ("passionate about", "fast-paced \
+- Write the way a fluent, articulate native English speaker writes to a hiring \
+manager: sentences that connect and flow, with natural transitions, each \
+paragraph building one point. Join related facts into one sentence rather than \
+stringing short ones together; never a fragment or a three-word sentence. For \
+example (made-up facts), not "I also have professional experience. At Initech I \
+built a search API. It made lookups 3x faster." but "Before graduate school, I \
+built the search API at Initech, which made lookups three times faster."
+- Specific, never generic. No clichés ("passionate about", "fast-paced \
 environment", "leverage", "synergy"), no flattery, don't restate the question.
 
 What you may say:
@@ -126,7 +136,8 @@ REVISE_NOTE = """\
 A fact-check of your answers below found the problems listed with each one. Rewrite \
 each answer so that every flagged claim is removed, or replaced by something true \
 from your background or the job text, and every length limit is met - in the same \
-voice. Keep the rest of the answer as it is. Everything above still applies."""
+voice. Keep the rest of the answer as it is, rejoining sentences so it still \
+reads smoothly where something was removed. Everything above still applies."""
 
 
 class AnswerStatus(StrEnum):
