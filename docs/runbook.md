@@ -52,10 +52,12 @@ fixture, example, or commit message.
 
 1. Clone to `~/Projects/TortoiseAndHire` — **not** OneDrive / iCloud Drive: macOS
    won't let the scheduled job read `~/Library/CloudStorage`. Python 3.12 venv
-   **outside the repo**: `uv venv --python 3.12 ~/.venvs/tortoiseandhire && source
-   ~/.venvs/tortoiseandhire/bin/activate && make install`, then
-   `pre-commit install`. Activate it before committing — the mypy and
-   import-linter hooks run from it.
+   **outside the repo**: `uv venv --python 3.12 ~/.venvs/tortoiseandhire && make
+   install`, then `~/.venvs/tortoiseandhire/bin/pre-commit install`. Every `make`
+   target runs that venv's Python itself, so `make …` works in any terminal
+   without activating it. Activate it (`source
+   ~/.venvs/tortoiseandhire/bin/activate`) only before `git commit` — the mypy
+   and import-linter hooks run from it.
 2. `cp .env.example .env` — defaults already point at the docker-compose
    Postgres below; leave `TORTOISEANDHIRE_DEPLOYMENT=personal`.
 3. `make up` — starts local Postgres (docker-compose, Docker Desktop). The
@@ -121,7 +123,7 @@ make schedule-run-now    # an extra run right away
 make schedule-remove     # uninstall
 ```
 
-Run these from the activated venv — its path is written into the agent
+`make` runs these with the venv's Python, and that path is written into the agent
 (`~/Library/LaunchAgents/com.tortoiseandhire.ingest.plist`). Each run is
 `scripts/scheduled_ingest.sh`: start Docker Desktop if it's down (waits up to
 5 min), `docker compose up -d postgres` and wait for it, then

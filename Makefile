@@ -1,25 +1,38 @@
 .PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge draft llm-smoke llm-spend docker-build clean
 
+# Every target runs the project's own Python (CLAUDE.md: the venv at
+# ~/.venvs/tortoiseandhire, made by uv), so `make ...` works in a fresh terminal
+# without activating anything - macOS's own python3 is 3.9 and has none of the
+# dependencies. Where that venv doesn't exist, the tools on PATH are used.
+VENV ?= $(HOME)/.venvs/tortoiseandhire
+ifneq ($(wildcard $(VENV)/bin/python),)
+BIN := $(VENV)/bin/
+else
+BIN :=
+endif
+PYTHON := $(BIN)python
+UV ?= $(or $(shell command -v uv 2>/dev/null),$(HOME)/.local/bin/uv)
+
 install:
-	pip install -e ".[dev]"
+	$(UV) pip install --python $(PYTHON) -e ".[dev]"
 
 lint:
-	ruff check app tests scripts
+	$(BIN)ruff check app tests scripts
 
 format:
-	ruff format app tests scripts
+	$(BIN)ruff format app tests scripts
 
 typecheck:
-	mypy
+	$(BIN)mypy
 
 imports:
-	lint-imports
+	$(BIN)lint-imports
 
 test:
-	pytest
+	$(BIN)pytest
 
 test-cov:
-	pytest --cov --cov-report=term-missing
+	$(BIN)pytest --cov --cov-report=term-missing
 
 up:
 	docker compose up -d postgres
@@ -28,59 +41,59 @@ down:
 	docker compose down
 
 run:
-	uvicorn app.main:app --reload
+	$(BIN)uvicorn app.main:app --reload
 
 migrate:
-	alembic upgrade head
+	$(BIN)alembic upgrade head
 
 revision:
-	alembic revision --autogenerate -m "$(m)"
+	$(BIN)alembic revision --autogenerate -m "$(m)"
 
 seed:
-	python -m scripts.seed_sources
+	$(PYTHON) -m scripts.seed_sources
 
 ingest:
-	python -m scripts.run_ingestion $(s)
+	$(PYTHON) -m scripts.run_ingestion $(s)
 
 discover-boards:
-	python -m scripts.discover_boards $(a)
+	$(PYTHON) -m scripts.discover_boards $(a)
 
 # The scheduled discovery run (launchd, every 4 h) - run these from the venv.
 schedule-install:
-	python -m scripts.schedule install
+	$(PYTHON) -m scripts.schedule install
 
 schedule-remove:
-	python -m scripts.schedule remove
+	$(PYTHON) -m scripts.schedule remove
 
 schedule-status:
-	python -m scripts.schedule status
+	$(PYTHON) -m scripts.schedule status
 
 schedule-run-now:
-	python -m scripts.schedule run-now
+	$(PYTHON) -m scripts.schedule run-now
 
 check-profile:
-	python -m scripts.check_profile
+	$(PYTHON) -m scripts.check_profile
 
 resume-report:
-	python -m scripts.resume_choice_report $(a)
+	$(PYTHON) -m scripts.resume_choice_report $(a)
 
 fit-report:
-	python -m scripts.fit_report $(a)
+	$(PYTHON) -m scripts.fit_report $(a)
 
 prepare:
-	python -m scripts.prepare $(a)
+	$(PYTHON) -m scripts.prepare $(a)
 
 judge:
-	python -m scripts.judge $(a)
+	$(PYTHON) -m scripts.judge $(a)
 
 draft:
-	python -m scripts.draft $(a)
+	$(PYTHON) -m scripts.draft $(a)
 
 llm-smoke:
-	python -m scripts.llm_smoke
+	$(PYTHON) -m scripts.llm_smoke
 
 llm-spend:
-	python -m scripts.llm_smoke --spend
+	$(PYTHON) -m scripts.llm_smoke --spend
 
 docker-build:
 	docker build -f docker/Dockerfile -t tortoiseandhire:local .

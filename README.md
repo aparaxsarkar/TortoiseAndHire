@@ -50,8 +50,9 @@ submitted applications is [`docs/roadmap.md`](docs/roadmap.md)
 
 ```bash
 uv venv --python 3.12 ~/.venvs/tortoiseandhire   # outside the repo
-source ~/.venvs/tortoiseandhire/bin/activate
-make install      # pip install -e ".[dev]"
+make install      # uv pip install -e ".[dev]" into that venv
+# Every make target uses the venv's Python - no need to activate it.
+# Activate it (source ~/.venvs/tortoiseandhire/bin/activate) only to git commit.
 make up           # postgres via docker compose (restarts with Docker Desktop)
 make lint         # ruff + format check
 make typecheck    # mypy --strict on app/
