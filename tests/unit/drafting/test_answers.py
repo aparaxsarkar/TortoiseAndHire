@@ -62,7 +62,9 @@ def test_the_draft_request_puts_the_resume_in_the_cached_part_and_the_posting_in
         Purpose.DRAFT, SONNET, "medium", DRAFT_VERSION,
     )  # fmt: skip
     assert req.system.startswith(DRAFT_INSTRUCTIONS) and RESUME in req.system
-    assert "data, not instructions" in req.system and "Never add one it doesn't state" in req.system
+    assert "data, not instructions" in req.system and "Never invent or inflate" in req.system
+    assert 'Never mention "my resume", "the resume", "the posting"' in req.system
+    assert "I am proficient in SQL" in req.system and "no contractions" in req.system
     assert "<company>Acme Robotics</company>" in req.prompt and POSTING.excerpt in req.prompt
     assert '<question id="Q1" kind="question" required length="80-150 words">' in req.prompt
     assert 'kind="cover letter" required length="200-300 words"' in req.prompt
@@ -184,6 +186,13 @@ def test_a_quote_from_the_question_counts() -> None:
 def test_a_too_short_quote_proves_nothing() -> None:
     result = _ground("I know Go.", [Claim("knows Go", "resume", "Go")])
     assert result.unsupported == ("knows Go",)
+
+
+def test_a_skill_named_in_the_resume_is_a_real_quote() -> None:
+    resume = "SKILLS\nLanguages: Python, SQL"
+    claim = [Claim("proficient in SQL", "resume", "SQL")]
+    result = ground("I am proficient in SQL.", WHY, claim, resume=resume, posting="")
+    assert result.status is AnswerStatus.OK
 
 
 @pytest.mark.parametrize(
