@@ -37,13 +37,25 @@ _SHORT = {HAIKU: "Haiku", SONNET: "Sonnet"}
 
 
 def format_report(report: EvalReport) -> str:
-    lines = [
-        f"{len(report.cases)} labelled posting(s) judged; {report.skipped} skipped "
-        "(their resumes are one file today)"
-    ]
+    judged = sum(1 for c in report.cases if c.runs)
+    lines = [f"{judged} labelled posting(s) judged"]
+    if report.waiting:
+        lines.append(
+            f"{report.waiting} waiting: their shortlisted resumes are one file today "
+            "(they count once the files differ)"
+        )
+    if report.skipped:
+        lines.append(f"{report.skipped} skipped: a resume is unusable or the posting has no text")
     if report.stopped:
         lines.append(f"STOPPED EARLY: {report.stopped} - the scores cover what was done")
-    lines.append(f"rules' pick agrees with you: {report.rules_agreement:.0%}")
+    hits, total = report.shortlist_hits, report.shortlist_total
+    if total:
+        lines.append(
+            f"shortlist held the resume you'd send: {hits} of {total} ({hits / total:.0%})"
+        )
+    lines.append(
+        f"rules' pick agrees with you (where the shortlist had yours): {report.rules_agreement:.0%}"
+    )
     header = "model   agree  majority  consistent  failures  cost"
     lines += ["", header]
     for model, s in report.scores.items():
@@ -60,6 +72,17 @@ def format_report(report: EvalReport) -> str:
     if report.passes is not None:
         lines += ["", f"Haiku stays the judge: {'YES' if report.passes else 'NO'}"]
         lines += [f"  {r}" for r in report.reasons]
+    left_out = JudgeEvalService.misses(report)
+    if left_out:
+        lines += [
+            "",
+            f"the shortlist left out your pick on {len(left_out)} (not the judge's miss):",
+        ]
+        for c in left_out:
+            seen = "+".join(sorted(c.candidates or ()))
+            lines.append(
+                f"  you {c.choice:<9} shortlist {seen:<22} {c.company[:24]} - {c.title[:50]}"
+            )
     for model in report.scores:
         missed = JudgeEvalService.disagreements(report, model)
         if missed:

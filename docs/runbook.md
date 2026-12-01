@@ -329,14 +329,17 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   reader work in the queue's order and skip what you applied to or skipped.
 - **Evaluate the resume judge** (roadmap 2.8) — `make judge-eval a="--sample 60"`
   draws the test set once (no AI; `a="--resample N"` redraws it, only while
-  nothing is labelled). Every shortlisted resume is its own option, `sde` and
-  `ml` too (one file today; postings with only those two are skipped until
+  nothing is labelled). Every card offers all four resumes - the one you'd
+  send, even if the rules' shortlist missed it - and `sde` and `ml` are
+  separate choices (one file today; postings with only those two wait until
   the files differ, then re-run - no relabelling); label it on the review page's **Label
   resumes** tab (the resume you'd send, or "Either"; every click saves; the
   judge's and the rules' picks are hidden). `make judge-eval` shows progress,
   `a=--plan` the cost, `a=--run` runs Haiku and Sonnet 3× each per labelled
   posting with the cache off (≈ $2.50 for 60; mind the $5 daily cap) and prints
-  agreement, consistency, cost, the margin table and every disagreement; the
+  agreement (where the shortlist held your pick), consistency, cost, the margin
+  table, how often the shortlist left your pick out (listed) and every
+  disagreement; the
   judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
   stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every

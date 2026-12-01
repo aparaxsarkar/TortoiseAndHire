@@ -33,10 +33,14 @@
   that closed. When the pipeline is built, applying starts from freshly
   fetched jobs rather than this backlog (my plan, 2026-12-01).
 - **2.8 in progress** (2026-12-01): the test set is drawn — 72 postings, 12–13
-  per group of shortlisted resumes (9 for the smallest). Every resume is its own
-  choice, `sde` and `ml` too: they're one file today but will be tailored
-  apart, and then the same labels still hold; the 13 `sde`+`ml` postings are
-  skipped until then (59 count today). **Waiting on me:** label them on the
+  per group of shortlisted resumes (9 for the smallest). **Every card offers all
+  four resumes** (not only the shortlisted ones: a research-engineer role may
+  shortlist `sde` + `ml` while I'd send `research`), `sde` and `ml` as separate
+  choices — one file today, tailored apart later, and then the same labels still
+  hold. A model is scored only where my pick was on the shortlist; how often the
+  shortlist left my pick out is reported on its own (a finding about 2.2's
+  rules, not the judge). The 13 `sde`+`ml` postings wait until the files differ
+  (59 are judged today, all 72 count for the shortlist figure). **Waiting on me:** label them on the
   review page's *Label resumes* tab, then `make judge-eval a=--run` (≈ $2.50;
   ceiling $6.21, so not on a day that has already spent $2.50+). Re-run it when
   the `ml` resume differs — no relabelling. Then Phase 3.

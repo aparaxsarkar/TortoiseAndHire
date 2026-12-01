@@ -3,16 +3,20 @@
 1. `sample(n)` - draw the test set once from packets with two or more
    shortlisted resumes, spread evenly over which resumes they are (round-robin
    across e.g. ml+research+sde, cv+sde, ml+sde, ...), in a fixed pseudo-random
-   order. No AI. Each shortlisted resume is its own option - `sde` and `ml` too,
-   though they are one file today (2026-12-01): when they're tailored apart the
-   same labels still hold, and the postings whose resumes are one file now
-   (skipped by today's runs) start to count.
-2. I label it on the review page's Label tab: the resume I'd send, or "either"
-   (`label`). The judge's and the rules' picks are not shown there.
+   order. No AI.
+2. I label it on the review page's Label tab: the resume I'd send - any of the
+   four, not only the shortlisted ones (a research-engineer role may shortlist
+   `sde` + `ml` while I'd send `research`) - or "either" (`label`). `sde` and
+   `ml` are separate choices though they are one file today (2026-12-01): when
+   they're tailored apart the same labels still hold. The judge's and the rules'
+   picks are not shown there.
 3. `run(runs, models)` - for every labelled posting, the judge's exact request
    (the same prompt, resumes - contact details removed - and posting excerpt as
    `make judge`), sent `runs` times to each model with the response cache off,
-   each answer read by `parse_verdict`. Scored by `app.resume_choice.evaluation`.
+   each answer read by `parse_verdict`. Scored by `app.resume_choice.evaluation`:
+   a model is scored only where my pick was among the resumes it saw; how often
+   the shortlist left my pick out is reported on its own. Postings whose resumes
+   are one file today (`sde` + `ml`) wait: no call, but they count for that.
 
 Sonnet runs at the judge's effort (low), so the comparison is the model alone.
 A spend cap stops the run; what was done is still scored.
@@ -49,8 +53,10 @@ from app.resume_choice.evaluation import (
     Run,
     canonical,
     disagreements,
+    misses,
     rules_agreement,
     score,
+    shortlist_recall,
     verdict,
 )
 from app.resume_choice.judge import JudgeAnswerError, distinct, judge_request, parse_verdict
@@ -75,9 +81,8 @@ class LabelCard:
     title: str
     location: str | None
     excerpt: str
-    options: list[str]  # resume keys, in a fixed order (never the rules' order)
+    options: list[str]  # all the resumes, in a fixed order (never the rules' order)
     choice: str | None
-    same_file: list[str]  # notes like "sde and ml are the same file today"
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,16 @@ class _Job:
     request: LLMRequest
     labels: dict[str, str]  # A/B/C -> resume key
     canon: dict[str, str]
+    candidates: frozenset[str]  # canonical keys the judge sees
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    """Labelled, but its shortlisted resumes are one file today: nothing to judge yet."""
+
+    item: LabelItem
+    canon: dict[str, str]
+    candidates: frozenset[str]
 
 
 @dataclass
@@ -94,7 +109,10 @@ class EvalReport:
     scores: dict[str, ModelScore] = field(default_factory=dict)
     rules_agreement: float = 0.0
     cost_usd: dict[str, Decimal] = field(default_factory=dict)
-    skipped: int = 0  # labelled, but its resumes are one file today (e.g. sde + ml)
+    skipped: int = 0  # labelled, but unusable: a resume missing or unsafe, or no posting text
+    waiting: int = 0  # labelled, but its resumes are one file today (e.g. sde + ml)
+    shortlist_hits: int = 0  # labelled with a preference, shortlist held my pick...
+    shortlist_total: int = 0  # ...of this many
     stopped: str | None = None
     passes: bool | None = None
     reasons: list[str] = field(default_factory=list)
@@ -108,6 +126,8 @@ class EvalReport:
             "rules_agreement": self.rules_agreement,
             "cost_usd": {m: str(c) for m, c in self.cost_usd.items()},
             "skipped": self.skipped,
+            "waiting": self.waiting,
+            "shortlist_recall": [self.shortlist_hits, self.shortlist_total],
             "stopped": self.stopped,
             "scores": {m: s.__dict__ for m, s in self.scores.items()},
             "cases": [
@@ -117,6 +137,7 @@ class EvalReport:
                     "title": c.title,
                     "choice": c.choice,
                     "rules_pick": c.rules_pick,
+                    "shortlist": sorted(c.candidates) if c.candidates is not None else None,
                     "runs": {
                         m: [{"winner": r.winner, "scores": dict(r.scores)} for r in runs]
                         for m, runs in c.runs.items()
@@ -175,35 +196,32 @@ class JudgeEvalService:
         with self._session_factory() as session:
             return JudgeEvalRepository(session).items()
 
-    def _same_file(self, keys: Sequence[str]) -> list[str]:
+    def notes(self) -> list[str]:
+        """Things to know before labelling: resumes that are one file today."""
         groups: dict[str, list[str]] = {}
-        for key in keys:
-            groups.setdefault(self.aliases.get(key, key), []).append(key)
+        for key in RESUME_KEYS:
+            if key in self.aliases:
+                groups.setdefault(self.aliases[key], []).append(key)
         return [
-            f"{' and '.join(g)} are the same file today - pick the one you'd send once "
-            "they're tailored apart"
+            f"{' and '.join(g)} are the same file today. Pick the one you'd send once "
+            "they're tailored apart - the label will still hold."
             for g in groups.values()
             if len(g) > 1
         ]
 
     def cards(self) -> list[LabelCard]:
-        order: dict[str, int] = {k: n for n, k in enumerate(RESUME_KEYS)}
-        cards = []
-        for i in self.items():
-            options = sorted(i.options, key=lambda k: (order.get(k, len(order)), k))
-            cards.append(
-                LabelCard(
-                    job_id=i.job_id,
-                    company=i.company,
-                    title=i.title,
-                    location=i.location,
-                    excerpt=relevant_excerpt(i.description).text if i.description else "",
-                    options=options,
-                    choice=i.choice,
-                    same_file=self._same_file(options),
-                )
+        return [
+            LabelCard(
+                job_id=i.job_id,
+                company=i.company,
+                title=i.title,
+                location=i.location,
+                excerpt=relevant_excerpt(i.description).text if i.description else "",
+                options=list(RESUME_KEYS),
+                choice=i.choice,
             )
-        return cards
+            for i in self.items()
+        ]
 
     def resample(self, n: int) -> int:
         """Draw the test set again - only while nothing in it is labelled. Returns its size."""
@@ -219,40 +237,49 @@ class JudgeEvalService:
         return sum(1 for i in items if i.choice is not None), len(items)
 
     def label(self, job_id: uuid.UUID, choice: str | None) -> None:
-        """My pick for one posting: one of its options, EITHER, or None to clear it."""
+        """My pick for one posting: any of the resumes, EITHER, or None to clear it."""
         with self._session_factory() as session:
             repo = JudgeEvalRepository(session)
-            options = repo.options(job_id)
-            if options is None:
+            if repo.options(job_id) is None:
                 raise LabelError("no such posting in the test set")
-            if choice is not None and choice != EITHER and choice not in options:
-                raise LabelError("not one of this posting's resumes")
+            if choice is not None and choice != EITHER and choice not in RESUME_KEYS:
+                raise LabelError("not one of the resumes")
             repo.set_choice(job_id, choice, self._clock() if choice is not None else None)
         log.info("judge_eval.label", job_id=str(job_id), labelled=choice is not None)
 
     # --- the evaluation ------------------------------------------------------------
 
-    def _jobs(self, report: EvalReport, *, unlabelled: bool = False) -> list[_Job]:
+    def _prepare(
+        self, report: EvalReport, *, unlabelled: bool = False
+    ) -> tuple[list[_Job], list[_Waiting]]:
+        """Labelled postings: to judge now, and those waiting on their resumes to differ."""
         texts = {k: r.text for k, r in self._resumes.items()}
         canon = canonical(texts)
-        jobs = []
+        jobs: list[_Job] = []
+        waiting: list[_Waiting] = []
         for item in self.items():
             if item.choice is None and not unlabelled:
                 continue
             missing = [k for k in item.shortlist if k not in self._resumes]
             unsafe = [k for k in item.shortlist if k in self._resumes and not self._resumes[k].safe]
-            candidates = (
-                distinct(item.shortlist, {k: texts[k] for k in item.shortlist})
-                if not missing
-                else ()
-            )
+            if missing or unsafe:
+                report.skipped += 1
+                continue
+            candidates = distinct(item.shortlist, {k: texts[k] for k in item.shortlist})
+            seen = frozenset(canon[c.key] for c in candidates)
+            if len(candidates) < 2:
+                waiting.append(_Waiting(item, canon, seen))
+                continue
             excerpt = relevant_excerpt(item.description).text
-            if missing or unsafe or len(candidates) < 2 or not excerpt:
+            if not excerpt:
                 report.skipped += 1
                 continue
             call = judge_request(item.title, excerpt, candidates)
-            jobs.append(_Job(item, call.request, dict(call.labels), canon))
-        return jobs
+            jobs.append(_Job(item, call.request, dict(call.labels), canon, seen))
+        return jobs, waiting
+
+    def _jobs(self, report: EvalReport, *, unlabelled: bool = False) -> list[_Job]:
+        return self._prepare(report, unlabelled=unlabelled)[0]
 
     @staticmethod
     def _for(request: LLMRequest, model: str) -> LLMRequest:
@@ -294,7 +321,8 @@ class JudgeEvalService:
         if self._client is None:
             raise RuntimeError("JudgeEvalService.run needs an LLMClient")
         report = EvalReport()
-        jobs = self._jobs(report)
+        jobs, waiting = self._prepare(report)
+        report.waiting = len(waiting)
         results: dict[tuple[int, str], list[Run]] = {}
         work = [(i, m) for i, _ in enumerate(jobs) for m in models for _ in range(runs)]
         with ThreadPoolExecutor(max_workers=self._concurrency) as pool:
@@ -310,27 +338,33 @@ class JudgeEvalService:
                 if reasons:
                     job_reasons = report.reasons_by_job.setdefault(str(jobs[i].item.job_id), {})
                     job_reasons.setdefault(m, []).append({"winner": run.winner, "scores": reasons})
-        for i, job in enumerate(jobs):
-            item = job.item
-            choice = item.choice if item.choice == EITHER else job.canon.get(item.choice or "", "")
+        everything: list[tuple[LabelItem, dict[str, str], frozenset[str], int | None]] = [
+            (j.item, j.canon, j.candidates, i) for i, j in enumerate(jobs)
+        ]
+        everything += [(w.item, w.canon, w.candidates, None) for w in waiting]
+        for item, canon, seen, index in everything:
+            choice = item.choice if item.choice == EITHER else canon.get(item.choice or "", "")
             report.cases.append(
                 Case(
                     job_id=item.job_id,
                     company=item.company,
                     title=item.title,
                     choice=choice or EITHER,
-                    rules_pick=job.canon.get(item.rules_pick, item.rules_pick),
-                    runs={m: results.get((i, m), []) for m in models},
+                    rules_pick=canon.get(item.rules_pick, item.rules_pick),
+                    runs={} if index is None else {m: results.get((index, m), []) for m in models},
+                    candidates=seen,
                 )
             )
         report.scores = {m: score(report.cases, m) for m in models}
         report.rules_agreement = rules_agreement(report.cases)
+        report.shortlist_hits, report.shortlist_total = shortlist_recall(report.cases)
         if HAIKU in report.scores and SONNET in report.scores:
             report.passes, report.reasons = verdict(report.scores[HAIKU], report.scores[SONNET])
         log.info(
             "judge_eval.done",
             cases=len(report.cases),
             skipped=report.skipped,
+            waiting=report.waiting,
             stopped=report.stopped,
             passes=report.passes,
         )
@@ -339,3 +373,7 @@ class JudgeEvalService:
     @staticmethod
     def disagreements(report: EvalReport, model: str) -> list[Case]:
         return disagreements(report.cases, model)
+
+    @staticmethod
+    def misses(report: EvalReport) -> list[Case]:
+        return misses(report.cases)

@@ -85,7 +85,11 @@ def test_labels_and_cards(db_session: Session, session_factory: SessionFactory) 
     service = JudgeEvalService(RESUMES, session_factory=session_factory)
     service.sample(1_000)
     card = next(c for c in service.cards() if c.job_id == job)
-    assert (card.options, card.choice, card.same_file) == (["ml", "cv"], None, [])
+    assert (card.options, card.choice) == (["sde", "ml", "cv", "research"], None)
+    assert service.notes() == [
+        "sde and ml are the same file today. Pick the one you'd send once they're "
+        "tailored apart - the label will still hold."
+    ]
     assert "Acme builds robots." in card.excerpt
     service.label(job, "cv")
     row = db_session.get(JudgeLabel, job, populate_existing=True)
@@ -94,8 +98,9 @@ def test_labels_and_cards(db_session: Session, session_factory: SessionFactory) 
     service.label(job, None)
     row = db_session.get(JudgeLabel, job, populate_existing=True)
     assert row is not None and (row.choice, row.labelled_at) == (None, None)
-    with pytest.raises(LabelError, match="not one of"):
-        service.label(job, "research")
+    service.label(job, "research")  # not on the shortlist, but a fine thing to send
+    with pytest.raises(LabelError, match="not one of the resumes"):
+        service.label(job, "bogus")
     with pytest.raises(LabelError, match="no such posting"):
         service.label(uuid.uuid4(), "cv")
     assert aliases(RESUMES) == {
@@ -220,11 +225,8 @@ def test_sde_and_ml_are_separate_choices_and_same_file_postings_join_the_sample(
     service = JudgeEvalService(RESUMES, session_factory=session_factory)
     service.sample(1_000)
     cards = {c.job_id: c for c in service.cards()}
-    assert cards[three].options == ["sde", "ml", "cv"]  # ...but shown in a fixed order
-    assert cards[three].same_file == [
-        "sde and ml are the same file today - pick the one you'd send once they're tailored apart"
-    ]
-    assert cards[pair].options == ["sde", "ml"]
+    assert cards[three].options == ["sde", "ml", "cv", "research"]  # ...but a fixed order
+    assert cards[pair].options == cards[three].options  # all four, whatever was shortlisted
     service.label(three, "ml")
     service.label(pair, "sde")
     for other in service.items():
@@ -246,3 +248,32 @@ def test_the_test_set_is_redrawn_only_while_nothing_is_labelled(
     service.label(jobs[0], "cv")
     with pytest.raises(LabelError, match="has labels"):
         service.resample(1_000)
+
+
+def test_a_pick_outside_the_shortlist_is_counted_on_its_own(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    left_out = _judged(db_session, ("sde", "cv"))  # a research-engineer role: I'd send research
+    waiting = _job(db_session, fit=90, age_days=0, shortlist=("sde", "ml"))
+    ApplicationPacketRepository(db_session).record_judgement(
+        waiting, status=JudgeStatus.SINGLE, resume="sde", details={}, version="v"
+    )
+    db_session.flush()
+    service = JudgeEvalService(RESUMES, session_factory=session_factory)
+    service.sample(1_000)
+    for item in service.items():
+        service.label(item.job_id, None)
+    service.label(left_out, "research")
+    service.label(waiting, "ml")
+
+    report = JudgeEvalService(RESUMES, _client(_model({HAIKU: "A", SONNET: "A"})),
+                              session_factory=session_factory).run(runs=1)  # fmt: skip
+    assert (report.waiting, report.skipped) == (1, 0)
+    assert (report.shortlist_hits, report.shortlist_total) == (
+        1,
+        2,
+    )  # sde+ml has ml; sde+cv not research
+    assert [c.job_id for c in JudgeEvalService.misses(report)] == [left_out]
+    assert report.scores[HAIKU].cases == 0  # the one judged posting couldn't be got right
+    assert JudgeEvalService.disagreements(report, HAIKU) == []
+    assert report.as_dict()["shortlist_recall"] == [1, 2] and report.as_dict()["waiting"] == 1

@@ -253,18 +253,22 @@ def _label_card(card: LabelCard) -> str:
     buttons += button(EITHER, "Either - no preference")
     meta = card.location or "location not given"
     excerpt = f'<div class="excerpt">{escape(card.excerpt)}</div>' if card.excerpt else ""
-    notes = "".join(f'<div class="count">{escape(n)}</div>' for n in card.same_file)
     return (
         f'<article class="card label{" done" if card.choice else ""}" data-id="{card.job_id}">'
         f"<h3>{escape(card.company)} · {escape(card.title)}</h3>"
-        f'<div class="meta">{escape(meta)}</div>{excerpt}{notes}'
+        f'<div class="meta">{escape(meta)}</div>{excerpt}'
         f'<div class="row"><span class="count">Which resume would you send?</span>'
         f'<span class="actions">{buttons}</span></div></article>'
     )
 
 
 def label_page(
-    cards: Sequence[LabelCard] | None, *, token: str, nonce: str, available: bool = True
+    cards: Sequence[LabelCard] | None,
+    *,
+    token: str,
+    nonce: str,
+    available: bool = True,
+    notes: Sequence[str] = (),
 ) -> str:
     if not available or cards is None:
         body = (
@@ -278,9 +282,11 @@ def label_page(
         )
     else:
         done = sum(1 for c in cards if c.choice)
+        extra = "".join(f" {escape(n)}" for n in notes)
         body = (
-            '<p class="how">For each posting, pick the resume you would send - judge it as '
-            "a recruiter would. The judge's and the rules' picks are hidden on purpose. "
+            '<p class="how">For each posting, pick the resume you would send - any of the '
+            "four, judged as a recruiter would. The judge's and the rules' picks are hidden "
+            f"on purpose.{extra} "
             f'<b><span id="labelled">{done}</span> of {len(cards)}</b> labelled; '
             "every click saves.</p>" + "".join(_label_card(c) for c in cards)
         )

@@ -8,14 +8,20 @@ today `sde` and `ml` are the same file, so either name means that file.
 
 Per model:
 
-- **agreement** - of all runs on cases I labelled, the share whose winner is
-  my choice (failures count as wrong);
+- **agreement** - of all runs on cases where my choice was among the resumes the
+  judge saw, the share whose winner is my choice (failures count as wrong);
 - **majority agreement** - the share of cases whose most common winner is mine;
 - **consistency** - the share of cases where every run succeeded with the same
   winner;
 - **with a margin of N** - agreement if the rules' pick stood unless the judge
   scored another resume at least N points above it (the follow-up "the judge
   flips close calls", 2026-11-28).
+
+My choice may be a resume the shortlist left out (a research-engineer role
+whose shortlist is `sde` + `ml`, where I'd send `research`): the judge can't pick
+it, so those cases are no model's miss. They are counted on their own
+(`shortlist_recall`, `misses`) - a finding about the rules' shortlist, not the
+judge.
 
 Haiku stays the judge if its agreement is within 5 points of Sonnet's and it is
 consistent on at least 90 % of cases (roadmap 2.8, decided 2026-11-28).
@@ -56,11 +62,17 @@ class Case:
     title: str
     choice: str  # a canonical key, or EITHER
     rules_pick: str  # canonical
-    runs: Mapping[str, Sequence[Run]]  # model -> its runs
+    runs: Mapping[str, Sequence[Run]]  # model -> its runs ({} when no model was called)
+    candidates: frozenset[str] | None = None  # canonical keys the judge saw; None: unknown
 
     @property
     def counted(self) -> bool:
         return self.choice != EITHER
+
+    @property
+    def answerable(self) -> bool:
+        """I labelled it and the judge could have picked my choice."""
+        return self.counted and (self.candidates is None or self.choice in self.candidates)
 
 
 @dataclass(frozen=True)
@@ -87,7 +99,7 @@ def _share(hits: int, total: int) -> float:
 
 
 def score(cases: Sequence[Case], model: str, margins: Sequence[int] = MARGINS) -> ModelScore:
-    counted = [c for c in cases if c.counted and model in c.runs]
+    counted = [c for c in cases if c.answerable and c.runs.get(model)]
     runs = [(c, r) for c in counted for r in c.runs[model]]
     agree = sum(1 for c, r in runs if r.winner == c.choice)
     majority = consistent = 0
@@ -113,8 +125,20 @@ def score(cases: Sequence[Case], model: str, margins: Sequence[int] = MARGINS) -
 
 
 def rules_agreement(cases: Sequence[Case]) -> float:
-    counted = [c for c in cases if c.counted]
+    """The rules' pick against mine, on the cases the judge could have got right too."""
+    counted = [c for c in cases if c.answerable]
     return _share(sum(1 for c in counted if c.rules_pick == c.choice), len(counted))
+
+
+def shortlist_recall(cases: Sequence[Case]) -> tuple[int, int]:
+    """(cases whose shortlist held my choice, cases where I had a choice)."""
+    counted = [c for c in cases if c.counted]
+    return sum(1 for c in counted if c.answerable), len(counted)
+
+
+def misses(cases: Sequence[Case]) -> list[Case]:
+    """Cases where I'd send a resume the shortlist didn't include."""
+    return [c for c in cases if c.counted and not c.answerable]
 
 
 def verdict(cheap: ModelScore, strong: ModelScore) -> tuple[bool, list[str]]:
@@ -132,7 +156,9 @@ def verdict(cheap: ModelScore, strong: ModelScore) -> tuple[bool, list[str]]:
 
 
 def disagreements(cases: Sequence[Case], model: str) -> list[Case]:
-    """Labelled cases where some run of `model` didn't pick my choice."""
+    """Cases the model could have got right where some run didn't pick my choice."""
     return [
-        c for c in cases if c.counted and any(r.winner != c.choice for r in c.runs.get(model, ()))
+        c
+        for c in cases
+        if c.answerable and any(r.winner != c.choice for r in c.runs.get(model, ()))
     ]

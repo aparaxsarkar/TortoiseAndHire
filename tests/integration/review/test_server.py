@@ -133,13 +133,20 @@ def test_the_label_tab(db_session: Session, session_factory: SessionFactory) -> 
     page = client.get("/label").text
     assert "Label resumes" in page and ">ml</button>" in page and "Either - no preference" in page
     assert "labelled; every click saves" in page and "rules" in page  # says picks are hidden
+    assert ">research</button>" in page and ">sde</button>" in page  # all four, every card
+    assert "sde and ml are the same file today" in page
     assert "fit " not in page.split("<main>")[1]  # no judge / rules / fit info on the cards
 
     assert client.post(f"/api/labels/{job}", json={"choice": "cv"}).status_code == 403
     assert client.post(f"/api/labels/{job}", json={"choice": "cv"}, headers=GOOD).status_code == 204
     row = db_session.get(JudgeLabel, job, populate_existing=True)
     assert row is not None and row.choice == "cv"
-    bad = client.post(f"/api/labels/{job}", json={"choice": "research"}, headers=GOOD)
+    # any of the four is fine, even one the shortlist didn't hold; anything else isn't
+    assert (
+        client.post(f"/api/labels/{job}", json={"choice": "research"}, headers=GOOD).status_code
+        == 204
+    )
+    bad = client.post(f"/api/labels/{job}", json={"choice": "bogus"}, headers=GOOD)
     assert bad.status_code == 400
     missing = client.post(f"/api/labels/{uuid.uuid4()}", json={"choice": "cv"}, headers=GOOD)
     assert missing.status_code == 404

@@ -120,7 +120,11 @@ def create_app(
     def label(request: Request) -> str:
         cards = labels.cards() if labels is not None else None
         return label_page(
-            cards, token=token, nonce=request.state.nonce, available=labels is not None
+            cards,
+            token=token,
+            nonce=request.state.nonce,
+            available=labels is not None,
+            notes=labels.notes() if labels is not None else (),
         )
 
     @app.post("/api/labels/{job_id}", status_code=204)

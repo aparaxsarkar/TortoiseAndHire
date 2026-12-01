@@ -12,8 +12,10 @@ from app.resume_choice.evaluation import (
     Run,
     canonical,
     disagreements,
+    misses,
     rules_agreement,
     score,
+    shortlist_recall,
     verdict,
 )
 
@@ -63,3 +65,20 @@ def test_the_verdict() -> None:
     assert not verdict(s(0.70, 0.95), s(0.84, 0.97))[0]  # type: ignore[arg-type]
     failed, why = verdict(s(0.84, 0.80), s(0.84, 0.97))  # type: ignore[arg-type]
     assert not failed and "below 90%" in why[1]
+
+
+def test_a_pick_the_shortlist_left_out_is_no_models_miss() -> None:
+    seen = frozenset({"sde", "cv"})
+    in_list = Case(uuid.uuid4(), "A", "x", "cv", "sde", {"m": [Run("cv")] * 2}, seen)
+    left_out = Case(uuid.uuid4(), "B", "Research Engineer", "research", "sde",
+                    {"m": [Run("sde"), Run("cv")]}, seen)  # fmt: skip
+    waiting = Case(uuid.uuid4(), "C", "y", "sde", "sde", {}, seen)  # nothing judged yet
+    either = Case(uuid.uuid4(), "D", "z", EITHER, "sde", {"m": [Run("sde")]}, seen)
+    cases = [in_list, left_out, waiting, either]
+    assert not left_out.answerable and in_list.answerable and not either.answerable
+    s = score(cases, "m")
+    assert (s.cases, s.agreement, s.consistency) == (1, 1.0, 1.0)  # only the answerable one
+    assert shortlist_recall(cases) == (2, 3)  # 'either' has no pick to find
+    assert misses(cases) == [left_out]
+    assert disagreements(cases, "m") == []  # the model couldn't have got it right
+    assert rules_agreement(cases) == 0.5  # in_list is wrong (sde vs cv), waiting is right
