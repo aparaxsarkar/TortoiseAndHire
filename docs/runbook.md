@@ -296,6 +296,13 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   **failed**. Read them with `make draft a=--read` (prints every stored
   answer and what was flagged — your resume's content, so on your screen
   only). Optional cover letters are off; `a=--cover-letters` drafts them too.
+  **Your notes** (2026-11-30): `about-me.md` in the private folder — why you
+  chose the field, what you want, what you're proudest of — goes with every
+  drafting call (never the judge), so answers give your reasons, not made-up
+  ones; a motive in neither the resume nor the notes is flagged. `make
+  check-profile` checks it for contact details; `<!-- comments -->` in it are
+  never sent. After editing the notes or the prompts, `a=--redraft` redoes the
+  answers made with the older ones (`a="--plan --redraft"` prices it first).
   Measured 2026-11-28 on 5 postings (9 answers): ≈ $0.06 and 23 s a posting;
   every first draft had 1–3 claims beyond the resume, and after the revision
   6 of 9 were ok. Questions on other ATSs are read when Phase 3 opens the

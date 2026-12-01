@@ -19,8 +19,11 @@
   (6 answers ok, 3 for review — `make draft a=--read`). 38 more postings with
   questions are ready to draft (≈ $2.20; `make draft a="--fetch 0 --limit 40"`).
 - **2.6 follow-on** (2026-11-30): all 43 postings drafted (44 answers ok, 24
-  review); most review flags are motives and lessons the model made up. Next is
-  **2.6b**: my own notes (`about-me.md`) as a second fact source for the drafter.
+  review); most review flags are motives and lessons the model made up.
+  **2.6b in progress**: my notes (`about-me.md`, ≈ 6,200 tokens) now go to the
+  drafter and the fact-check; 12 of the 43 postings redrafted with them
+  (18 answers: 12 ok, 6 review, $0.69 ≈ $0.057 a posting). The other 31 wait
+  for tomorrow's daily cap (`make draft a="--fetch 0 --redraft --limit 40"`).
 - **Then: 2.7, the review queue + daily digest.** Whether Haiku is a good
   enough judge is measured in **2.8**.
 - **Deferred:** per-application tailoring (4.2), as likely too expensive.

@@ -17,6 +17,12 @@ before anything is sent:
      form (case, spacing and punctuation ignored). Anything found is a
      *problem*, and a resume with a problem must not be sent.
 
+`load_notes(loaded)` does the same for the applicant's own notes,
+`about-me.md` next to `profile.yml` (ADR-0014 addendum, 2026-11-30): why they
+chose the field, what they want, what they're proudest of - the reasons and
+motives a resume doesn't hold. Sent with drafting calls only. Its headings are
+the notes' own, so nothing is cut from the top; `<!-- comments -->` stay home.
+
 Privacy rule, as in `loader.py`: nothing here returns, raises or logs a
 profile value. Results name fields (`personal.email`), never what's in them.
 """
@@ -43,6 +49,8 @@ _SECTION = re.compile(
 )
 # The contact header is at the top; a heading further down than this isn't its end.
 MAX_HEADER_LINES = 12
+NOTES_FILENAME = "about-me.md"
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 PLACEHOLDERS = {
     "name": "[name]",
@@ -193,11 +201,13 @@ def _still_present(text: str, contacts: ContactDetails) -> list[str]:
     return found
 
 
-def redact(text: str, contacts: ContactDetails) -> RedactedResume:
+def redact(text: str, contacts: ContactDetails, *, drop_header: bool = True) -> RedactedResume:
     lines = text.splitlines()
     header = next(
         (i for i, line in enumerate(lines[:MAX_HEADER_LINES]) if _is_section_heading(line)), 0
     )
+    if not drop_header:
+        header = 0
     body = "\n".join(lines[header:])
     replaced: list[str] = []
     for field, pattern, placeholder in _patterns(contacts):
@@ -215,3 +225,19 @@ def area_resumes(loaded: LoadedProfile) -> dict[str, RedactedResume]:
     """Each area resume (never the master), read and redacted - what the judge may send."""
     contacts = ContactDetails.from_profile(loaded.profile)
     return {key: load_resume(loaded.resume_path(key), contacts) for key in RESUME_KEYS}
+
+
+def load_notes(loaded: LoadedProfile) -> RedactedResume | None:
+    """The applicant's own notes, redacted like a resume but with nothing cut from the top.
+
+    None when there is no `about-me.md`: drafting then works from the resume alone.
+    """
+    path = loaded.base_dir / NOTES_FILENAME
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return RedactedResume("", 0, (), ("not a readable text file",))
+    contacts = ContactDetails.from_profile(loaded.profile)
+    return redact(_COMMENT.sub("", text), contacts, drop_header=False)

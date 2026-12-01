@@ -22,6 +22,7 @@ from app.drafting.answers import (
     ground,
     parse_check,
     parse_draft,
+    revise_request,
     with_name,
 )
 from app.drafting.questions import classify
@@ -123,6 +124,7 @@ def test_the_check_request_shows_the_answers_and_asks_for_quotes() -> None:
     claim = req.json_schema["properties"]["answers"]["properties"]["Q1"]["properties"]["claims"]
     assert claim["items"]["properties"]["source"]["enum"] == [
         "resume",
+        "notes",
         "posting",
         "question",
         "none",
@@ -236,7 +238,7 @@ def test_details_are_plain_data() -> None:
 
 
 def test_a_revision_reuses_the_cached_part_and_lists_exactly_what_was_flagged() -> None:
-    from app.drafting.answers import REVISE_NOTE, revise_request
+    from app.drafting.answers import REVISE_NOTE
 
     limited = _c("Tell us about a project. (100 words max)")
     first = draft_request(POSTING, [WHY, limited], RESUME).request
@@ -266,10 +268,47 @@ def test_a_revision_reuses_the_cached_part_and_lists_exactly_what_was_flagged() 
 def test_what_a_revision_can_fix() -> None:
     unsupported = _ground("I led 12 engineers.", [Claim("led engineers", "none", "")])
     assert unsupported.revisable == (
-        "not supported by the resume or posting: led engineers",
-        "not supported by the resume or posting: the number 12",
+        "not supported by your background, notes or the job: led engineers",
+        "not supported by your background, notes or the job: the number 12",
     )
     too_long = _ground("word " * 101, [], _c("Tell us about a project (100 words max)"))
     assert too_long.revisable == ("101 words, the limit is 100",)
     assert _ground("", [], WHY).revisable == ()  # empty: nothing to revise
     assert _ground("Thanks, [name]", [], WHY).revisable == ()  # a placeholder goes to a person
+
+
+NOTES = "## Why I build\nI enjoy turning messy processes into systems that work. It sped up by 10x."
+
+
+def test_the_notes_go_with_the_draft_and_the_check_and_motives_must_come_from_them() -> None:
+    call = draft_request(POSTING, [WHY], RESUME, NOTES).request
+    assert f"<background>\n{RESUME}\n</background>\n<notes>\n{NOTES}\n</notes>" in call.system
+    assert "Every reason, motive, interest, feeling, goal or lesson" in call.system
+    assert NOTES not in call.prompt  # the cached part only
+    check = check_request(POSTING, {"Q1": WHY}, {"Q1": "x"}, RESUME, NOTES)
+    assert f"<notes>\n{NOTES}\n</notes>" in check.system
+    assert "only the notes can support these" in check.system
+    revision = revise_request(POSTING, {"Q1": WHY}, {"Q1": "x"}, {"Q1": ["y"]}, RESUME, NOTES)
+    assert revision.request.system == call.system
+
+
+def test_without_notes_the_model_is_told_there_are_none() -> None:
+    assert "<notes>\n(none)\n</notes>" in draft_request(POSTING, [WHY], RESUME).request.system
+    assert (
+        "<notes>\n(none)\n</notes>"
+        in check_request(POSTING, {"Q1": WHY}, {"Q1": "x"}, RESUME).system
+    )
+
+
+def test_a_motive_quoted_from_the_notes_is_supported_and_a_made_up_one_is_not() -> None:
+    answer = "I enjoy turning messy processes into working systems, which sped a team up 10x."
+    claims = [
+        Claim("enjoys fixing messy processes", "notes", "I enjoy turning messy processes"),
+        Claim("liked circuits", "none", ""),
+        Claim("enjoys robots", "notes", "I enjoy robots"),  # not in the notes
+    ]
+    result = ground(answer, WHY, claims, resume=RESUME, posting=POSTING.excerpt, notes=NOTES)
+    assert [c.verified for c in result.claims] == [True, False, False]
+    assert result.unsupported == ("liked circuits", "enjoys robots")  # 10 is in the notes
+    without = ground(answer, WHY, claims[:1], resume=RESUME, posting=POSTING.excerpt)
+    assert without.unsupported == ("enjoys fixing messy processes", "the number 10")

@@ -13,6 +13,7 @@ from app.profile.resume_text import (
     ContactDetails,
     area_resumes,
     extract_text,
+    load_notes,
     load_resume,
     redact,
 )
@@ -228,3 +229,53 @@ def test_area_resumes_reads_the_four_areas_never_the_master(tmp_path: Path) -> N
         assert resume.safe and f"The {key} resume." in resume.text
         assert "Ada" not in resume.text and "4477" not in resume.text
         assert resume.approx_tokens == len(resume.text) // 4
+
+
+def _profile_dir(tmp_path: Path) -> Path:
+    (tmp_path / "resumes").mkdir()
+    paths = []
+    for key in ("sde", "ml", "cv", "research", "master"):
+        (tmp_path / "resumes" / f"{key}.pdf").write_bytes(make_pdf(RESUME))
+        paths.append(f"{key}: resumes/{key}.pdf")
+    (tmp_path / "profile.yml").write_text(
+        "version: 1\n"
+        "personal: {first_name: Ada, last_name: Lovelace, email: ada.lovelace@example.com,"
+        " phone: '+1 555 010 4477'}\n"
+        f"resumes: {{{', '.join(paths)}}}\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_without_notes_there_are_none(tmp_path: Path) -> None:
+    assert load_notes(load_profile(_profile_dir(tmp_path))) is None
+
+
+def test_notes_keep_their_top_lose_comments_and_contact_details(tmp_path: Path) -> None:
+    base = _profile_dir(tmp_path)
+    (base / "about-me.md").write_text(
+        "<!-- a note to self:\nnever sent -->\n"
+        "## Projects I enjoy\nAda Lovelace here: I like engines.\n"
+        "## Why\nMail ada.lovelace@example.com any time.\n",
+        encoding="utf-8",
+    )
+    notes = load_notes(load_profile(base))
+    assert notes is not None and notes.safe
+    assert notes.text.startswith("## Projects I enjoy")  # a heading on top is not a header to cut
+    assert "never sent" not in notes.text and notes.header_lines == 0
+    assert "[name] here: I like engines." in notes.text and "[email]" in notes.text
+    assert "personal.email" in notes.replaced and "Ada" not in notes.text
+
+
+def test_notes_that_still_hold_a_contact_detail_are_a_problem(tmp_path: Path) -> None:
+    base = _profile_dir(tmp_path)
+    (base / "about-me.md").write_text("call 555/010/4477\n", encoding="utf-8")
+    notes = load_notes(load_profile(base))
+    assert notes is not None and notes.problems == ("still contains personal.phone",)
+
+
+def test_unreadable_notes_are_a_problem(tmp_path: Path) -> None:
+    base = _profile_dir(tmp_path)
+    (base / "about-me.md").write_bytes(b"\xff\xfe\xfa")
+    notes = load_notes(load_profile(base))
+    assert notes is not None and not notes.safe

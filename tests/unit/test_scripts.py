@@ -58,6 +58,16 @@ def test_check_profile_reports_field_names_never_values(
     assert "links.github" in out
     for value in ("Zed", "Example", "z@example.com", "555"):
         assert value not in out
+    assert "notes: no about-me.md" in out
+
+    (tmp_path / "about-me.md").write_text("## Why\nI like robots.\n", encoding="utf-8")
+    run(str(tmp_path))
+    assert "notes: ~" in capsys.readouterr().out
+    (tmp_path / "about-me.md").write_text("Write to z@exam ple.com\n", encoding="utf-8")
+    run(str(tmp_path))
+    out = capsys.readouterr().out
+    assert "notes: NOT SENT - drafting stops until fixed: still contains personal.email" in out
+    assert "exam ple" not in out
 
 
 def test_check_profile_fails_cleanly_without_a_profile(

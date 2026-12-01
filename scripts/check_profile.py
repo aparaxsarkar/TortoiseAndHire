@@ -6,7 +6,8 @@
 Also reads each area resume the way the resume judge will (roadmap 2.5b):
 its text, the contact header taken off, and a check that none of the
 profile's contact details are left - "NOT SENT" means that resume would never
-go to the AI.
+go to the AI. The same for the notes (`about-me.md`), which go with drafting
+calls only.
 
 Prints field names and resume keys only - never a value from the profile - so
 the output is safe to paste anywhere. Exits 1 if the profile can't be loaded.
@@ -21,7 +22,7 @@ import sys
 
 from app.core.config import get_settings
 from app.profile import ProfileError, load_profile
-from app.profile.resume_text import area_resumes
+from app.profile.resume_text import NOTES_FILENAME, area_resumes, load_notes
 
 
 def run(private_dir: str) -> int:
@@ -44,6 +45,13 @@ def run(private_dir: str) -> int:
             )
         else:
             print(f"resume {key}: NOT SENT to the AI - {'; '.join(resume.problems)}")
+    notes = load_notes(loaded)
+    if notes is None:
+        print(f"notes: no {NOTES_FILENAME} - drafted answers give no reasons of your own")
+    elif notes.safe:
+        print(f"notes: ~{notes.approx_tokens} tokens for the drafting AI, no contact details")
+    else:
+        print(f"notes: NOT SENT - drafting stops until fixed: {'; '.join(notes.problems)}")
     if loaded.unknown_fields:
         print(f"unknown fields ({len(loaded.unknown_fields)}) - these go to review when asked:")
         for path in loaded.unknown_fields:

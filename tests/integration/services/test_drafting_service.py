@@ -26,7 +26,7 @@ from app.models import AnswerDraft, ApplicationForm, Company, Job, Source, Sourc
 from app.models.enums import JudgeStatus
 from app.profile.resume_text import RedactedResume
 from app.schemas.forms import FormQuestion
-from app.services.drafting import VERSION, DraftService
+from app.services.drafting import VERSION, DraftService, version
 from tests.integration.conftest import SessionFactory
 
 RESUME = "EXPERIENCE\nInitech - Intern\n- Built a Python service used by 3 teams."
@@ -481,3 +481,42 @@ def test_a_cap_during_revision_keeps_the_first_draft(
     why = _drafts(db_session, job)["q_why"]
     assert why.status == "review" and why.details["revision_error"] == "the spend cap was reached"
     assert report.stopped is not None
+
+
+NOTES = RedactedResume("## Why\nI enjoy building Python services for robots.", 0, (), ())
+
+
+def test_the_notes_go_with_every_call_and_redraft_redoes_older_answers(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    old = _service(session_factory, _model())
+    old.fetch_forms(limit=10_000)
+    old.run(limit=10_000)
+    assert _drafts(db_session, job)["q_why"].draft_version == VERSION  # made without notes
+
+    provider = _model()
+    service = _service(session_factory, provider, notes=NOTES)
+    assert service.version == version(NOTES) != VERSION
+    assert service.version.startswith(f"{VERSION}/notes-")
+    service.run(limit=10_000)
+    assert not provider.sent  # without redraft, a drafted question is left alone
+
+    assert service.plan(limit=10_000, redraft=True).jobs >= 1
+    service.run(limit=10_000, redraft=True)
+    assert provider.sent and all(NOTES.text in r.system for r in provider.sent)
+    assert _drafts(db_session, job)["q_why"].draft_version == service.version
+    sent = len(provider.sent)
+    service.run(limit=10_000, redraft=True)
+    assert len(provider.sent) == sent  # up to date: nothing to redo
+
+    edited = RedactedResume(f"{NOTES.text}\nAnd debugging.", 0, (), ())
+    assert version(edited) != service.version  # edited notes: their answers can be redone
+
+
+def test_notes_that_failed_the_contact_check_stop_the_service(
+    session_factory: SessionFactory,
+) -> None:
+    unsafe = RedactedResume("x", 0, (), ("still contains personal.email",))
+    with pytest.raises(ValueError, match="still contains personal.email"):
+        _service(session_factory, notes=unsafe)

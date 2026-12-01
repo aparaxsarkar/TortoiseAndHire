@@ -69,5 +69,5 @@ def test_show_prints_the_answer_and_what_was_flagged() -> None:
     )
     assert out.count("=== Acme - Engineer") == 1  # one header per posting
     assert "[review] Why Acme?\nI led 12 engineers." in out
-    assert "! not found in the resume or posting: the number 12" in out
+    assert "! not found in the resume, notes or posting: the number 12" in out
     assert "! 160 words, the limit is 150" in out and "(no draft)" in out

@@ -6,13 +6,15 @@
     python -m scripts.draft --limit 25
     python -m scripts.draft --cover-letters    # also draft optional cover letters
     python -m scripts.draft --retry-failed
+    python -m scripts.draft --redraft          # redo answers made with older prompts or notes
     python -m scripts.draft --show             # print this run's answers for you to read
     python -m scripts.draft --read             # print every stored draft; no forms, no AI
     python -m scripts.draft --json
 
 Forms come from Greenhouse's public API (the one ATS that publishes them).
 Answers are drafted from the resume the judge chose - contact header removed,
-never the master resume or profile.yml (ADR-0014 addendum) - then fact-checked,
+never the master resume or profile.yml (ADR-0014 addendum) - and your own notes,
+about-me.md, when you've written them (addendum of 2026-11-30), then fact-checked,
 and every answer is stored as ok / review / failed. Run `make judge` first:
 a posting the judge hasn't seen waits for it.
 
@@ -32,7 +34,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.llm import MissingAPIKeyError
 from app.profile import ProfileError, load_profile
-from app.profile.resume_text import area_resumes
+from app.profile.resume_text import area_resumes, load_notes
 from app.services.drafting import DraftPlan, DraftReport, DraftService, FetchReport
 from app.services.llm import build_llm_client
 from app.sources.greenhouse import GreenhouseSource
@@ -91,7 +93,7 @@ def format_drafts(drafts: Sequence[Mapping[str, Any]]) -> str:
             out.append(f"\n=== {d['company']} - {d['title']}")
         out.append(f"\n[{d['status']}] {d['label']}\n{d['answer'] or '(no draft)'}")
         for claim in d["unsupported"]:
-            out.append(f"  ! not found in the resume or posting: {claim}")
+            out.append(f"  ! not found in the resume, notes or posting: {claim}")
         for problem in d["problems"]:
             out.append(f"  ! {problem}")
     return "\n".join(out)
@@ -115,22 +117,27 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
         except MissingAPIKeyError as exc:
             print(f"draft: {exc}", file=sys.stderr)
             return 1
-    service = DraftService(
-        resumes,
-        client,
-        form_source=GreenhouseSource,
-        optional_cover_letters=args.cover_letters,
-    )
+    try:
+        service = DraftService(
+            resumes,
+            client,
+            form_source=GreenhouseSource,
+            notes=load_notes(loaded),
+            optional_cover_letters=args.cover_letters,
+        )
+    except ValueError as exc:  # notes that failed the contact check
+        print(f"draft: {exc}", file=sys.stderr)
+        return 1
     fetched = service.fetch_forms(limit=args.fetch) if args.fetch > 0 else FetchReport()
     if args.plan:
-        plan = service.plan(limit=args.limit, retry_failed=args.retry_failed)
+        plan = service.plan(limit=args.limit, retry_failed=args.retry_failed, redraft=args.redraft)
         if args.as_json:
             print(json.dumps({"forms_read": fetched.fetched, **plan.__dict__}, default=str))
         else:
             print(format_fetch(fetched))
             print(format_plan(plan))
         return 0
-    report = service.run(limit=args.limit, retry_failed=args.retry_failed)
+    report = service.run(limit=args.limit, retry_failed=args.retry_failed, redraft=args.redraft)
     totals = service.counts()
     if args.as_json:
         print(json.dumps({"forms_read": fetched.fetched, **report.as_dict(), "totals": totals}))
@@ -151,6 +158,9 @@ def main() -> None:  # pragma: no cover - argument plumbing
         "--cover-letters", action="store_true", help="also draft optional cover letters"
     )
     parser.add_argument("--retry-failed", action="store_true", help="redo failed drafts")
+    parser.add_argument(
+        "--redraft", action="store_true", help="redo answers made with older prompts or notes"
+    )
     parser.add_argument("--show", action="store_true", help="print this run's answers")
     parser.add_argument("--read", action="store_true", help="print every stored draft; no AI")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print a JSON report")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import func, select
@@ -46,6 +46,7 @@ class DraftWork:
     judge_status: str | None
     questions: list[dict[str, Any]]
     drafted: dict[str, str]  # question key -> status of the stored draft
+    versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,10 +118,17 @@ class DraftRepository:
             .order_by(ApplicationPacket.fit_score.desc(), Job.id)
         ).all()
         drafted: dict[uuid.UUID, dict[str, str]] = {}
-        for job_id, key, status in self.session.execute(
-            select(AnswerDraft.job_id, AnswerDraft.question_key, AnswerDraft.status)
+        versions: dict[uuid.UUID, dict[str, str]] = {}
+        for job_id, key, status, version in self.session.execute(
+            select(
+                AnswerDraft.job_id,
+                AnswerDraft.question_key,
+                AnswerDraft.status,
+                AnswerDraft.draft_version,
+            )
         ).all():
             drafted.setdefault(job_id, {})[key] = status
+            versions.setdefault(job_id, {})[key] = version
         return [
             DraftWork(
                 job_id=row[0],
@@ -132,6 +140,7 @@ class DraftRepository:
                 judge_status=row[6],
                 questions=row[7],
                 drafted=drafted.get(row[0], {}),
+                versions=versions.get(row[0], {}),
             )
             for row in rows
         ]

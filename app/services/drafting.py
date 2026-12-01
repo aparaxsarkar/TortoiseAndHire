@@ -11,6 +11,9 @@ Two steps, each limited per run, best fit first:
    - the resume is the one the judge chose (`judged_resume`, else the rules'
      pick); a packet the judge hasn't seen yet waits for it, and a resume that
      failed its contact-details check is never sent (ADR-0014 addendum);
+   - the candidate's own notes (`about-me.md`, addendum of 2026-11-30), when
+     there are any, go with every call - they hold the motives and reasons a
+     resume doesn't; notes that fail the contact check stop the service;
    - one drafting call, one fact-check call and the grounding test in code;
      answers with something unsupported or too long get one revision call
      and a second fact-check (`app.drafting.answers`); each answer is stored
@@ -19,13 +22,15 @@ Two steps, each limited per run, best fit first:
 Each posting's answers commit on their own. A spend cap stops the run (a
 draft already made is stored as `review`, unchecked); so do
 `max_consecutive_failures` failed drafts in a row. A question that already has
-a draft is left alone (`retry_failed` redoes failed ones). Logs counts only -
+a draft is left alone (`retry_failed` redoes failed ones; `redraft` redoes every
+answer made with other prompts or other notes - `version()` holds both). Logs counts only -
 the answers come from the resume and stay in the laptop's database.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -74,6 +79,15 @@ class FormSource(Protocol):
 log = get_logger(__name__)
 
 VERSION = f"{DRAFT_VERSION}/{CHECK_VERSION}"
+
+
+def version(notes: RedactedResume | None) -> str:
+    """What a stored answer was made with: the prompts, and which notes (a digest)."""
+    if notes is None:
+        return VERSION
+    return f"{VERSION}/notes-{hashlib.sha256(notes.text.encode()).hexdigest()[:8]}"
+
+
 # The judge's verdicts that name a resume to draft with ("failed": the rules' pick).
 _JUDGED = {"judged", "single", "no_posting", "failed"}
 
@@ -149,11 +163,16 @@ class DraftService:
         *,
         form_source: Callable[[], FormSource] | None = None,
         session_factory: SessionFactory = session_scope,
+        notes: RedactedResume | None = None,
         optional_cover_letters: bool = False,
         max_consecutive_failures: int = 3,
         fetch_concurrency: int = 4,
     ) -> None:
+        if notes is not None and not notes.safe:
+            raise ValueError(f"the notes must not be sent: {', '.join(notes.problems)}")
         self._resumes = dict(resumes)
+        self._notes = notes.text if notes else ""
+        self._version = version(notes)
         self._client = client
         self._form_source = form_source
         self._session_factory = session_factory
@@ -207,7 +226,11 @@ class DraftService:
 
     # --- 2. drafts -----------------------------------------------------------------
 
-    def _jobs(self, retry_failed: bool) -> tuple[list[_Job], int, int]:
+    @property
+    def version(self) -> str:
+        return self._version
+
+    def _jobs(self, retry_failed: bool, redraft: bool = False) -> tuple[list[_Job], int, int]:
         """(jobs to draft, waiting for the judge, resume not sendable)."""
         with self._session_factory() as session:
             works = DraftRepository(session).with_forms()
@@ -221,6 +244,7 @@ class DraftService:
                 for c in wanted
                 if c.question.key not in work.drafted
                 or (retry_failed and work.drafted[c.question.key] == AnswerStatus.FAILED.value)
+                or (redraft and work.versions.get(c.question.key) != self._version)
             ]
             if not todo:
                 continue
@@ -240,21 +264,23 @@ class DraftService:
     def _posting(work: DraftWork) -> Posting:
         return Posting(work.company, work.title, relevant_excerpt(work.description).text)
 
-    def plan(self, *, limit: int, retry_failed: bool = False) -> DraftPlan:
-        jobs, waiting, not_sent = self._jobs(retry_failed)
+    def plan(self, *, limit: int, retry_failed: bool = False, redraft: bool = False) -> DraftPlan:
+        jobs, waiting, not_sent = self._jobs(retry_failed, redraft)
         plan = DraftPlan(waiting_for_judge=waiting, not_sent=not_sent)
         for job in jobs[:limit]:
-            call = draft_request(self._posting(job.work), job.questions, job.resume.text)
+            call = draft_request(
+                self._posting(job.work), job.questions, job.resume.text, self._notes
+            )
             plan.jobs += 1
             plan.questions += len(job.questions)
             # The check reads the same resume and posting plus the answers: about one more draft.
             plan.upper_bound_usd += 2 * estimate(call.request, batch=False)
         return plan
 
-    def run(self, *, limit: int, retry_failed: bool = False) -> DraftReport:
+    def run(self, *, limit: int, retry_failed: bool = False, redraft: bool = False) -> DraftReport:
         if self._client is None:
             raise RuntimeError("DraftService.run needs an LLMClient")
-        jobs, waiting, not_sent = self._jobs(retry_failed)
+        jobs, waiting, not_sent = self._jobs(retry_failed, redraft)
         report = DraftReport(waiting_for_judge=waiting, not_sent=not_sent)
         failures = 0
         for job in jobs[:limit]:
@@ -285,7 +311,7 @@ class DraftService:
 
     def _draft(self, job: _Job, report: DraftReport) -> list[DraftRow]:
         posting = self._posting(job.work)
-        call = draft_request(posting, job.questions, job.resume.text)
+        call = draft_request(posting, job.questions, job.resume.text, self._notes)
         ids = list(call.ids)
         try:
             drafts = parse_draft(self._ok(self._call(call.request, job, report)), ids)
@@ -304,6 +330,7 @@ class DraftService:
                     claims.get(qid, []),
                     resume=job.resume.text,
                     posting=posting.excerpt,
+                    notes=self._notes,
                 )
                 for qid in texts
             }
@@ -324,7 +351,12 @@ class DraftService:
         if flagged and note is None:
             try:
                 revision = revise_request(
-                    posting, {q: call.ids[q] for q in flagged}, drafts, flagged, job.resume.text
+                    posting,
+                    {q: call.ids[q] for q in flagged},
+                    drafts,
+                    flagged,
+                    job.resume.text,
+                    self._notes,
                 )
                 texts = parse_draft(
                     self._ok(self._call(revision.request, job, report)), list(revision.ids)
@@ -372,12 +404,16 @@ class DraftService:
         job: _Job,
         report: DraftReport,
     ) -> dict[str, list[Claim]]:
-        request = check_request(posting, questions, drafts, job.resume.text)
+        request = check_request(posting, questions, drafts, job.resume.text, self._notes)
         return parse_check(self._ok(self._call(request, job, report)), list(questions))
 
-    @staticmethod
     def _row(
-        job: _Job, c: Classified, answer: str | None, status: AnswerStatus, details: dict[str, Any]
+        self,
+        job: _Job,
+        c: Classified,
+        answer: str | None,
+        status: AnswerStatus,
+        details: dict[str, Any],
     ) -> DraftRow:
         return DraftRow(
             question_key=c.question.key,
@@ -388,7 +424,7 @@ class DraftService:
             status=status.value,
             details=details,
             resume_key=job.resume_key,
-            draft_version=VERSION,
+            draft_version=self._version,
         )
 
     def _store(self, job: _Job, rows: Sequence[DraftRow], report: DraftReport) -> None:
