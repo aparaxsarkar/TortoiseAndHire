@@ -57,3 +57,6 @@ border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font-size:14px;max-widt
 .undo.on{display:flex}
 .undo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .undo button{background:transparent;color:var(--bg);border-color:var(--bg);font-weight:600}
+.card.label.done{border-color:var(--ok)}
+.card.label .excerpt{max-height:260px}
+button.pick{min-width:90px}

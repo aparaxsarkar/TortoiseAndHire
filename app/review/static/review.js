@@ -62,6 +62,14 @@ document.addEventListener('click', async e=>{
       offerUndo('Skipped: '+card.querySelector('h3').textContent, async ()=>{
         await send(path,{skip:false}); card.classList.remove('gone');
       });
+    } else if(act==='label'){
+      const was=card.classList.contains('done');
+      await send('/api/labels/'+card.dataset.id,{choice:b.dataset.choice});
+      card.querySelectorAll('button.pick').forEach(x=>x.classList.toggle('primary',x===b));
+      card.classList.add('done');
+      const n=document.getElementById('labelled');
+      if(n && !was) n.textContent=String(Number(n.textContent)+1);
+      toast('Saved');
     } else if(act==='unskip'){
       await send('/api/jobs/'+card.dataset.id+'/skip',{skip:false});
       card.classList.add('gone'); toast('Back in the queue');

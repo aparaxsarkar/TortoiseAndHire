@@ -4,7 +4,7 @@ The schema as of migration 0007 (`migrations/versions/`: 0001 initial schema, 00
 `target_scans`, 0003 `application_packets`, 0004 `llm_calls`, 0005 the resume judge's
 columns on `application_packets`, 0006 `application_forms` + `answer_drafts`, 0007 the
 review queue: my edits / approvals on `answer_drafts`, `queue_skips`, `updated_via`
-`review`).
+`review`; 0008 `judge_labels`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -24,6 +24,7 @@ erDiagram
     JOBS ||--o| APPLICATION_FORMS : "form read ahead"
     JOBS ||--o{ ANSWER_DRAFTS : "drafted answers"
     JOBS ||--o| QUEUE_SKIPS : "skipped by me"
+    JOBS ||--o| JUDGE_LABELS : "in the judge's test set"
     JOBS |o--o{ LLM_CALLS : "costs"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
     INGESTION_RUNS |o--o{ SOURCE_POSTINGS : "last touched"
@@ -125,6 +126,13 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    JUDGE_LABELS {
+        uuid job_id PK "-> jobs, RESTRICT"
+        text_array options "the distinct resumes compared, at sampling"
+        text choice "nullable: mine - a resume, or either"
+        timestamptz sampled_at
+        timestamptz labelled_at "nullable"
+    }
     QUEUE_SKIPS {
         uuid job_id PK "-> jobs, RESTRICT"
         text reason "nullable, mine"
@@ -204,6 +212,7 @@ erDiagram
 | `uq_answer_drafts_job_id_question_key` · `fk_answer_drafts_job_id_jobs` (`RESTRICT`) | `answer_drafts` | one draft per question — re-running never duplicates; only `DraftService` writes it |
 | `ck_answer_drafts_draft_status` · `ix_answer_drafts_status` | `answer_drafts` | `ok` / `review` / `failed` (mirrors `app.drafting.answers.AnswerStatus`); the review queue reads by status (2.7) |
 | `answer_drafts.final_answer` / `approved_at` | `answer_drafts` | mine (2.7): only `ReviewService` writes them, and `DraftService` never redrafts a question that has either (its upsert carries `WHERE final_answer IS NULL AND approved_at IS NULL`). The answer to send is `final_answer` when set |
+| `pk_judge_labels` · `fk_judge_labels_job_id_jobs` (`RESTRICT`) | `judge_labels` | the resume judge's test set (2.8): drawn once so later judging can't shift it; `choice` is mine. Only `JudgeEvalService` writes it |
 | `pk_queue_skips` · `fk_queue_skips_job_id_jobs` (`RESTRICT`) | `queue_skips` | a job I skipped on the review page; its own table so `prepare --refresh` (which rebuilds packets) can't undo it; only `ReviewService` writes it |
 | `fk_llm_calls_job_id_jobs` (`ON DELETE SET NULL`) | `llm_calls` | what was spent stays on the books when a job goes; only `RepositoryLedger` writes the table |
 | `uq_llm_calls_batch_id_custom_id` (partial, `batch_id IS NOT NULL`) | `llm_calls` | one ledger row per batch item — settling one can't touch another |

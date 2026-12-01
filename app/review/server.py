@@ -25,7 +25,8 @@ from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.review.page import list_page, queue_page
+from app.review.page import label_page, list_page, queue_page
+from app.services.judge_eval import JudgeEvalService, LabelError
 from app.services.review import MAX_ANSWER_CHARS, ReviewError, ReviewService
 
 TOKEN_HEADER = "X-Review-Token"
@@ -43,13 +44,24 @@ class AppliedIn(BaseModel):
     applied: bool = True
 
 
+class LabelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    choice: str | None = Field(default=None, max_length=40)
+
+
 class SkipIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     skip: bool = True
     reason: str | None = Field(default=None, max_length=500)
 
 
-def create_app(service: ReviewService, *, token: str, port: int) -> FastAPI:
+def create_app(
+    service: ReviewService,
+    *,
+    token: str,
+    port: int,
+    labels: JudgeEvalService | None = None,
+) -> FastAPI:
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -103,6 +115,25 @@ def create_app(service: ReviewService, *, token: str, port: int) -> FastAPI:
         cards = service.skipped()
         now = service.digest(new_limit=0).now
         return list_page("skipped", cards, now, token=token, nonce=request.state.nonce)
+
+    @app.get("/label", response_class=HTMLResponse)
+    def label(request: Request) -> str:
+        cards = labels.cards() if labels is not None else None
+        return label_page(
+            cards, token=token, nonce=request.state.nonce, available=labels is not None
+        )
+
+    @app.post("/api/labels/{job_id}", status_code=204)
+    def set_label(
+        job_id: uuid.UUID, body: LabelIn, x_review_token: str | None = Header(default=None)
+    ) -> None:
+        check(x_review_token)
+        if labels is None:
+            raise HTTPException(404, "labelling isn't available - restart make review")
+        try:
+            labels.label(job_id, body.choice)
+        except LabelError as exc:
+            raise HTTPException(404 if "no such" in str(exc) else 400, str(exc)) from exc
 
     @app.post("/api/answers/{draft_id}", status_code=204)
     def save_answer(

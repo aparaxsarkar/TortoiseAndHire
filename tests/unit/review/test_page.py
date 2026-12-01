@@ -160,3 +160,9 @@ def test_an_older_review_page_on_the_port_is_named_with_how_to_stop_it(
     )
     monkeypatch.setattr(subprocess, "run", _fake_run([""]))  # lsof found nothing it can show
     assert port_taken(8765).endswith('something else - try a="--port 8800"')
+
+
+def test_an_empty_test_set_says_how_to_draw_one() -> None:
+    from app.review.page import label_page
+
+    assert 'make judge-eval a="--sample 60"' in label_page([], token="t", nonce="n")

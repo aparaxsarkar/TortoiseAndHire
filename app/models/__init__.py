@@ -15,6 +15,7 @@ from app.models.filtered_posting import FilteredPosting
 from app.models.ingestion_error import IngestionError
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
+from app.models.judge_label import JudgeLabel
 from app.models.llm_call import LlmCall
 from app.models.queue_skip import QueueSkip
 from app.models.source import Source
@@ -33,6 +34,7 @@ __all__ = [
     "IngestionError",
     "IngestionRun",
     "Job",
+    "JudgeLabel",
     "LlmCall",
     "QueueSkip",
     "Source",

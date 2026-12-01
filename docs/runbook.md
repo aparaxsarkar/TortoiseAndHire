@@ -327,6 +327,15 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   while it isn't running, the page says "Not saved - the review page is not
   running"; start it and click again. `make judge`, `make draft` and the form
   reader work in the queue's order and skip what you applied to or skipped.
+- **Evaluate the resume judge** (roadmap 2.8) — `make judge-eval a="--sample 60"`
+  draws the test set once (no AI); label it on the review page's **Label
+  resumes** tab (the resume you'd send, or "Either"; every click saves; the
+  judge's and the rules' picks are hidden). `make judge-eval` shows progress,
+  `a=--plan` the cost, `a=--run` runs Haiku and Sonnet 3× each per labelled
+  posting with the cache off (≈ $2.50 for 60; mind the $5 daily cap) and prints
+  agreement, consistency, cost, the margin table and every disagreement; the
+  judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
+  stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

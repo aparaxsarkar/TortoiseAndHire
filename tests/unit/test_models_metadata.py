@@ -22,6 +22,7 @@ TABLES = {
     "application_forms",
     "answer_drafts",
     "queue_skips",
+    "judge_labels",
 }
 
 

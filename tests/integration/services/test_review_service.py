@@ -55,6 +55,7 @@ def _job(
     first_seen: dt.datetime | None = None,
     links: tuple[str, ...] = ("greenhouse",),
     reasons: dict[str, Any] | None = None,
+    shortlist: tuple[str, ...] = ("sde", "ml"),
 ) -> uuid.UUID:
     c = Company(name=company, normalized_name=f"{company.lower()}-{uuid.uuid4()}")
     session.add(c)
@@ -91,8 +92,8 @@ def _job(
             PacketRow(
                 job.id,
                 status,
-                "sde",
-                ["sde", "ml"],
+                shortlist[0],
+                list(shortlist),
                 fit,
                 "strong",
                 "ok",

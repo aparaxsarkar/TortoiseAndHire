@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from html import escape
 from pathlib import Path
 
+from app.services.judge_eval import EITHER, LabelCard
 from app.services.review import Card, Digest, DraftView
 
 _STATIC = Path(__file__).parent / "static"
@@ -23,6 +24,7 @@ _TABS = (
     ("queue", "/", "Queue"),
     ("applied", "/applied", "Applied"),
     ("skipped", "/skipped", "Skipped"),
+    ("label", "/label", "Label resumes"),
 )
 
 
@@ -237,3 +239,48 @@ def list_page(mode: str, cards: Sequence[Card], now: dt.datetime, *, token: str,
         else f'<p class="empty">Nothing {title.lower()} yet.</p>'
     )
     return _shell(title, mode, body, token=token, nonce=nonce)
+
+
+def _label_card(card: LabelCard) -> str:
+    def button(value: str, shown: str) -> str:
+        on = " primary" if card.choice == value else ""
+        return (
+            f'<button class="pick{on}" data-act="label" data-choice="{escape(value)}">'
+            f"{escape(shown)}</button>"
+        )
+
+    buttons = "".join(button(k, shown) for k, shown in card.options)
+    buttons += button(EITHER, "Either - no preference")
+    meta = card.location or "location not given"
+    excerpt = f'<div class="excerpt">{escape(card.excerpt)}</div>' if card.excerpt else ""
+    return (
+        f'<article class="card label{" done" if card.choice else ""}" data-id="{card.job_id}">'
+        f"<h3>{escape(card.company)} · {escape(card.title)}</h3>"
+        f'<div class="meta">{escape(meta)}</div>{excerpt}'
+        f'<div class="row"><span class="count">Which resume would you send?</span>'
+        f'<span class="actions">{buttons}</span></div></article>'
+    )
+
+
+def label_page(
+    cards: Sequence[LabelCard] | None, *, token: str, nonce: str, available: bool = True
+) -> str:
+    if not available or cards is None:
+        body = (
+            '<p class="empty">Labelling needs your resumes: start the page with '
+            "<code>make review</code> after <code>make check-profile</code> passes.</p>"
+        )
+    elif not cards:
+        body = (
+            '<p class="empty">No test set yet. Run '
+            '<code>make judge-eval a="--sample 60"</code>, then reload.</p>'
+        )
+    else:
+        done = sum(1 for c in cards if c.choice)
+        body = (
+            '<p class="how">For each posting, pick the resume you would send - judge it as '
+            "a recruiter would. The judge's and the rules' picks are hidden on purpose. "
+            f'<b><span id="labelled">{done}</span> of {len(cards)}</b> labelled; '
+            "every click saves.</p>" + "".join(_label_card(c) for c in cards)
+        )
+    return _shell("Label resumes", "label", body, token=token, nonce=nonce)

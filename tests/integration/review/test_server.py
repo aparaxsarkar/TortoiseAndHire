@@ -115,3 +115,35 @@ def test_empty_lists_say_so(session_factory: SessionFactory) -> None:
         or "Not applied" in client.get("/applied").text
     )
     assert client.get("/skipped").status_code == 200
+
+
+def test_the_label_tab(db_session: Session, session_factory: SessionFactory) -> None:
+    from app.models import JudgeLabel
+    from app.services.judge_eval import JudgeEvalService
+    from tests.integration.services.test_judge_eval_service import RESUMES, _judged
+
+    service = ReviewService(session_factory=session_factory, clock=lambda: NOW)
+    labels = JudgeEvalService(RESUMES, session_factory=session_factory)
+    client = TestClient(
+        create_app(service, token=TOKEN, port=PORT, labels=labels),
+        base_url=f"http://127.0.0.1:{PORT}",
+    )
+    job = _judged(db_session, ("ml", "cv"))
+    labels.sample(1_000)
+    page = client.get("/label").text
+    assert "Label resumes" in page and "sde / ml" in page and "Either - no preference" in page
+    assert "labelled; every click saves" in page and "rules" in page  # says picks are hidden
+    assert "fit " not in page.split("<main>")[1]  # no judge / rules / fit info on the cards
+
+    assert client.post(f"/api/labels/{job}", json={"choice": "cv"}).status_code == 403
+    assert client.post(f"/api/labels/{job}", json={"choice": "cv"}, headers=GOOD).status_code == 204
+    row = db_session.get(JudgeLabel, job, populate_existing=True)
+    assert row is not None and row.choice == "cv"
+    bad = client.post(f"/api/labels/{job}", json={"choice": "research"}, headers=GOOD)
+    assert bad.status_code == 400
+    missing = client.post(f"/api/labels/{uuid.uuid4()}", json={"choice": "cv"}, headers=GOOD)
+    assert missing.status_code == 404
+
+    without = _client(session_factory)  # started without the resumes
+    assert "Labelling needs your resumes" in without.get("/label").text
+    assert without.post(f"/api/labels/{job}", json={}, headers=GOOD).status_code == 404

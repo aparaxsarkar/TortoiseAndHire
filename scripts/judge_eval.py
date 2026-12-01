@@ -1,0 +1,125 @@
+"""Is Haiku good enough as the resume judge? (roadmap 2.8)
+
+    python -m scripts.judge_eval                 # how many postings are labelled
+    python -m scripts.judge_eval --sample 60     # draw the test set (no AI)
+    python -m scripts.judge_eval --plan          # what a run would cost (no AI)
+    python -m scripts.judge_eval --run           # Haiku x3 and Sonnet x3 per labelled posting
+    python -m scripts.judge_eval --run --runs 5
+
+Label the test set on the review page's "Label resumes" tab (`make review`).
+A run sends the judge's own request - resumes with contact details removed and
+the posting excerpt - with the response cache off, and scores each model
+against your picks. Prints scores, costs and posting titles; the judge's
+reasons quote your resumes, so they go only to the private folder
+(evals/judge-<time>.json).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+from app.llm import MissingAPIKeyError
+from app.llm.routes import HAIKU, SONNET
+from app.profile import ProfileError, load_profile
+from app.profile.resume_text import area_resumes
+from app.resume_choice.evaluation import MARGINS
+from app.services.judge_eval import EvalReport, JudgeEvalService
+from app.services.llm import build_llm_client
+
+_SHORT = {HAIKU: "Haiku", SONNET: "Sonnet"}
+
+
+def format_report(report: EvalReport) -> str:
+    lines = [f"{len(report.cases)} labelled posting(s) judged; {report.skipped} skipped"]
+    if report.stopped:
+        lines.append(f"STOPPED EARLY: {report.stopped} - the scores cover what was done")
+    lines.append(f"rules' pick agrees with you: {report.rules_agreement:.0%}")
+    header = "model   agree  majority  consistent  failures  cost"
+    lines += ["", header]
+    for model, s in report.scores.items():
+        cost = report.cost_usd.get(model, 0)
+        lines.append(
+            f"{_SHORT.get(model, model):<7} {s.agreement:>5.0%}  {s.majority_agreement:>8.0%}"
+            f"  {s.consistency:>10.0%}  {s.failures:>8}  ${cost:.4f}"
+        )
+    lines += ["", "keep the rules' pick unless the judge leads it by N points:"]
+    lines.append("model   " + "  ".join(f"N={m:<3}" for m in MARGINS))
+    for model, s in report.scores.items():
+        row = "  ".join(f"{s.with_margin[m]:>5.0%}" for m in MARGINS)
+        lines.append(f"{_SHORT.get(model, model):<7} {row}")
+    if report.passes is not None:
+        lines += ["", f"Haiku stays the judge: {'YES' if report.passes else 'NO'}"]
+        lines += [f"  {r}" for r in report.reasons]
+    for model in report.scores:
+        missed = JudgeEvalService.disagreements(report, model)
+        if missed:
+            lines += ["", f"{_SHORT.get(model, model)} disagreed with you on {len(missed)}:"]
+            for c in missed:
+                picks = ", ".join(str(r.winner) for r in c.runs[model])
+                lines.append(
+                    f"  you {c.choice:<9} rules {c.rules_pick:<9} {_SHORT.get(model, model)} "
+                    f"[{picks}]  {c.company[:24]} - {c.title[:50]}"
+                )
+    return "\n".join(lines)
+
+
+def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, API
+    settings = get_settings()
+    try:
+        loaded = load_profile(settings.private_dir)
+    except ProfileError as exc:
+        print(f"profile: NOT OK\n{exc}", file=sys.stderr)
+        return 1
+    resumes = area_resumes(loaded)
+    if args.sample:
+        added = JudgeEvalService(resumes).sample(args.sample)
+        print(f"added {added} posting(s) to the test set")
+    service = JudgeEvalService(resumes)
+    done, total = service.progress()
+    print(f"test set: {done} of {total} labelled (review page -> Label resumes)")
+    if args.plan or args.run:
+        jobs, bound = service.plan(runs=args.runs)
+        print(f"a run: {jobs} posting(s) x {args.runs} runs x Haiku + Sonnet, at most ${bound:.2f}")
+        if done < total:
+            every, most = service.plan(runs=args.runs, everything=True)
+            print(f"  (all {every} labelled: at most ${most:.2f})")
+    if not args.run:
+        return 0
+    if done == 0:
+        print("nothing labelled yet", file=sys.stderr)
+        return 1
+    try:
+        client = build_llm_client(settings)
+    except MissingAPIKeyError as exc:
+        print(f"judge-eval: {exc}", file=sys.stderr)
+        return 1
+    report = JudgeEvalService(resumes, client).run(runs=args.runs)
+    print(format_report(report))
+    out = Path(settings.private_dir).expanduser() / "evals"
+    out.mkdir(exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M")
+    path = out / f"judge-{stamp}.json"
+    path.write_text(json.dumps(report.as_dict(), indent=1, default=str), encoding="utf-8")
+    print(f"\nfull results, with the judge's reasons: {path}")
+    return 0
+
+
+def main() -> None:  # pragma: no cover - argument plumbing
+    parser = argparse.ArgumentParser(description="Evaluate the resume judge (roadmap 2.8).")
+    parser.add_argument("--sample", type=int, default=0, help="add N postings to the test set")
+    parser.add_argument("--plan", action="store_true", help="what a run would cost; no AI")
+    parser.add_argument("--run", action="store_true", help="run the evaluation")
+    parser.add_argument("--runs", type=int, default=3, help="runs per model per posting")
+    args = parser.parse_args()
+    configure_logging(get_settings())
+    raise SystemExit(run(args))
+
+
+if __name__ == "__main__":
+    main()

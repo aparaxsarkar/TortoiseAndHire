@@ -32,6 +32,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.services.judge_eval import JudgeEvalService
 from app.services.review import Digest, ReviewService
 
 
@@ -115,6 +116,17 @@ def port_taken(port: int) -> str:
     return f'review: port {port} is used by something else{what} - try a="--port 8800"'
 
 
+def label_service() -> JudgeEvalService | None:  # pragma: no cover - reads the private folder
+    """The Label tab's service (2.8), when the profile and resumes can be read."""
+    from app.profile import ProfileError, load_profile
+    from app.profile.resume_text import area_resumes
+
+    try:
+        return JudgeEvalService(area_resumes(load_profile(get_settings().private_dir)))
+    except ProfileError:
+        return None
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctrl-C
     import uvicorn
 
@@ -134,7 +146,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctr
         print(port_taken(args.port))
         return 1
     token = review_token(Path(get_settings().private_dir).expanduser())
-    app = create_app(service, token=token, port=args.port)
+    app = create_app(service, token=token, port=args.port, labels=label_service())
     print(f"review page: {url}  (Ctrl-C to stop)")
     if not args.no_open:
         threading.Timer(1.0, webbrowser.open, [url]).start()

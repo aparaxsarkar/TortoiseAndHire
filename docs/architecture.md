@@ -342,6 +342,16 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 `scripts/draft.py` (`make draft`, `a="--fetch N"` (100) / `--limit N` (10 postings) / `--plan` / `--cover-letters` / `--retry-failed` / `--redraft` / `--show` / `--read` / `--json`) prints counts, cost and posting titles; answers only with `--show` (this run's) or `--read` (all stored) — they come from the resume.
 
 
+### `services/judge_eval` + `resume_choice/evaluation` (roadmap 2.8)
+
+| Piece | Interface |
+|---|---|
+| `resume_choice.evaluation` | pure: `canonical(texts)` (keys with the same text are one resume) · `Run(winner, scores)` · `Case(choice, rules_pick, runs by model)` · `score(cases, model) -> ModelScore(agreement, majority_agreement, consistency, failures, with_margin{N})` · `rules_agreement` · `verdict(haiku, sonnet)` (within 5 points and ≥ 90 % consistent) · `disagreements`. |
+| `services.judge_eval.JudgeEvalService` | `sample(n)` (judged packets, round-robin over resume pairs, md5 order; idempotent) · `cards()` / `label(job_id, choice)` for the review page's Label tab (options shown by `aliases()`: `sde / ml` when they're one file) · `progress()` · `plan(runs, everything)` · `run(runs, models)` — the judge's own request (`judge_request`) per labelled posting, re-pointed at each model at the judge's effort, `use_cache=False`, 4 at a time; a spend cap stops it and what was done is scored. `EvalReport.as_dict()` (with the judge's reasons) goes to the private folder only. |
+| `db.repositories.judge_eval` | `candidates` · `add` · `items` · `options` · `set_choice`. |
+
+`scripts/judge_eval.py` (`make judge-eval`; `a="--sample N"` / `--plan` / `--run` / `--runs N`). The review page gains `GET /label` and `POST /api/labels/{job_id}` (`{choice}`), present when `make review` could read the resumes.
+
 ### `review/` + `services/review` (roadmap 2.7)
 
 The review queue and daily digest, as a page served on the laptop only (decided 2026-12-01: a local page over a static file or Excel, so answers can be edited and approved in place).
