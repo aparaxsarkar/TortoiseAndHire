@@ -181,7 +181,8 @@ def test_the_label_tab_flags_data_science_and_quant_titles(
     page = client.get("/label").text
     assert "Data science - no resume yet" in page and "Quant - no resume yet" in page
     assert "title looks like data science." in page
-    assert "Show only the 1 whose title looks like data science or quant" in page
+    assert "Show only the 1 whose title looks like data science, quant or robotics" in page
+    assert "Robotics - no resume yet" in page and "Other - no resume yet" in page
     only = client.get("/label?only=hinted").text
     assert "Data Scientist, Safeguards" in only and "Show all" in only
     assert str(plain) not in only and str(ds) in only
@@ -195,3 +196,36 @@ def test_the_label_tab_flags_data_science_and_quant_titles(
     assert row is not None and row.choice == "data_science"
     after = client.get("/label").text
     assert "You chose Either" not in after and "You picked" not in after
+
+
+def test_a_robotics_title_is_tagged_but_a_real_pick_isnt_questioned(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.models import Job
+    from app.services.judge_eval import JudgeEvalService
+    from tests.integration.services.test_judge_eval_service import RESUMES, _judged
+
+    labels = JudgeEvalService(RESUMES, session_factory=session_factory)
+    client = TestClient(
+        create_app(
+            ReviewService(session_factory=session_factory, clock=lambda: NOW),
+            token=TOKEN, port=PORT, labels=labels,
+        ),
+        base_url=f"http://127.0.0.1:{PORT}",
+    )  # fmt: skip
+    job = _judged(db_session, ("sde", "cv"))
+    db_session.get(Job, job).title = "Software Engineer Intern, Robotics"  # type: ignore[union-attr]
+    db_session.flush()
+    labels.sample(1_000)
+    assert "title looks like robotics." in client.get("/label").text
+    client.post(f"/api/labels/{job}", json={"choice": "either"}, headers=GOOD)
+    assert "if you meant no robotics resume yet" in client.get("/label").text
+    client.post(f"/api/labels/{job}", json={"choice": "cv"}, headers=GOOD)
+    assert "You picked" not in client.get("/label").text
+    assert (
+        client.post(f"/api/labels/{job}", json={"choice": "other"}, headers=GOOD).status_code == 204
+    )
+    assert (
+        client.post(f"/api/labels/{job}", json={"choice": "robotics"}, headers=GOOD).status_code
+        == 204
+    )

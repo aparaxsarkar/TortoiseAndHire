@@ -23,12 +23,14 @@ it, so those cases are no model's miss. They are counted on their own
 (`shortlist_recall`, `misses`) - a finding about the rules' shortlist, not the
 judge.
 
-Some postings call for a resume I don't have yet - data science and quant roles
-(2026-12-01). I label those "no resume yet" (`NO_RESUME`): left out of scoring
-like "either", and counted on their own. An "either" on a posting whose title is
-plainly data science or quant is read the same way (`looks_like`) - that is what
-I meant by it - and reported as inferred. A posting like that labelled with a real
-resume is listed (`suspect`) for me to check, not silently dropped.
+Some postings call for a resume I don't have yet - data science, quant and
+robotics roles (2026-12-01), or something else ("other"). I label those "no
+resume yet" (`NO_RESUME`): left out of scoring like "either", and counted on
+their own. An "either" on a posting whose title is plainly one of those kinds
+is read the same way (`looks_like`) - that is what I meant by it - and reported
+as inferred. A data science / quant title labelled with a real resume is listed
+(`suspect`) for me to check, not silently dropped; a robotics title with a real
+pick is fine (a cv or ml resume can well fit one).
 
 Haiku stays the judge if its agreement is within 5 points of Sonnet's and it is
 consistent on at least 90 % of cases (roadmap 2.8, decided 2026-11-28).
@@ -47,20 +49,26 @@ EITHER = "either"
 NO_RESUME = {
     "data_science": "Data science - no resume yet",
     "quant": "Quant - no resume yet",
+    "robotics": "Robotics - no resume yet",
+    "other": "Other - no resume yet",
 }
+SUSPECT_KINDS = ("quant", "data_science")  # a real pick on these titles is worth a second look
 _QUANT = re.compile(r"\bquant(?:itative)?\b", re.IGNORECASE)
 _DATA_SCIENCE = re.compile(r"\bdata[\s-]+scien", re.IGNORECASE)
+_ROBOTICS = re.compile(r"\brobot(?:s|ic|ics)?\b", re.IGNORECASE)
 MARGINS = (0, 5, 10, 15, 20)
 WITHIN = 0.05  # Haiku's agreement may trail Sonnet's by at most this
 CONSISTENT = 0.90  # and it must pick the same on at least this share of cases
 
 
 def looks_like(title: str) -> str | None:
-    """ "quant" or "data_science" when a job title plainly says so, else None."""
+    """ "quant", "data_science" or "robotics" when a job title plainly says so, else None."""
     if _QUANT.search(title):
         return "quant"
     if _DATA_SCIENCE.search(title):
         return "data_science"
+    if _ROBOTICS.search(title):
+        return "robotics"
     return None
 
 
@@ -109,7 +117,7 @@ class Case:
     @property
     def suspect(self) -> bool:
         """Labelled with a resume, but the title says data science / quant: worth a second look."""
-        return self.counted and looks_like(self.title) is not None
+        return self.counted and looks_like(self.title) in SUSPECT_KINDS
 
     @property
     def answerable(self) -> bool:

@@ -38,8 +38,9 @@
   shortlist `sde` + `ml` while I'd send `research`), `sde` and `ml` as separate
   choices — one file today, tailored apart later, and then the same labels still
   hold. Roles that need a resume I haven't made (data science, quant) get their
-  own "no resume yet" buttons — left out of the scoring and counted separately;
-  an "Either" on a plainly data science / quant title is read the same way
+  own "no resume yet" buttons (data science, quant, robotics, other) — left out
+  of the scoring and counted separately;
+  an "Either" on a plainly data science / quant / robotics title is read the same way
   (inferred, and reported as such). A model is scored only where my pick was on the shortlist; how often the
   shortlist left my pick out is reported on its own (a finding about 2.2's
   rules, not the judge). The 13 `sde`+`ml` postings wait until the files differ
@@ -169,7 +170,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | ~~Skip postings that are too senior?~~ **Skip** titles above entry level ("Software Developer 2, 3, 4") and postings that *require* more than 3 years; preferred experience never skips (2026-11-27) | 2.4 ✓ |
 | ~~Citizens-only / clearance postings?~~ **Block** US-citizens-only, US-person-only and "clearance must already be held" when the profile doesn't meet them; **apply** when the clearance is to be obtained after hiring (2026-11-27) | 2.1 ✓ |
 | ~~AI provider + monthly budget~~ **Anthropic: Claude Sonnet 5.5 drafts and fact-checks, Claude Haiku 5.5 judges; $50 a month cap** (2026-11-27, docs/reference/llm-provider-roi-2026-11.md) | 2.5 ✓ |
-| The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py`. **Wanted, not made yet (2026-12-01): `data_science` and `quant`** — data science and quant postings are sent to those; until they exist the test set labels them "no resume yet" (`data_science` / `quant`), which also counts how many postings need them | 2.8 (the judge's test needs resumes that differ) |
+| The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py`. **Wanted, not made yet (2026-12-01): `data_science`, `quant` and probably `robotics`** — those postings are sent to them; until they exist the test set labels them "no resume yet" (`data_science` / `quant` / `robotics` / `other`), which also counts how many postings need each | 2.8 (the judge's test needs resumes that differ) |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
 | Optional cover letters: draft them? 96 of the 150 best-fit Greenhouse forms have an optional one (2 required). ≈ $0.06 each, ≈ $50 for the Greenhouse backlog, then a few a day; recruiters often skip them. **Not now** (2026-12-01): decide once the pipeline is fully built — by then applying starts from freshly fetched jobs, not this week-old backlog, so it'd cost a few a day, not $50 | 3.6 (with the pipeline built) |

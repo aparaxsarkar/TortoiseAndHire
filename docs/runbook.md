@@ -332,10 +332,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   nothing is labelled). Every card offers all four resumes - the one you'd
   send, even if the rules' shortlist missed it - and `sde` and `ml` are
   separate choices; roles that need a resume you haven't made yet (data
-  science, quant) have "no resume yet" buttons, are left out of the scoring and
-  are counted on their own - an "Either" on a plainly data science / quant title
-  counts as that too, and a real pick on such a title is listed for a second
-  look (`sde` and `ml` are one file today; postings with only those two wait until
+  science, quant, robotics, other) have "no resume yet" buttons, are left out of
+  the scoring and are counted on their own - an "Either" on a plainly data
+  science / quant / robotics title counts as that too, and a real pick on a data
+  science / quant title is listed for a second look (`sde` and `ml` are one file today; postings with only those two wait until
   the files differ, then re-run - no relabelling); label it on the review page's **Label
   resumes** tab (the resume you'd send, or "Either"; every click saves; the
   judge's and the rules' picks are hidden). `make judge-eval` shows progress,

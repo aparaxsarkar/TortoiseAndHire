@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from html import escape
 from pathlib import Path
 
+from app.resume_choice.evaluation import SUSPECT_KINDS
 from app.services.judge_eval import EITHER, NO_RESUME, LabelCard
 from app.services.review import Card, Digest, DraftView
 
@@ -254,11 +255,11 @@ def _label_card(card: LabelCard) -> str:
     buttons += button(EITHER, "Either - no preference")
     tag = ""
     if card.hint:
-        what = "quant" if card.hint == "quant" else "data science"
+        what = card.hint.replace("_", " ")
         warn = ""
         if card.choice == EITHER:
             warn = f" You chose Either - if you meant no {what} resume yet, pick that."
-        elif card.choice and card.choice not in NO_RESUME:
+        elif card.choice and card.choice not in NO_RESUME and card.hint in SUSPECT_KINDS:
             warn = f" You picked {card.choice} - is that right?"
         tag = f'<div class="chip warn">title looks like {what}.{escape(warn)}</div>'
     meta = card.location or "location not given"
@@ -296,15 +297,16 @@ def label_page(
         done = sum(1 for c in cards if c.choice)
         extra = "".join(f" {escape(n)}" for n in notes)
         extra += (
-            ' Roles that need a data science or quant resume: use the "no resume yet" '
-            "buttons - a role like that is left out of the scoring and counted on its own."
+            " Roles that need a resume you haven't made (data science, quant, robotics, "
+            'anything else): use the "no resume yet" buttons - a role like that is left '
+            "out of the scoring and counted on its own."
         )
         if hinted:
             link = (
                 '<a href="/label">Show all</a>'
                 if only_hinted
                 else f'<a href="/label?only=hinted">Show only the {hinted} whose title looks '
-                "like data science or quant</a>"
+                "like data science, quant or robotics</a>"
             )
             extra += f" {link}."
         body = (

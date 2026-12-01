@@ -95,6 +95,12 @@ def test_a_pick_the_shortlist_left_out_is_no_models_miss() -> None:
         ("Data Scientist, Safeguards", "data_science"),
         ("Data-Science Intern", "data_science"),
         ("Quantitative Data Scientist", "quant"),  # quant wins
+        ("Software Engineer Intern, Robotics", "robotics"),
+        ("Co-Op, Robot Perception & State Estimation", "robotics"),
+        ("Robotic Process Automation Intern", "robotics"),
+        ("Robotics Data Scientist", "data_science"),  # data science before robotics
+        ("Roboticist", None),
+        ("Lab Automation Intern", None),
         ("Data Engineer Intern", None),
         ("Research Scientist", None),
         ("Software Engineer", None),
@@ -124,3 +130,22 @@ def test_roles_that_need_a_resume_i_dont_have_yet() -> None:
     assert suspects(cases) == [placeholder]
     assert shortlist_recall(cases) == (2, 2)  # only the two real picks have a pick to find
     assert score(cases, "m").cases == 2
+
+
+def test_robotics_roles_a_real_pick_is_fine_but_either_means_no_resume_yet() -> None:
+    def c(choice: str) -> Case:
+        return Case(
+            uuid.uuid4(), "Acme", "Software Engineer Intern, Robotics", choice, "sde",
+            {"m": [Run(choice)]},
+        )  # fmt: skip
+
+    either, picked, said = c(EITHER), c("cv"), c("robotics")
+    assert either.needs_new == "robotics" and either.inferred and not either.counted
+    assert said.needs_new == "robotics" and not said.inferred and not said.counted
+    assert picked.counted and picked.needs_new is None
+    assert not picked.suspect  # a cv resume can well fit a robotics role: not flagged
+    assert needing_new([either, picked, said]) == {"robotics": [either, said]}
+    assert suspects([either, picked, said]) == []
+    assert Case(
+        uuid.uuid4(), "A", "Quant Intern", "sde", "sde", {}
+    ).suspect  # data science/quant is
