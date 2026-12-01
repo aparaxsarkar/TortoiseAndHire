@@ -328,7 +328,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   running"; start it and click again. `make judge`, `make draft` and the form
   reader work in the queue's order and skip what you applied to or skipped.
 - **Evaluate the resume judge** (roadmap 2.8) — `make judge-eval a="--sample 60"`
-  draws the test set once (no AI); label it on the review page's **Label
+  draws the test set once (no AI; `a="--resample N"` redraws it, only while
+  nothing is labelled). Every shortlisted resume is its own option, `sde` and
+  `ml` too (one file today; postings with only those two are skipped until
+  the files differ, then re-run - no relabelling); label it on the review page's **Label
   resumes** tab (the resume you'd send, or "Either"; every click saves; the
   judge's and the rules' picks are hidden). `make judge-eval` shows progress,
   `a=--plan` the cost, `a=--run` runs Haiku and Sonnet 3× each per labelled

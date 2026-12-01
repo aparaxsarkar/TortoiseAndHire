@@ -131,7 +131,7 @@ def test_the_label_tab(db_session: Session, session_factory: SessionFactory) -> 
     job = _judged(db_session, ("ml", "cv"))
     labels.sample(1_000)
     page = client.get("/label").text
-    assert "Label resumes" in page and "sde / ml" in page and "Either - no preference" in page
+    assert "Label resumes" in page and ">ml</button>" in page and "Either - no preference" in page
     assert "labelled; every click saves" in page and "rules" in page  # says picks are hidden
     assert "fit " not in page.split("<main>")[1]  # no judge / rules / fit info on the cards
 

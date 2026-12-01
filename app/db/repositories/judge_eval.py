@@ -1,8 +1,11 @@
 """The resume judge's test set (roadmap 2.8): persistence only.
 
-The sample comes from packets the judge actually judged (`judge_status =
-judged`: two or more different resumes on the shortlist), in a fixed
+The sample comes from packets with two or more resumes on the shortlist - ones
+the judge compared (`judged`) and ones whose resumes are the same file today
+(`single`, e.g. `sde` + `ml`), which count once the files differ - in a fixed
 pseudo-random order (md5 of the job id) so drawing it twice gives the same jobs.
+`options` are the shortlist's resume keys, each its own choice (2026-12-01: `sde`
+and `ml` will be tailored apart, and the labels must still mean something then).
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import Text, cast, func, select, update
+from sqlalchemy import Text, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -23,7 +26,7 @@ from app.models.enums import JudgeStatus
 @dataclass(frozen=True, slots=True)
 class Candidate:
     job_id: uuid.UUID
-    options: list[str]  # the distinct resumes the judge compared
+    options: list[str]  # the shortlist's resume keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,22 +48,20 @@ class JudgeEvalRepository:
         self.session = session
 
     def candidates(self) -> list[Candidate]:
-        """Judged packets not in the sample yet, in the fixed order."""
-        distinct = ApplicationPacket.judge["distinct"]
+        """Packets with 2+ shortlisted resumes, judged or same-file, not sampled yet."""
         sampled = select(JudgeLabel.job_id)
         rows = self.session.execute(
-            select(ApplicationPacket.job_id, distinct)
+            select(ApplicationPacket.job_id, ApplicationPacket.shortlist)
             .where(
-                ApplicationPacket.judge_status == JudgeStatus.JUDGED.value,
+                ApplicationPacket.judge_status.in_(
+                    [JudgeStatus.JUDGED.value, JudgeStatus.SINGLE.value]
+                ),
+                func.cardinality(ApplicationPacket.shortlist) >= 2,
                 ApplicationPacket.job_id.not_in(sampled),
             )
             .order_by(func.md5(cast(ApplicationPacket.job_id, Text)))
         ).all()
-        return [
-            Candidate(job_id, [str(k) for k in keys])
-            for job_id, keys in rows
-            if isinstance(keys, list) and len(keys) >= 2
-        ]
+        return [Candidate(job_id, list(dict.fromkeys(keys))) for job_id, keys in rows]
 
     def add(self, sample: Sequence[Candidate]) -> int:
         if not sample:
@@ -93,6 +94,13 @@ class JudgeEvalRepository:
             .order_by(func.md5(cast(JudgeLabel.job_id, Text)))
         ).all()
         return [LabelItem(*tuple(row)[:10]) for row in rows]
+
+    def clear_unlabelled(self) -> int:
+        """Drop the test set if nothing in it is labelled yet; returns how many went."""
+        if self.session.scalar(select(func.count()).where(JudgeLabel.choice.is_not(None))):
+            return 0
+        gone = self.session.scalars(delete(JudgeLabel).returning(JudgeLabel.job_id)).all()
+        return len(gone)
 
     def options(self, job_id: uuid.UUID) -> list[str] | None:
         found = self.session.scalar(select(JudgeLabel.options).where(JudgeLabel.job_id == job_id))

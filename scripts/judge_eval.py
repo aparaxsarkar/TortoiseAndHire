@@ -2,6 +2,7 @@
 
     python -m scripts.judge_eval                 # how many postings are labelled
     python -m scripts.judge_eval --sample 60     # draw the test set (no AI)
+    python -m scripts.judge_eval --resample 72   # draw it again - only while nothing is labelled
     python -m scripts.judge_eval --plan          # what a run would cost (no AI)
     python -m scripts.judge_eval --run           # Haiku x3 and Sonnet x3 per labelled posting
     python -m scripts.judge_eval --run --runs 5
@@ -29,14 +30,17 @@ from app.llm.routes import HAIKU, SONNET
 from app.profile import ProfileError, load_profile
 from app.profile.resume_text import area_resumes
 from app.resume_choice.evaluation import MARGINS
-from app.services.judge_eval import EvalReport, JudgeEvalService
+from app.services.judge_eval import EvalReport, JudgeEvalService, LabelError
 from app.services.llm import build_llm_client
 
 _SHORT = {HAIKU: "Haiku", SONNET: "Sonnet"}
 
 
 def format_report(report: EvalReport) -> str:
-    lines = [f"{len(report.cases)} labelled posting(s) judged; {report.skipped} skipped"]
+    lines = [
+        f"{len(report.cases)} labelled posting(s) judged; {report.skipped} skipped "
+        "(their resumes are one file today)"
+    ]
     if report.stopped:
         lines.append(f"STOPPED EARLY: {report.stopped} - the scores cover what was done")
     lines.append(f"rules' pick agrees with you: {report.rules_agreement:.0%}")
@@ -80,6 +84,13 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, API
     if args.sample:
         added = JudgeEvalService(resumes).sample(args.sample)
         print(f"added {added} posting(s) to the test set")
+    if args.resample:
+        try:
+            size = JudgeEvalService(resumes).resample(args.resample)
+        except LabelError as exc:
+            print(f"judge-eval: {exc}", file=sys.stderr)
+            return 1
+        print(f"test set drawn again: {size} posting(s)")
     service = JudgeEvalService(resumes)
     done, total = service.progress()
     print(f"test set: {done} of {total} labelled (review page -> Label resumes)")
@@ -113,6 +124,9 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, API
 def main() -> None:  # pragma: no cover - argument plumbing
     parser = argparse.ArgumentParser(description="Evaluate the resume judge (roadmap 2.8).")
     parser.add_argument("--sample", type=int, default=0, help="add N postings to the test set")
+    parser.add_argument(
+        "--resample", type=int, default=0, help="draw N again (only while nothing is labelled)"
+    )
     parser.add_argument("--plan", action="store_true", help="what a run would cost; no AI")
     parser.add_argument("--run", action="store_true", help="run the evaluation")
     parser.add_argument("--runs", type=int, default=3, help="runs per model per posting")

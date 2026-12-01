@@ -1,9 +1,12 @@
 """Is Haiku good enough as the resume judge? (roadmap 2.8)
 
-1. `sample(n)` - draw the test set once from packets the judge really judged
-   (two or more different resumes), spread evenly over which resumes were
-   compared (round-robin across e.g. ml+research, cv+sde, research+sde, ...),
-   in a fixed pseudo-random order. No AI.
+1. `sample(n)` - draw the test set once from packets with two or more
+   shortlisted resumes, spread evenly over which resumes they are (round-robin
+   across e.g. ml+research+sde, cv+sde, ml+sde, ...), in a fixed pseudo-random
+   order. No AI. Each shortlisted resume is its own option - `sde` and `ml` too,
+   though they are one file today (2026-12-01): when they're tailored apart the
+   same labels still hold, and the postings whose resumes are one file now
+   (skipped by today's runs) start to count.
 2. I label it on the review page's Label tab: the resume I'd send, or "either"
    (`label`). The judge's and the rules' picks are not shown there.
 3. `run(runs, models)` - for every labelled posting, the judge's exact request
@@ -37,6 +40,7 @@ from app.llm import LLMClient, ProviderError, SpendCapReached
 from app.llm.pricing import estimate
 from app.llm.routes import HAIKU, SONNET, route
 from app.llm.types import LLMRequest, Purpose
+from app.profile.model import RESUME_KEYS
 from app.profile.resume_text import RedactedResume
 from app.resume_choice.evaluation import EITHER as EITHER
 from app.resume_choice.evaluation import (
@@ -71,8 +75,9 @@ class LabelCard:
     title: str
     location: str | None
     excerpt: str
-    options: list[tuple[str, str]]  # (resume key, how to show it)
+    options: list[str]  # resume keys, in a fixed order (never the rules' order)
     choice: str | None
+    same_file: list[str]  # notes like "sde and ml are the same file today"
 
 
 @dataclass(frozen=True)
@@ -89,7 +94,7 @@ class EvalReport:
     scores: dict[str, ModelScore] = field(default_factory=dict)
     rules_agreement: float = 0.0
     cost_usd: dict[str, Decimal] = field(default_factory=dict)
-    skipped: int = 0  # labelled, but its resumes no longer differ
+    skipped: int = 0  # labelled, but its resumes are one file today (e.g. sde + ml)
     stopped: str | None = None
     passes: bool | None = None
     reasons: list[str] = field(default_factory=list)
@@ -170,19 +175,44 @@ class JudgeEvalService:
         with self._session_factory() as session:
             return JudgeEvalRepository(session).items()
 
-    def cards(self) -> list[LabelCard]:
+    def _same_file(self, keys: Sequence[str]) -> list[str]:
+        groups: dict[str, list[str]] = {}
+        for key in keys:
+            groups.setdefault(self.aliases.get(key, key), []).append(key)
         return [
-            LabelCard(
-                job_id=i.job_id,
-                company=i.company,
-                title=i.title,
-                location=i.location,
-                excerpt=relevant_excerpt(i.description).text if i.description else "",
-                options=[(k, self.aliases.get(k, k)) for k in i.options],
-                choice=i.choice,
-            )
-            for i in self.items()
+            f"{' and '.join(g)} are the same file today - pick the one you'd send once "
+            "they're tailored apart"
+            for g in groups.values()
+            if len(g) > 1
         ]
+
+    def cards(self) -> list[LabelCard]:
+        order: dict[str, int] = {k: n for n, k in enumerate(RESUME_KEYS)}
+        cards = []
+        for i in self.items():
+            options = sorted(i.options, key=lambda k: (order.get(k, len(order)), k))
+            cards.append(
+                LabelCard(
+                    job_id=i.job_id,
+                    company=i.company,
+                    title=i.title,
+                    location=i.location,
+                    excerpt=relevant_excerpt(i.description).text if i.description else "",
+                    options=options,
+                    choice=i.choice,
+                    same_file=self._same_file(options),
+                )
+            )
+        return cards
+
+    def resample(self, n: int) -> int:
+        """Draw the test set again - only while nothing in it is labelled. Returns its size."""
+        with self._session_factory() as session:
+            repo = JudgeEvalRepository(session)
+            if repo.items() and not repo.clear_unlabelled():
+                raise LabelError("the test set has labels - it can't be redrawn")
+        self.sample(n)
+        return len(self.items())
 
     def progress(self) -> tuple[int, int]:
         items = self.items()

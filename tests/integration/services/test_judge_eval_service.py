@@ -85,7 +85,7 @@ def test_labels_and_cards(db_session: Session, session_factory: SessionFactory) 
     service = JudgeEvalService(RESUMES, session_factory=session_factory)
     service.sample(1_000)
     card = next(c for c in service.cards() if c.job_id == job)
-    assert card.options == [("ml", "sde / ml"), ("cv", "cv")] and card.choice is None
+    assert (card.options, card.choice, card.same_file) == (["ml", "cv"], None, [])
     assert "Acme builds robots." in card.excerpt
     service.label(job, "cv")
     row = db_session.get(JudgeLabel, job, populate_existing=True)
@@ -206,3 +206,43 @@ def test_progress_errors_refusals_and_disagreements(
     ).run(runs=2)
     assert report.scores[HAIKU].failures == 2 and report.scores[SONNET].failures == 2
     assert [c.job_id for c in JudgeEvalService.disagreements(report, HAIKU)] == [job]
+
+
+def test_sde_and_ml_are_separate_choices_and_same_file_postings_join_the_sample(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    three = _judged(db_session, ("cv", "sde", "ml"))  # the rules' pick first...
+    pair = _job(db_session, fit=90, age_days=0, shortlist=("ml", "sde"))
+    ApplicationPacketRepository(db_session).record_judgement(
+        pair, status=JudgeStatus.SINGLE, resume="ml", details={}, version="v"
+    )
+    db_session.flush()
+    service = JudgeEvalService(RESUMES, session_factory=session_factory)
+    service.sample(1_000)
+    cards = {c.job_id: c for c in service.cards()}
+    assert cards[three].options == ["sde", "ml", "cv"]  # ...but shown in a fixed order
+    assert cards[three].same_file == [
+        "sde and ml are the same file today - pick the one you'd send once they're tailored apart"
+    ]
+    assert cards[pair].options == ["sde", "ml"]
+    service.label(three, "ml")
+    service.label(pair, "sde")
+    for other in service.items():
+        if other.job_id not in (three, pair):
+            service.label(other.job_id, None)
+    assert service.plan()[0] == 1  # sde vs ml waits until the files differ
+    apart = {**RESUMES, "ml": RedactedResume("EXPERIENCE\nModels.", 0, (), ())}
+    assert JudgeEvalService(apart, session_factory=session_factory).plan()[0] == 2
+
+
+def test_the_test_set_is_redrawn_only_while_nothing_is_labelled(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    jobs = [_judged(db_session, ("sde", "cv")) for _ in range(3)]
+    service = JudgeEvalService(RESUMES, session_factory=session_factory)
+    service.sample(2)
+    size = service.resample(1_000)
+    assert size >= 3 and {i.job_id for i in service.items()} >= set(jobs)
+    service.label(jobs[0], "cv")
+    with pytest.raises(LabelError, match="has labels"):
+        service.resample(1_000)

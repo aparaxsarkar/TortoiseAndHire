@@ -249,14 +249,15 @@ def _label_card(card: LabelCard) -> str:
             f"{escape(shown)}</button>"
         )
 
-    buttons = "".join(button(k, shown) for k, shown in card.options)
+    buttons = "".join(button(k, k) for k in card.options)
     buttons += button(EITHER, "Either - no preference")
     meta = card.location or "location not given"
     excerpt = f'<div class="excerpt">{escape(card.excerpt)}</div>' if card.excerpt else ""
+    notes = "".join(f'<div class="count">{escape(n)}</div>' for n in card.same_file)
     return (
         f'<article class="card label{" done" if card.choice else ""}" data-id="{card.job_id}">'
         f"<h3>{escape(card.company)} · {escape(card.title)}</h3>"
-        f'<div class="meta">{escape(meta)}</div>{excerpt}'
+        f'<div class="meta">{escape(meta)}</div>{excerpt}{notes}'
         f'<div class="row"><span class="count">Which resume would you send?</span>'
         f'<span class="actions">{buttons}</span></div></article>'
     )

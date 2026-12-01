@@ -32,11 +32,14 @@
   queue's order (fit × freshness) and skip jobs I applied to or skipped, or
   that closed. When the pipeline is built, applying starts from freshly
   fetched jobs rather than this backlog (my plan, 2026-12-01).
-- **2.8 in progress** (2026-12-01): the test set is drawn — 60 postings where
-  the judge compared different resumes, 12–13 of each pair plus all 9 with
-  three. **Waiting on me:** label them on the review page's *Label resumes*
-  tab, then `make judge-eval a=--run` (≈ $2.50; the cap-safe ceiling is $6.34,
-  so not on a day that has already spent $2.50+). Then Phase 3.
+- **2.8 in progress** (2026-12-01): the test set is drawn — 72 postings, 12–13
+  per group of shortlisted resumes (9 for the smallest). Every resume is its own
+  choice, `sde` and `ml` too: they're one file today but will be tailored
+  apart, and then the same labels still hold; the 13 `sde`+`ml` postings are
+  skipped until then (59 count today). **Waiting on me:** label them on the
+  review page's *Label resumes* tab, then `make judge-eval a=--run` (≈ $2.50;
+  ceiling $6.21, so not on a day that has already spent $2.50+). Re-run it when
+  the `ml` resume differs — no relabelling. Then Phase 3.
   Whether Haiku is a good
   enough judge is measured in **2.8**.
 - **Deferred:** per-application tailoring (4.2), as likely too expensive.
