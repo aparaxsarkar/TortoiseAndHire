@@ -76,6 +76,7 @@ TortoiseAndHire/
 │   │   ├── llm.py               RepositoryLedger (app/llm's CallLedger over llm_calls) + build_llm_client()
 │   │   ├── judge.py             JudgeService — the resume judge over ready / review packets, best fit first (2.5b)
 │   │   ├── drafting.py          DraftService — read Greenhouse forms ahead; draft, fact-check, revise once (2.6)
+│   │   ├── review.py            ReviewService — the ranked queue + digest; my answer edits / approvals, applied, skip (2.7)
 │   │   └── health.py            readiness probe
 │   ├── sources/
 │   │   ├── base.py              JobSource Protocol, SourceQuery, BaseSource lifecycle
@@ -171,11 +172,12 @@ TortoiseAndHire/
 | `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
-| `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL |
+| `api/` | HTTP: routing, request/response schemas, auth, error mapping | `services/`, `schemas/`, `core/` | `db/repositories/`, `sources/`, `ingestion/` internals, raw SQL, `review/` |
+| `review/` | The laptop-only review page (2.7): HTML from the review service's cards, the localhost app (Host check, per-run token, CSP) | `services/`, `schemas/`, `core/`, FastAPI | `db/`, `models/`, `sources/`, `ingestion/`, `deduplication/`, `discovery/`; and `app/main.py` / `api/` must never import it (it is not part of the deployed app) |
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 13 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 16 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -339,6 +341,19 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 
 `scripts/draft.py` (`make draft`, `a="--fetch N"` (100) / `--limit N` (10 postings) / `--plan` / `--cover-letters` / `--retry-failed` / `--redraft` / `--show` / `--read` / `--json`) prints counts, cost and posting titles; answers only with `--show` (this run's) or `--read` (all stored) — they come from the resume.
 
+
+### `review/` + `services/review` (roadmap 2.7)
+
+The review queue and daily digest, as a page served on the laptop only (decided 2026-12-01: a local page over a static file or Excel, so answers can be edited and approved in place).
+
+| Piece | Interface |
+|---|---|
+| `services.review.ReviewService` | `queue(page, per_page) -> (cards, pages)` — packets that may still be applied to (`ready` / `review`), job not closed, not applied, not skipped, ranked by `fit_score × 0.5^(age_days / 30)` (age from `posted_at`, else `first_seen_at`), capped at the best 1,000 · `digest()` — queue size, new today (first seen since local midnight), answers to approve, applied today / in all, the last discovery run, the best new jobs · `applied()` · `skipped()` · `save_answer(draft_id, text, approve)` (saving without approving unapproves) · `revert_answer` · `mark_applied(job_id, applied)` → `write_application(via="review")` · `skip(job_id, reason)` / `unskip`. A `Card` carries the resume to use (`judged_resume` when the judge compared resumes, else the rules' pick) and the judge's reason, the eligibility findings, the apply link (the employer's ATS first — Greenhouse, Lever, Ashby, Workday — else the list's link), the posting excerpt and the drafts in form order. |
+| `db.repositories.review` | the ranked queue query, sizes, links, drafts, `set_answer`, skips, applied counts, the last discovery run. |
+| `review.server.create_app(service, token, port)` | `GET /` (digest on page 1 + 25 cards a page) · `GET /applied` · `GET /skipped` · `POST /api/answers/{id}` (`{text, approve}`) · `POST /api/answers/{id}/revert` · `POST /api/jobs/{id}/applied` (`{applied}`) · `POST /api/jobs/{id}/skip` (`{skip, reason}`). Guards: a `Host` other than `127.0.0.1:<port>` / `localhost:<port>` → 403 (DNS rebinding); every POST needs `X-Review-Token` (random per run, in the page's `<meta>`) → else 403; `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, a CSP allowing only the per-response script nonce. No docs / OpenAPI routes. |
+| `review.page` | pure: cards → HTML, every value escaped; CSS and JS from `review/static/`, inlined (nothing is fetched). |
+
+`scripts/review.py` (`make review`; `a="--port N"` / `--no-open` / `--digest`) prints the digest (counts and posting titles, never answers), serves on 127.0.0.1 (uvicorn, access log off) and opens the browser.
 ### `resume_choice/judge` + `profile/resume_text` + `services/judge` (roadmap 2.5b)
 
 | Piece | Contract |

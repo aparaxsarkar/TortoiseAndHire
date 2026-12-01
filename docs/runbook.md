@@ -307,6 +307,20 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   every first draft had 1–3 claims beyond the resume, and after the revision
   6 of 9 were ok. Questions on other ATSs are read when Phase 3 opens the
   form. Needs migration 0006 (`make migrate`).
+- **Review queue + daily digest** (roadmap 2.7) — `make review` prints today's
+  digest, serves the review page on http://127.0.0.1:8765/ (this laptop only)
+  and opens it; Ctrl-C stops it. The queue is the best 1,000 jobs that are
+  ready, not closed, not applied and not skipped, ranked by fit × freshness (a
+  posting's weight halves every 30 days). Each job shows the resume to use (and
+  the judge's reason), eligibility notes, the posting and an **Apply** link;
+  each drafted answer can be edited, **Saved**, **Approved** or **Reverted to
+  draft** — `make draft` never redrafts an answer you edited or approved. Then
+  **Mark applied** (recorded like an Excel / API edit, `updated_via=review`) or
+  **Skip** (with an optional reason); both can be undone from the Applied /
+  Skipped tabs. `make review a=--digest` prints the digest only. Needs
+  migration 0007 (`make migrate`). The page needs a token made at each start,
+  so a bookmarked tab stops working after a restart - reload it from the link
+  `make review` prints.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

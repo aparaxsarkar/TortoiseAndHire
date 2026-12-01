@@ -242,9 +242,12 @@ class DraftService:
             todo = [
                 c
                 for c in wanted
-                if c.question.key not in work.drafted
-                or (retry_failed and work.drafted[c.question.key] == AnswerStatus.FAILED.value)
-                or (redraft and work.versions.get(c.question.key) != self._version)
+                if c.question.key not in work.kept  # mine: edited or approved on the review page
+                and (
+                    c.question.key not in work.drafted
+                    or (retry_failed and work.drafted[c.question.key] == AnswerStatus.FAILED.value)
+                    or (redraft and work.versions.get(c.question.key) != self._version)
+                )
             ]
             if not todo:
                 continue

@@ -1,0 +1,102 @@
+"""The review page's HTML and the terminal digest, from made-up cards (roadmap 2.7)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from dataclasses import replace
+from typing import Any
+
+from app.review.page import _ago, list_page, queue_page
+from app.services.review import Card, Digest, DraftView, Finding
+from scripts.review import format_digest
+
+NOW = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
+
+
+def _draft(**kw: Any) -> DraftView:
+    base: dict[str, Any] = {
+        "id": uuid.uuid4(), "job_id": uuid.uuid4(), "question_key": "q", "label": "Why us?",
+        "kind": "essay", "required": True, "answer": "Because.", "final_answer": None,
+        "approved_at": None, "status": "ok", "details": {},
+    }  # fmt: skip
+    return DraftView(**{**base, **kw})
+
+
+CARD = Card(
+    job_id=uuid.uuid4(), rank=1, company="Acme", title="Intern", location=None,
+    posted=NOW - dt.timedelta(days=3), first_seen=NOW, fit_score=88, fit_band="strong",
+    resume="ml", resume_basis="judge", resume_reason="Strong on PyTorch.", eligibility="blocked",
+    findings=(Finding("citizenship", "note", "U.S. citizens only."),),
+    apply_url="https://x.example.com/1", apply_source="ashby", excerpt="About Acme.", drafts=(),
+)  # fmt: skip
+DIGEST = Digest(
+    now=NOW, queue_size=1_000, new_today=12, applied_today=1, applied_total=3, to_approve=7,
+    last_discovery=NOW - dt.timedelta(hours=2), last_discovery_status="success", new=[CARD],
+)  # fmt: skip
+
+
+def _page(*drafts: DraftView, **kw: Any) -> str:
+    card = replace(CARD, drafts=drafts, **kw)
+    return queue_page(DIGEST, [card], page=1, pages=3, token="t", nonce="n")
+
+
+def test_ages() -> None:
+    assert _ago(None, NOW) == "never"
+    assert _ago(NOW - dt.timedelta(minutes=5), NOW) == "5m ago"
+    assert _ago(NOW - dt.timedelta(hours=5), NOW) == "5h ago"
+    assert _ago(NOW + dt.timedelta(hours=1), NOW) == "0m ago"  # a clock skew isn't negative
+
+
+def test_the_card_shows_the_resume_why_the_notes_and_the_link() -> None:
+    page = _page()
+    assert "#1" in page and "location not given" in page and "posted 3d ago" in page
+    assert "fit 88 · strong" in page and "<b>ml</b> (judge)" in page
+    assert "Why ml: Strong on PyTorch." in page and "U.S. citizens only." in page
+    assert 'class="chip bad">eligibility: blocked' in page
+    assert 'href="https://x.example.com/1"' in page and "Apply on ashby" in page
+    assert 'rel="noopener noreferrer"' in page and "page 1 of 3" in page and "Next →" in page
+    assert "New today (best 1 of 12)" in page and "1,000" in page and "2h ago" in page
+    plain = _page(
+        eligibility="unchecked", apply_url=None, resume_reason=None, findings=(), excerpt=""
+    )
+    assert (
+        "eligibility: nothing stated" in plain and "no link" in plain and "<details>" not in plain
+    )
+
+
+def test_each_answer_says_where_it_stands() -> None:
+    flagged = _draft(
+        status="review", details={"unsupported": ["led a team"], "problems": ["too long"]}
+    )
+    assert "draft - check the flags" in _page(flagged)
+    assert "<li>led a team</li><li>too long</li>" in _page(flagged)
+    assert "Revert to draft" not in _page(flagged)
+    approved = _draft(final_answer="Mine.", approved_at=NOW, details={"unsupported": ["x"]})
+    page = _page(approved)
+    assert "approved ✓" in page and ">Mine.</textarea>" in page and "<li>x</li>" not in page
+    assert "Revert to draft" in page
+    assert "edited, not approved" in _page(_draft(final_answer="Mine."))
+    assert "no draft - write it yourself" in _page(_draft(status="failed", answer=None))
+    letter = _draft(kind="cover_letter", answer="Sincerely,\n[name]")
+    assert "· cover letter" in _page(letter) and '"[name]" is your name' in _page(letter)
+    assert "· optional" in _page(_draft(required=False))
+
+
+def test_empty_pages() -> None:
+    empty = queue_page(replace(DIGEST, new=[]), [], page=2, pages=2, token="t", nonce="n")
+    assert "Nothing in the queue" in empty and "← Previous" in empty and "Next" not in empty
+    assert 'class="tiles"' not in empty  # the digest is on page 1 only
+    assert "Nothing applied yet." in list_page("applied", [], NOW, token="t", nonce="n")
+    skipped = list_page("skipped", [replace(CARD, skipped_at=NOW)], NOW, token="t", nonce="n")
+    assert "skipped 0m ago" in skipped and "Back to the queue" in skipped
+    applied = list_page("applied", [replace(CARD, applied_at=NOW)], NOW, token="t", nonce="n")
+    assert "applied 0m ago" in applied and "Not applied after all" in applied
+
+
+def test_the_terminal_digest_names_postings_and_counts_never_answers() -> None:
+    text = format_digest(replace(DIGEST, new=[replace(CARD, drafts=(_draft(answer="SECRET"),))]))
+    assert "queue: 1,000 job(s) · new today 12 · answers to approve 7" in text
+    assert "applied: 1 today, 3 in all" in text and "(success)" in text
+    assert "88  Acme - Intern" in text and "SECRET" not in text
+    assert "none yet" in format_digest(replace(DIGEST, last_discovery=None, new=[]))

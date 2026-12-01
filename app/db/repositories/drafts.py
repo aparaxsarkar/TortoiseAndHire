@@ -47,6 +47,7 @@ class DraftWork:
     questions: list[dict[str, Any]]
     drafted: dict[str, str]  # question key -> status of the stored draft
     versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
+    kept: frozenset[str] = frozenset()  # question keys I edited or approved: never redrafted
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,16 +120,20 @@ class DraftRepository:
         ).all()
         drafted: dict[uuid.UUID, dict[str, str]] = {}
         versions: dict[uuid.UUID, dict[str, str]] = {}
-        for job_id, key, status, version in self.session.execute(
+        kept: dict[uuid.UUID, set[str]] = {}
+        for job_id, key, status, version, mine in self.session.execute(
             select(
                 AnswerDraft.job_id,
                 AnswerDraft.question_key,
                 AnswerDraft.status,
                 AnswerDraft.draft_version,
+                AnswerDraft.final_answer.is_not(None) | AnswerDraft.approved_at.is_not(None),
             )
         ).all():
             drafted.setdefault(job_id, {})[key] = status
             versions.setdefault(job_id, {})[key] = version
+            if mine:
+                kept.setdefault(job_id, set()).add(key)
         return [
             DraftWork(
                 job_id=row[0],
@@ -141,12 +146,13 @@ class DraftRepository:
                 questions=row[7],
                 drafted=drafted.get(row[0], {}),
                 versions=versions.get(row[0], {}),
+                kept=frozenset(kept.get(row[0], ())),
             )
             for row in rows
         ]
 
     def save(self, job_id: uuid.UUID, rows: Sequence[DraftRow]) -> None:
-        """Insert or replace each question's draft."""
+        """Insert or replace each question's draft - never one I edited or approved."""
         for row in rows:
             values = {
                 "label": row.label,
@@ -165,6 +171,7 @@ class DraftRepository:
                 stmt.on_conflict_do_update(
                     index_elements=["job_id", "question_key"],
                     set_={**values, "updated_at": func.now()},
+                    where=AnswerDraft.final_answer.is_(None) & AnswerDraft.approved_at.is_(None),
                 )
             )
 

@@ -1,8 +1,10 @@
 # Data model
 
-The schema as of migration 0006 (`migrations/versions/`: 0001 initial schema, 0002
+The schema as of migration 0007 (`migrations/versions/`: 0001 initial schema, 0002
 `target_scans`, 0003 `application_packets`, 0004 `llm_calls`, 0005 the resume judge's
-columns on `application_packets`, 0006 `application_forms` + `answer_drafts`).
+columns on `application_packets`, 0006 `application_forms` + `answer_drafts`, 0007 the
+review queue: my edits / approvals on `answer_drafts`, `queue_skips`, `updated_via`
+`review`).
 The ORM models are in `app/models/`; the enums and their `CHECK` helper are in
 `app/models/enums.py`. Constraint names follow the convention in `app/db/base.py`, so
 `alembic check` (models == migration) and the schema tests can rely on them.
@@ -21,6 +23,7 @@ erDiagram
     JOBS ||--o| APPLICATION_PACKETS : "prepared as"
     JOBS ||--o| APPLICATION_FORMS : "form read ahead"
     JOBS ||--o{ ANSWER_DRAFTS : "drafted answers"
+    JOBS ||--o| QUEUE_SKIPS : "skipped by me"
     JOBS |o--o{ LLM_CALLS : "costs"
     INGESTION_RUNS ||--o{ INGESTION_ERRORS : records
     INGESTION_RUNS |o--o{ SOURCE_POSTINGS : "last touched"
@@ -74,7 +77,7 @@ erDiagram
         text outcome "CHECK"
         text application_url "nullable, user override"
         int revision "bumped every write"
-        text updated_via "CHECK api|admin_ui|excel_import"
+        text updated_via "CHECK api|admin_ui|excel_import|review"
     }
     APPLICATION_PACKETS {
         uuid id PK
@@ -117,8 +120,15 @@ erDiagram
         jsonb details "claims + quotes, unsupported, problems, first round, revised"
         text resume_key
         text draft_version
+        text final_answer "nullable - my edit on the review page"
+        timestamptz approved_at "nullable - when I approved it"
         timestamptz created_at
         timestamptz updated_at
+    }
+    QUEUE_SKIPS {
+        uuid job_id PK "-> jobs, RESTRICT"
+        text reason "nullable, mine"
+        timestamptz skipped_at
     }
     LLM_CALLS {
         uuid id PK
@@ -193,6 +203,8 @@ erDiagram
 | `uq_application_forms_job_id` · `fk_application_forms_job_id_jobs` (`RESTRICT`) | `application_forms` | one stored form per job; only `DraftService` writes it |
 | `uq_answer_drafts_job_id_question_key` · `fk_answer_drafts_job_id_jobs` (`RESTRICT`) | `answer_drafts` | one draft per question — re-running never duplicates; only `DraftService` writes it |
 | `ck_answer_drafts_draft_status` · `ix_answer_drafts_status` | `answer_drafts` | `ok` / `review` / `failed` (mirrors `app.drafting.answers.AnswerStatus`); the review queue reads by status (2.7) |
+| `answer_drafts.final_answer` / `approved_at` | `answer_drafts` | mine (2.7): only `ReviewService` writes them, and `DraftService` never redrafts a question that has either (its upsert carries `WHERE final_answer IS NULL AND approved_at IS NULL`). The answer to send is `final_answer` when set |
+| `pk_queue_skips` · `fk_queue_skips_job_id_jobs` (`RESTRICT`) | `queue_skips` | a job I skipped on the review page; its own table so `prepare --refresh` (which rebuilds packets) can't undo it; only `ReviewService` writes it |
 | `fk_llm_calls_job_id_jobs` (`ON DELETE SET NULL`) | `llm_calls` | what was spent stays on the books when a job goes; only `RepositoryLedger` writes the table |
 | `uq_llm_calls_batch_id_custom_id` (partial, `batch_id IS NOT NULL`) | `llm_calls` | one ledger row per batch item — settling one can't touch another |
 | `ix_llm_calls_created_at` · `ix_llm_calls_cache_key` | `llm_calls` | the spend-cap sums and the response-cache lookup |

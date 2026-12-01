@@ -1,0 +1,116 @@
+"""The review page's web app: its guards, its pages and its actions (roadmap 2.7)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import AnswerDraft, Application, QueueSkip
+from app.review.server import TOKEN_HEADER, create_app
+from app.services.review import ReviewService
+from tests.integration.conftest import SessionFactory
+from tests.integration.services.test_review_service import NOW, _drafts, _job
+
+PORT = 8765
+TOKEN = "t0ken"
+GOOD = {TOKEN_HEADER: TOKEN}
+
+
+def _client(session_factory: SessionFactory, host: str = f"127.0.0.1:{PORT}") -> TestClient:
+    service = ReviewService(session_factory=session_factory, clock=lambda: NOW, queue_size=100_000)
+    return TestClient(create_app(service, token=TOKEN, port=PORT), base_url=f"http://{host}")
+
+
+def test_only_localhost_may_ask(session_factory: SessionFactory) -> None:
+    for host in ("evil.example.com", f"127.0.0.1:{PORT + 1}", "testserver"):
+        response = _client(session_factory, host).get("/")
+        assert response.status_code == 403 and "localhost only" in response.text
+    assert _client(session_factory, f"localhost:{PORT}").get("/").status_code == 200
+
+
+def test_the_queue_page_escapes_everything_and_locks_scripts_to_a_nonce(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session, fit=99, age_days=0, company="<script>alert(1)</script>")
+    _drafts(db_session, job, ("a",))
+    response = _client(session_factory).get("/")
+    page = response.text
+    assert response.status_code == 200
+    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;alert(1)" in page
+    nonce = re.search(r"script-src 'nonce-([^']+)'", response.headers["content-security-policy"])
+    assert nonce and f'<script nonce="{nonce.group(1)}">' in page
+    assert f'<meta name="review-token" content="{TOKEN}">' in page
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert "in the queue" in page and "Draft a." in page and "Apply on greenhouse" in page
+    assert _client(session_factory).get("/?page=999").status_code == 200
+
+
+def test_changes_need_the_token(db_session: Session, session_factory: SessionFactory) -> None:
+    job = _job(db_session, fit=99, age_days=0)
+    draft = _drafts(db_session, job, ("a",))["a"]
+    client = _client(session_factory)
+    body = {"text": "Mine.", "approve": True}
+    assert client.post(f"/api/answers/{draft}", json=body).status_code == 403
+    wrong = {TOKEN_HEADER: "nope"}
+    assert client.post(f"/api/answers/{draft}", json=body, headers=wrong).status_code == 403
+    assert client.post(f"/api/jobs/{job}/applied", json={}).status_code == 403
+    assert client.post(f"/api/jobs/{job}/skip", json={}).status_code == 403
+    assert client.post(f"/api/answers/{draft}/revert").status_code == 403
+    row = db_session.get(AnswerDraft, draft, populate_existing=True)
+    assert row is not None and row.final_answer is None
+
+
+def test_answers_applied_and_skipped_from_the_page(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session, fit=99, age_days=0)
+    other = _job(db_session, fit=98, age_days=0, company="Initech")
+    draft = _drafts(db_session, job, ("a",))["a"]
+    client = _client(session_factory)
+
+    ok = client.post(f"/api/answers/{draft}", json={"text": "Mine.", "approve": True}, headers=GOOD)
+    assert ok.status_code == 204
+    row = db_session.get(AnswerDraft, draft, populate_existing=True)
+    assert row is not None and row.final_answer == "Mine." and row.approved_at is not None
+    assert "Mine." in client.get("/").text and "approved ✓" in client.get("/").text
+    assert client.post(f"/api/answers/{draft}/revert", headers=GOOD).status_code == 204
+
+    empty = client.post(f"/api/answers/{draft}", json={"text": " "}, headers=GOOD)
+    assert empty.status_code == 400 and "empty" in empty.json()["detail"]
+    missing = client.post(f"/api/answers/{uuid.uuid4()}", json={"text": "x"}, headers=GOOD)
+    assert missing.status_code == 404
+    assert client.post(f"/api/answers/{uuid.uuid4()}/revert", headers=GOOD).status_code == 404
+    extra = client.post(f"/api/answers/{draft}", json={"text": "x", "bad": 1}, headers=GOOD)
+    assert extra.status_code == 422
+
+    assert (
+        client.post(f"/api/jobs/{job}/applied", json={"applied": True}, headers=GOOD).status_code
+        == 204
+    )
+    app = db_session.scalars(select(Application).where(Application.job_id == job)).one()
+    assert app.applied and app.updated_via == "review"
+    assert "Not applied after all" in client.get("/applied").text
+    unknown = client.post(f"/api/jobs/{uuid.uuid4()}/applied", json={}, headers=GOOD)
+    assert unknown.status_code == 404
+
+    skip = client.post(f"/api/jobs/{other}/skip", json={"reason": "no"}, headers=GOOD)
+    assert skip.status_code == 204 and db_session.get(QueueSkip, other) is not None
+    skipped_page = client.get("/skipped").text
+    assert "Initech" in skipped_page and "Back to the queue" in skipped_page
+    back = client.post(f"/api/jobs/{other}/skip", json={"skip": False}, headers=GOOD)
+    assert back.status_code == 204 and db_session.get(QueueSkip, other) is None
+    assert client.post(f"/api/jobs/{uuid.uuid4()}/skip", json={}, headers=GOOD).status_code == 404
+
+
+def test_empty_lists_say_so(session_factory: SessionFactory) -> None:
+    client = _client(session_factory)
+    assert (
+        "Nothing applied yet" in client.get("/applied").text
+        or "Not applied" in client.get("/applied").text
+    )
+    assert client.get("/skipped").status_code == 200

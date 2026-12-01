@@ -55,6 +55,7 @@ class UpdatedVia(str, enum.Enum):
     API = "api"
     ADMIN_UI = "admin_ui"
     EXCEL_IMPORT = "excel_import"
+    REVIEW = "review"  # the laptop's review page (roadmap 2.7, ADR-0011 addendum 2026-12-01)
 
 
 class PacketStatus(str, enum.Enum):

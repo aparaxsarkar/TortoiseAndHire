@@ -16,6 +16,7 @@ from app.models.ingestion_error import IngestionError
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
 from app.models.llm_call import LlmCall
+from app.models.queue_skip import QueueSkip
 from app.models.source import Source
 from app.models.source_posting import SourcePosting
 from app.models.target_scan import TargetScan
@@ -33,6 +34,7 @@ __all__ = [
     "IngestionRun",
     "Job",
     "LlmCall",
+    "QueueSkip",
     "Source",
     "SourcePosting",
     "TargetScan",

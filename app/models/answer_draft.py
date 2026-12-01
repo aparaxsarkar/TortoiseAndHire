@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import Any
 
 from sqlalchemy import Boolean, ForeignKey, Index, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import Uuid
+from sqlalchemy.types import TIMESTAMP, Uuid
 
 from app.db.base import Base, TimestampMixin
 from app.models.enums import DraftStatus, enum_check
@@ -21,6 +22,11 @@ class AnswerDraft(Base, TimestampMixin):
     problem - `details` says what), `failed` (no usable draft). `answer` is
     drafted from the applicant's resume, so this table lives only in the
     laptop's database. `[name]` in a cover letter is filled in at fill time.
+
+    `final_answer` and `approved_at` are mine (roadmap 2.7, migration 0007),
+    written only by `services/review.py`: the text as I edited it on the review
+    page, and when I approved it. The answer to send is `final_answer` when set,
+    else `answer`. Drafting never redrafts a question I edited or approved.
     """
 
     __tablename__ = "answer_drafts"
@@ -43,3 +49,5 @@ class AnswerDraft(Base, TimestampMixin):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     resume_key: Mapped[str] = mapped_column(Text, nullable=False)
     draft_version: Mapped[str] = mapped_column(Text, nullable=False)
+    final_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[dt.datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

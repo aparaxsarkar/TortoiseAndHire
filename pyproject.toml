@@ -88,7 +88,7 @@ root_packages = ["app"]
 name = "Layers: api -> services -> ingestion -> (deduplication|discovery|exports) -> db.repositories -> models"
 type = "layers"
 layers = [
-  "app.api",
+  "app.api | app.review",
   "app.services",
   "app.ingestion",
   "app.deduplication | app.discovery | app.exports",
@@ -202,6 +202,19 @@ name = "models/ and db/repositories/ never import services or api (write-ownersh
 type = "forbidden"
 source_modules = ["app.models", "app.db.repositories"]
 forbidden_modules = ["app.services", "app.api", "app.sources", "app.ingestion"]
+
+[[tool.importlinter.contracts]]
+name = "review/ is the laptop-only page: the deployed app never imports it, and it reaches data only through services (roadmap 2.7)"
+type = "forbidden"
+source_modules = ["app.main", "app.api"]
+forbidden_modules = ["app.review"]
+
+[[tool.importlinter.contracts]]
+name = "review/ reaches the db, sources and ingestion only through a service"
+type = "forbidden"
+source_modules = ["app.review"]
+forbidden_modules = ["app.db", "app.models", "app.sources", "app.ingestion", "app.deduplication", "app.discovery"]
+allow_indirect_imports = "true"
 
 [[tool.importlinter.contracts]]
 name = "api/ never imports the db, sources, or ingestion internals directly"

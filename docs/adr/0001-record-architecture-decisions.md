@@ -60,6 +60,7 @@ so got its own numbered ADR instead of quietly editing ADR-0011:
 | Discovery breadth (2026-11-26) | Boards are discovered from public community lists (SimplifyJobs, HN "Who is hiring?") and checked against their own APIs; a `simplify` source adds postings that live off the four ATSs. Aggregators (LinkedIn, Wellfound) stay out. New **ADR-0015**. |
 | What may leave the laptop (2026-11-28) | Personal data goes only to the AI provider's API and to employers' application forms. The AI sees the resume chosen for that job with contact details removed — never the master resume, never `profile.yml`. Resume judge, then drafting with the winner; per-job tailoring deferred. See the ADR-0014 addendum. |
 | My own notes for the drafter (2026-11-30) | `about-me.md` (private folder, no contact details) is sent with drafting calls only, never the judge; a motive or lesson in a drafted answer must be quotable from it or the resume. See the ADR-0014 addendum of 2026-11-30. |
+| The review page, a third application writer (2026-12-01) | A laptop-only page (`app/review/`, 127.0.0.1, a per-run token, never imported by the deployed app) marks jobs applied through `write_application(via="review")`; my answer edits / approvals and skips are kept off `applications` (`answer_drafts`, `queue_skips`). See the ADR-0011 addendum. |
 
 Still deferred: cross-source dedup suggestions (would get ADR-0007), a minimal React frontend,
 `GET /sources`.

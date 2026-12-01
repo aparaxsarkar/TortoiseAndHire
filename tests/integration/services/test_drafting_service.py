@@ -520,3 +520,21 @@ def test_notes_that_failed_the_contact_check_stop_the_service(
     unsafe = RedactedResume("x", 0, (), ("still contains personal.email",))
     with pytest.raises(ValueError, match="still contains personal.email"):
         _service(session_factory, notes=unsafe)
+
+
+def test_an_answer_i_edited_or_approved_is_never_redrafted(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    _service(session_factory, _model()).fetch_forms(limit=10_000)
+    _service(session_factory, _model()).run(limit=10_000)
+    why = _drafts(db_session, job)["q_why"]
+    why.final_answer = "My own words."
+    db_session.flush()
+
+    provider = _model(draft=lambda ids: dict.fromkeys(ids, "Redrafted."))
+    service = _service(session_factory, provider, notes=NOTES)  # a new version: all are stale
+    service.run(limit=10_000, redraft=True)
+    why = _drafts(db_session, job)["q_why"]
+    assert (why.answer, why.final_answer) == ("I built a Python service.", "My own words.")
+    assert not provider.sent  # the only drafted question is mine now: nothing to send

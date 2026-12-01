@@ -1,0 +1,219 @@
+"""HTML for the review page: pure functions from the service's cards to a page.
+
+Every value is escaped; the page loads nothing from anywhere else (inline CSS,
+one inline script allowed by a per-response nonce). The script sends changes
+with the per-run token in a header the server checks.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Sequence
+from html import escape
+from pathlib import Path
+
+from app.services.review import Card, Digest, DraftView
+
+_STATIC = Path(__file__).parent / "static"
+_CSS = (_STATIC / "review.css").read_text(encoding="utf-8")
+_JS = (_STATIC / "review.js").read_text(encoding="utf-8")
+
+
+_TABS = (
+    ("queue", "/", "Queue"),
+    ("applied", "/applied", "Applied"),
+    ("skipped", "/skipped", "Skipped"),
+)
+
+
+def _ago(when: dt.datetime | None, now: dt.datetime) -> str:
+    if when is None:
+        return "never"
+    seconds = max(0.0, (now - when).total_seconds())
+    if seconds < 3_600:
+        return f"{int(seconds // 60)}m ago"
+    if seconds < 86_400:
+        return f"{int(seconds // 3_600)}h ago"
+    return f"{int(seconds // 86_400)}d ago"
+
+
+def _eligibility_chip(card: Card) -> str:
+    kind = {"ok": "ok", "unverified": "warn", "unchecked": "", "blocked": "bad"}.get(
+        card.eligibility, ""
+    )
+    label = {"unchecked": "eligibility: nothing stated"}.get(
+        card.eligibility, f"eligibility: {card.eligibility}"
+    )
+    return f'<span class="chip {kind}">{escape(label)}</span>'
+
+
+def _draft(d: DraftView) -> str:
+    text = d.final_answer if d.final_answer is not None else (d.answer or "")
+    if d.approved_at is not None:
+        state = "approved ✓"
+    elif d.final_answer is not None:
+        state = "edited, not approved"
+    elif d.status == "review":
+        state = "draft - check the flags"
+    elif d.status == "failed":
+        state = "no draft - write it yourself"
+    else:
+        state = "draft"
+    flags = [*d.details.get("unsupported", []), *d.details.get("problems", [])]
+    flag_html = ""
+    if flags and d.approved_at is None:
+        items = "".join(f"<li>{escape(str(f))}</li>" for f in flags)
+        flag_html = (
+            f'<ul class="flags" title="Not found in your resume, notes or the posting">{items}</ul>'
+        )
+    hint = ""
+    if "[name]" in text:
+        hint = ' <span class="count">· "[name]" is your name - fill it in when you paste</span>'
+    revert = (
+        '<button data-act="revert">Revert to draft</button>'
+        if d.final_answer is not None or d.approved_at is not None
+        else ""
+    )
+    kind = (
+        "cover letter" if d.kind == "cover_letter" else ("required" if d.required else "optional")
+    )
+    return (
+        f'<div class="answer" data-id="{d.id}">'
+        f'<div class="q">{escape(d.label)} <span class="count">· {escape(kind)}</span></div>'
+        f"{flag_html}"
+        f'<textarea aria-label="{escape(d.label)}">{escape(text)}</textarea>'
+        f'<div class="row"><span class="count wc"></span>'
+        f'<span class="count state">{escape(state)}</span>{hint}'
+        f'<span class="actions"><button data-act="copy">Copy</button>{revert}'
+        f'<button data-act="save">Save</button>'
+        f'<button class="primary" data-act="approve">Approve</button></span></div></div>'
+    )
+
+
+def _card(card: Card, now: dt.datetime, mode: str) -> str:
+    rank = f'<span class="rank">#{card.rank}</span>' if card.rank else ""
+    meta = [card.location or "location not given", f"posted {_ago(card.posted, now)}"]
+    if mode == "applied" and card.applied_at:
+        meta.append(f"applied {_ago(card.applied_at, now)}")
+    if mode == "skipped" and card.skipped_at:
+        meta.append(f"skipped {_ago(card.skipped_at, now)}")
+    chips = [
+        f'<span class="chip">fit {card.fit_score} · {escape(card.fit_band)}</span>',
+        f'<span class="chip">resume: <b>{escape(card.resume)}</b> '
+        f"({escape(card.resume_basis)})</span>",
+        _eligibility_chip(card),
+    ]
+    if card.drafts:
+        waiting = card.to_approve
+        chips.append(
+            f'<span class="chip {"warn" if waiting else "ok"}">'
+            f"{len(card.drafts)} answer(s), {waiting} to approve</span>"
+        )
+    apply = (
+        f'<a class="btn primary" href="{escape(card.apply_url)}" target="_blank" '
+        f'rel="noopener noreferrer">Apply on {escape(card.apply_source or "site")} ↗</a>'
+        if card.apply_url
+        else '<span class="count">no link</span>'
+    )
+    if mode == "queue":
+        buttons = (
+            '<button data-act="applied">Mark applied</button><button data-act="skip">Skip</button>'
+        )
+    elif mode == "applied":
+        buttons = '<button data-act="unapply">Not applied after all</button>'
+    else:
+        buttons = '<button data-act="unskip">Back to the queue</button>'
+    why = ""
+    if card.resume_reason:
+        why = f'<div class="quote">Why {escape(card.resume)}: {escape(card.resume_reason)}</div>'
+    notes = "".join(
+        f'<div class="quote"><b>{escape(f.family.replace("_", " "))}</b> '
+        f"({escape(f.verdict)}): {escape(f.quote)}</div>"
+        for f in card.findings
+    )
+    details = ""
+    if why or notes or card.excerpt:
+        excerpt = f'<div class="excerpt">{escape(card.excerpt)}</div>' if card.excerpt else ""
+        summary = "<summary>Resume choice, eligibility notes, the posting</summary>"
+        details = f"<details>{summary}{why}{notes}{excerpt}</details>"
+    drafts = "".join(_draft(d) for d in card.drafts) if mode == "queue" else ""
+    return (
+        f'<article class="card" id="job-{card.job_id}" data-id="{card.job_id}">'
+        f'<div class="top"><div><h3>{rank}{escape(card.company)} · {escape(card.title)}</h3>'
+        f'<div class="meta">{escape(" · ".join(meta))}</div></div>'
+        f'<div class="actions">{apply}{buttons}</div></div>'
+        f'<div class="chips">{"".join(chips)}</div>{details}{drafts}</article>'
+    )
+
+
+def _shell(title: str, tab: str, body: str, *, token: str, nonce: str) -> str:
+    nav = "".join(
+        f'<a href="{href}" class="{"on" if key == tab else ""}">{label}</a>'
+        for key, href, label in _TABS
+    )
+    return (
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        '<meta name=viewport content="width=device-width,initial-scale=1">'
+        f'<meta name="review-token" content="{escape(token)}">'
+        f"<title>{escape(title)}</title><style>{_CSS}</style></head><body>"
+        f'<header><div class="bar"><strong>TortoiseAndHire</strong><nav>{nav}</nav></div></header>'
+        f'<main>{body}</main><div class="toast" id="toast"></div>'
+        f'<script nonce="{escape(nonce)}">{_JS}</script></body></html>'
+    )
+
+
+def _digest(d: Digest) -> str:
+    tiles = [
+        (f"{d.queue_size:,}", "in the queue"),
+        (f"{d.new_today:,}", "new today"),
+        (f"{d.to_approve:,}", "answers to approve"),
+        (f"{d.applied_today:,} / {d.applied_total:,}", "applied today / in all"),
+        (_ago(d.last_discovery, d.now), f"last discovery ({d.last_discovery_status or '-'})"),
+    ]
+    tile_html = "".join(
+        f'<div class="tile"><b>{escape(v)}</b><span>{escape(k)}</span></div>' for v, k in tiles
+    )
+    new = ""
+    if d.new:
+        items = "".join(
+            f"<li>{escape(c.company)} · {escape(c.title)} "
+            f"<span class='count'>fit {c.fit_score}</span>"
+            + (
+                f' · <a href="{escape(c.apply_url)}" target="_blank" '
+                'rel="noopener noreferrer">apply ↗</a>'
+                if c.apply_url
+                else ""
+            )
+            + "</li>"
+            for c in d.new
+        )
+        more = f" (best {len(d.new)} of {d.new_today})" if d.new_today > len(d.new) else ""
+        new = f'<section class="new"><h2>New today{more}</h2><ul>{items}</ul></section>'
+    return f'<div class="tiles">{tile_html}</div>{new}'
+
+
+def queue_page(
+    digest: Digest, cards: Sequence[Card], *, page: int, pages: int, token: str, nonce: str
+) -> str:
+    body = _digest(digest) if page == 1 else ""
+    if cards:
+        body += "".join(_card(c, digest.now, "queue") for c in cards)
+    else:
+        body += (
+            '<p class="empty">Nothing in the queue. '
+            "Run <code>make prepare</code> after discovery.</p>"
+        )
+    prev = f'<a class="btn" href="/?page={page - 1}">← Previous</a>' if page > 1 else ""
+    nxt = f'<a class="btn" href="/?page={page + 1}">Next →</a>' if page < pages else ""
+    body += f'<div class="pager">{prev}<span class="count">page {page} of {pages}</span>{nxt}</div>'
+    return _shell("Review queue", "queue", body, token=token, nonce=nonce)
+
+
+def list_page(mode: str, cards: Sequence[Card], now: dt.datetime, *, token: str, nonce: str) -> str:
+    title = "Applied" if mode == "applied" else "Skipped"
+    body = (
+        "".join(_card(c, now, mode) for c in cards)
+        if cards
+        else f'<p class="empty">Nothing {title.lower()} yet.</p>'
+    )
+    return _shell(title, mode, body, token=token, nonce=nonce)

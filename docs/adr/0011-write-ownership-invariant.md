@@ -61,3 +61,15 @@ from ordinary application-field changes so it can't hide inside one. `dedup_key`
 touched. Every other write path (the API `PATCH`, ingestion) is exactly as before this
 addendum. See ADR-0013 for the full reasoning and the accepted limitations (no revision
 lock on these fields; a later real re-ingestion can still overwrite the correction).
+
+## Addendum — 2026-12-01: a third application writer, the laptop's review page
+
+The review page (roadmap 2.7, `app/review/`, served on 127.0.0.1 only and never part of
+the deployed app) marks a job applied or not applied. It writes `applications` only
+through `write_application(..., via="review")` with an `ApplicationPatch` - the same
+path, the same revision bump, a new `updated_via` value (`review`, migration 0007). It
+never touches a canonical field. The page's other decisions are kept out of
+`applications`: my edits and approvals of drafted answers live on `answer_drafts`
+(`final_answer`, `approved_at`), and skipped jobs in `queue_skips`, each written only by
+`ReviewService`. Phase 3's apply worker will be the fourth writer (`autoapply`), by the
+same route.

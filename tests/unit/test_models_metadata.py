@@ -21,6 +21,7 @@ TABLES = {
     "llm_calls",
     "application_forms",
     "answer_drafts",
+    "queue_skips",
 }
 
 
