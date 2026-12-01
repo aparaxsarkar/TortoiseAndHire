@@ -357,6 +357,11 @@ class DraftService:
                     flagged,
                     job.resume.text,
                     self._notes,
+                    others={
+                        call.ids[q].question.label: text
+                        for q, text in drafts.items()
+                        if q not in flagged and text
+                    },
                 )
                 texts = parse_draft(
                     self._ok(self._call(revision.request, job, report)), list(revision.ids)

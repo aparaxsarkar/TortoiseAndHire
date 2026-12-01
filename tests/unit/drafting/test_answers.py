@@ -312,3 +312,33 @@ def test_a_motive_quoted_from_the_notes_is_supported_and_a_made_up_one_is_not() 
     assert result.unsupported == ("liked circuits", "enjoys robots")  # 10 is in the notes
     without = ground(answer, WHY, claims[:1], resume=RESUME, posting=POSTING.excerpt)
     assert without.unsupported == ("enjoys fixing messy processes", "the number 10")
+
+
+def test_the_drafter_is_told_to_stay_on_the_question_and_not_repeat_itself() -> None:
+    system = draft_request(POSTING, [WHY], RESUME, NOTES).request.system
+    assert "Every sentence answers the question that was asked" in system
+    assert "appears at most once" in system and "Never present this job as your first" in system
+    assert "proudest, best, favourite" in system and "A cover letter is about you" in system
+    assert "new graduate" not in system
+    assert "rankings of their own work" in CHECK_INSTRUCTIONS
+
+
+def test_a_revision_sees_the_other_answers_so_it_does_not_repeat_them() -> None:
+    limited = _c("Tell us about a project. (100 words max)")
+    revision = revise_request(
+        POSTING,
+        {"Q2": limited},
+        {"Q2": "Too long."},
+        {"Q2": ["120 words, the limit is 100"]},
+        RESUME,
+        NOTES,
+        others={"Why Acme?": "I enjoy turning messy processes into systems."},
+    )
+    prompt = revision.request.prompt
+    assert "Remove rather than replace" in prompt
+    assert (
+        "<other_answers>\n<answer>\n<question>Why Acme?</question>\n"
+        "I enjoy turning messy processes into systems.\n</answer>\n</other_answers>"
+    ) in prompt
+    alone = revise_request(POSTING, {"Q2": limited}, {"Q2": "x"}, {"Q2": ["y"]}, RESUME)
+    assert "<other_answers>" not in alone.request.prompt
