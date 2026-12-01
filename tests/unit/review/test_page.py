@@ -53,10 +53,12 @@ def test_the_card_shows_the_resume_why_the_notes_and_the_link() -> None:
     assert "#1" in page and "location not given" in page and "posted 3d ago" in page
     assert "fit 88 · strong" in page and "<b>ml</b> (judge)" in page
     assert "Why ml: Strong on PyTorch." in page and "U.S. citizens only." in page
-    assert 'class="chip bad">eligibility: blocked' in page
+    assert 'doesn&#x27;t meet">eligibility: blocked' in page
     assert 'href="https://x.example.com/1"' in page and "Apply on ashby" in page
     assert 'rel="noopener noreferrer"' in page and "page 1 of 3" in page and "Next →" in page
     assert "New today (best 1 of 12)" in page and "1,000" in page and "2h ago" in page
+    assert "Nothing is submitted for you yet" in page and 'id="undo"' in page
+    assert 'title="A requirement your profile doesn&#x27;t meet"' in page
     plain = _page(
         eligibility="unchecked", apply_url=None, resume_reason=None, findings=(), excerpt=""
     )
@@ -81,6 +83,8 @@ def test_each_answer_says_where_it_stands() -> None:
     letter = _draft(kind="cover_letter", answer="Sincerely,\n[name]")
     assert "· cover letter" in _page(letter) and '"[name]" is your name' in _page(letter)
     assert "· optional" in _page(_draft(required=False))
+    assert "2 drafted answer(s) · 1 not approved yet" in _page(_draft(), approved)
+    assert "1 drafted answer(s) · all approved" in _page(approved)
 
 
 def test_empty_pages() -> None:

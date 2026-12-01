@@ -44,7 +44,14 @@ def _eligibility_chip(card: Card) -> str:
     label = {"unchecked": "eligibility: nothing stated"}.get(
         card.eligibility, f"eligibility: {card.eligibility}"
     )
-    return f'<span class="chip {kind}">{escape(label)}</span>'
+    tips = {
+        "ok": "Citizenship, clearance and sponsorship requirements match your profile",
+        "unchecked": "The posting states no citizenship, clearance or sponsorship requirement",
+        "unverified": "A requirement your profile can't confirm - see the eligibility notes",
+        "blocked": "A requirement your profile doesn't meet",
+    }
+    tip = escape(tips.get(card.eligibility, ""))
+    return f'<span class="chip {kind}" title="{tip}">{escape(label)}</span>'
 
 
 def _draft(d: DraftView) -> str:
@@ -106,8 +113,11 @@ def _card(card: Card, now: dt.datetime, mode: str) -> str:
     if card.drafts:
         waiting = card.to_approve
         chips.append(
-            f'<span class="chip {"warn" if waiting else "ok"}">'
-            f"{len(card.drafts)} answer(s), {waiting} to approve</span>"
+            f'<span class="chip {"warn" if waiting else "ok"}" title="Answers drafted for this '
+            f"form's open questions. Approve one once you have read it and it says what you "
+            f'want.">{len(card.drafts)} drafted answer(s) · '
+            + (f"{waiting} not approved yet" if waiting else "all approved")
+            + "</span>"
         )
     apply = (
         f'<a class="btn primary" href="{escape(card.apply_url)}" target="_blank" '
@@ -117,7 +127,9 @@ def _card(card: Card, now: dt.datetime, mode: str) -> str:
     )
     if mode == "queue":
         buttons = (
-            '<button data-act="applied">Mark applied</button><button data-act="skip">Skip</button>'
+            '<button data-act="applied" title="Click after you have submitted the application '
+            'yourself">Mark applied</button>'
+            '<button data-act="skip" title="Take it out of the queue">Skip</button>'
         )
     elif mode == "applied":
         buttons = '<button data-act="unapply">Not applied after all</button>'
@@ -158,6 +170,8 @@ def _shell(title: str, tab: str, body: str, *, token: str, nonce: str) -> str:
         f"<title>{escape(title)}</title><style>{_CSS}</style></head><body>"
         f'<header><div class="bar"><strong>TortoiseAndHire</strong><nav>{nav}</nav></div></header>'
         f'<main>{body}</main><div class="toast" id="toast"></div>'
+        '<div class="undo" id="undo" role="status"><span></span>'
+        '<button type="button">Undo</button></div>'
         f'<script nonce="{escape(nonce)}">{_JS}</script></body></html>'
     )
 
@@ -189,7 +203,13 @@ def _digest(d: Digest) -> str:
         )
         more = f" (best {len(d.new)} of {d.new_today})" if d.new_today > len(d.new) else ""
         new = f'<section class="new"><h2>New today{more}</h2><ul>{items}</ul></section>'
-    return f'<div class="tiles">{tile_html}</div>{new}'
+    how = (
+        '<p class="how">Nothing is submitted for you yet - the auto-filler is Phase 3. '
+        "For each job: <b>Apply ↗</b> opens the employer's form; fill it in with the resume "
+        "named on the card and the answers below it (Copy), submit it there, then click "
+        "<b>Mark applied</b> here. <b>Approve</b> records that you have checked an answer.</p>"
+    )
+    return f'<div class="tiles">{tile_html}</div>{how}{new}'
 
 
 def queue_page(

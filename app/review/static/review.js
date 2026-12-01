@@ -6,6 +6,18 @@ async function send(path, body){
     'X-Review-Token':TOKEN},body:JSON.stringify(body||{})});
   if(!r.ok){let m='failed';try{m=(await r.json()).detail||m}catch(e){} toast(m); throw new Error(m);}
 }
+let undoAction=null, undoTimer=null;
+function offerUndo(msg, action){
+  const u=document.getElementById('undo');
+  u.querySelector('span').textContent=msg; undoAction=action;
+  u.classList.add('on'); clearTimeout(undoTimer);
+  undoTimer=setTimeout(()=>{u.classList.remove('on'); undoAction=null;},10000);
+}
+document.querySelector('#undo button').addEventListener('click', async ()=>{
+  const action=undoAction; undoAction=null; clearTimeout(undoTimer);
+  document.getElementById('undo').classList.remove('on');
+  if(action){ try{ await action(); toast('Undone'); }catch(err){} }
+});
 function words(s){return (s.trim().match(/\S+/g)||[]).length}
 document.querySelectorAll('textarea').forEach(ta=>{
   const c=ta.closest('.answer').querySelector('.wc');
@@ -27,14 +39,23 @@ document.addEventListener('click', async e=>{
       await send('/api/answers/'+ans.dataset.id+'/revert'); location.reload();
     } else if(act==='copy'){
       await navigator.clipboard.writeText(ans.querySelector('textarea').value); toast('Copied');
-    } else if(act==='applied'||act==='unapply'){
-      await send('/api/jobs/'+card.dataset.id+'/applied',{applied:act==='applied'});
-      card.classList.add('gone'); toast(act==='applied'?'Marked applied':'Back in the queue');
+    } else if(act==='applied'){
+      const path='/api/jobs/'+card.dataset.id+'/applied';
+      await send(path,{applied:true}); card.classList.add('gone');
+      offerUndo('Marked applied: '+card.querySelector('h3').textContent, async ()=>{
+        await send(path,{applied:false}); card.classList.remove('gone');
+      });
+    } else if(act==='unapply'){
+      await send('/api/jobs/'+card.dataset.id+'/applied',{applied:false});
+      card.classList.add('gone'); toast('Back in the queue');
     } else if(act==='skip'){
       const reason=prompt('Skip this job? Optional: why (only for you).','');
       if(reason===null) return;
-      await send('/api/jobs/'+card.dataset.id+'/skip',{skip:true,reason:reason});
-      card.classList.add('gone'); toast('Skipped');
+      const path='/api/jobs/'+card.dataset.id+'/skip';
+      await send(path,{skip:true,reason:reason}); card.classList.add('gone');
+      offerUndo('Skipped: '+card.querySelector('h3').textContent, async ()=>{
+        await send(path,{skip:false}); card.classList.remove('gone');
+      });
     } else if(act==='unskip'){
       await send('/api/jobs/'+card.dataset.id+'/skip',{skip:false});
       card.classList.add('gone'); toast('Back in the queue');
