@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import datetime as dt
+import stat
 import uuid
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
+
+import httpx
+import respx
 
 from app.review.page import _ago, list_page, queue_page
 from app.services.review import Card, Digest, DraftView, Finding
-from scripts.review import format_digest
+from scripts.review import already_running, format_digest, review_token
 
 NOW = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
 
@@ -104,3 +109,26 @@ def test_the_terminal_digest_names_postings_and_counts_never_answers() -> None:
     assert "applied: 1 today, 3 in all" in text and "(success)" in text
     assert "88  Acme - Intern" in text and "SECRET" not in text
     assert "none yet" in format_digest(replace(DIGEST, last_discovery=None, new=[]))
+
+
+def test_the_token_is_made_once_kept_private_and_reused(tmp_path: Path) -> None:
+    token = review_token(tmp_path)
+    path = tmp_path / ".review-token"
+    assert len(token) >= 32 and path.read_text() == token
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert review_token(tmp_path) == token  # a restart keeps open tabs working
+    path.write_text("short")
+    assert review_token(tmp_path) not in {token, "short"}
+
+
+@respx.mock
+def test_a_page_already_running_is_recognised() -> None:
+    route = respx.get("http://127.0.0.1:8765/ping")
+    route.mock(return_value=httpx.Response(200, json={"app": "tortoiseandhire-review"}))
+    assert already_running(8765) == "ours"
+    route.mock(return_value=httpx.Response(200, json={"app": "something else"}))
+    assert already_running(8765) == "other"
+    route.mock(return_value=httpx.Response(404, text="not json"))
+    assert already_running(8765) == "other"
+    route.mock(side_effect=httpx.ConnectError("refused"))
+    assert already_running(8765) is None

@@ -28,6 +28,10 @@
 - **2.7 done** (2026-12-01): `make review` — the review page on this laptop:
   digest, the best 1,000 jobs by fit × freshness, answers to edit / approve,
   apply links, applied / skip.
+- Since 2026-12-01 the judge, the form reader and the drafter work in the
+  queue's order (fit × freshness) and skip jobs I applied to or skipped, or
+  that closed. When the pipeline is built, applying starts from freshly
+  fetched jobs rather than this backlog (my plan, 2026-12-01).
 - **Next: 2.8** (needs a distinct ML resume and my labels), then Phase 3.
   Whether Haiku is a good
   enough judge is measured in **2.8**.
@@ -154,7 +158,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py` | 2.8 (the judge's test needs resumes that differ) |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
-| Optional cover letters: draft them? 96 of the 150 best-fit Greenhouse forms have an optional one (2 required). ≈ $0.06 each, ≈ $50 for the Greenhouse backlog, then a few a day; recruiters often skip them | 2.7 (decide with the queue in hand) |
+| Optional cover letters: draft them? 96 of the 150 best-fit Greenhouse forms have an optional one (2 required). ≈ $0.06 each, ≈ $50 for the Greenhouse backlog, then a few a day; recruiters often skip them. **Not now** (2026-12-01): decide once the pipeline is fully built — by then applying starts from freshly fetched jobs, not this week-old backlog, so it'd cost a few a day, not $50 | 3.6 (with the pipeline built) |
 | Master resume in an editable source format (LaTeX / Word / JSON) for tailoring — only if 4.2 comes back | 4.2 |
 
 ## Follow-ups (small, none blocks the next step)
@@ -168,7 +172,6 @@ with what was sent, so callback rates can be measured per resume / source.
 | `judge` isn't scheduled | Same as `prepare` (below): run `make judge` by hand after `make prepare` until the launchd privacy block (3.7) is solved |
 | Packets aren't rebuilt when a posting's text changes | A re-ingested posting with a new description keeps its packet; `--refresh` only reacts to rule versions. Rebuild on `source_postings.content_hash` change if it matters |
 | A stored form isn't re-read | `application_forms` is read once per posting; an employer editing the form later isn't noticed. Phase 3 reads the live form before filling anyway — compare there and redraft changed questions |
-| Drafting follows fit, the queue follows fit × freshness | `make judge` / `make draft` work best fit first, so the queue's top page (fresher jobs) has few drafted answers yet (6 on page 1 on 2026-12-01). Order judge / draft / form reads by the queue's rank |
 | The digest isn't pushed | It shows when I open the page or run `make review a=--digest`. A morning macOS notification needs launchd, which hits the same privacy block as 3.7 |
 | Drafting isn't scheduled | Like `prepare` and `judge`: run `make draft` by hand until the launchd privacy block (3.7) is solved |
 | Most first drafts overreach | Every first draft had 1–3 claims beyond the resume; the revision round fixes about two thirds. If review stays heavy, try the drafter at effort `high`, or giving it the resume as numbered lines to cite — measure on the same postings |

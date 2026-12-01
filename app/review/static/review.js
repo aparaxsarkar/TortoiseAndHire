@@ -2,8 +2,14 @@ const TOKEN = document.querySelector('meta[name="review-token"]').content;
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;
 t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1800);}
 async function send(path, body){
-  const r = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',
-    'X-Review-Token':TOKEN},body:JSON.stringify(body||{})});
+  let r;
+  try{
+    r = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',
+      'X-Review-Token':TOKEN},body:JSON.stringify(body||{})});
+  }catch(err){
+    toast('Not saved - the review page is not running. Start make review, then try again.');
+    throw err;
+  }
   if(!r.ok){let m='failed';try{m=(await r.json()).detail||m}catch(e){} toast(m); throw new Error(m);}
 }
 let undoAction=null, undoTimer=null;

@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app.db.repositories.queue_order import rank, still_wanted
 from app.models import ApplicationPacket, Job
 from app.models.enums import JudgeStatus, PacketStatus, values
 
@@ -152,7 +153,8 @@ class ApplicationPacketRepository:
         return bool(result.rowcount)  # type: ignore[attr-defined]
 
     def to_judge(self, version: str, *, limit: int, retry_failed: bool = False) -> list[JudgeWork]:
-        """Packets not judged under `version` yet, best fit first.
+        """Packets not judged under `version` yet, in the queue's order (fit x freshness),
+        leaving out jobs that closed or that I applied to or skipped.
 
         A packet whose judging failed under this version waits for `retry_failed`
         (a refusal or an unusable answer would most likely fail again).
@@ -172,8 +174,8 @@ class ApplicationPacketRepository:
                 packet.fit_score,
             )
             .join(packet, packet.job_id == Job.id)
-            .where(packet.status.in_(JUDGEABLE), waiting)
-            .order_by(packet.fit_score.desc(), Job.id)
+            .where(packet.status.in_(JUDGEABLE), waiting, still_wanted())
+            .order_by(rank().desc(), Job.id)
             .limit(limit)
         ).all()
         return [JudgeWork(*row) for row in rows]

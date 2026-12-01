@@ -1,7 +1,7 @@
 """Run the resume judge over prepared packets (roadmap 2.5b).
 
 For each packet that may still be applied to (`ready` / `review`) and has no
-verdict under the current prompt and resumes, best fit first:
+verdict under the current prompt and resumes, in the queue's order (fit x freshness):
 
 1. Collapse the shortlist to distinct resume texts. One left -> `single`:
    the rules' pick stands, no call.

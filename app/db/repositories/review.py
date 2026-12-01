@@ -16,11 +16,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import ColumnElement, Float, and_, cast, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.db.repositories.application_packets import JUDGEABLE
+from app.db.repositories.queue_order import posted, rank
 from app.models import (
     AnswerDraft,
     Application,
@@ -81,12 +82,11 @@ class DraftView:
 
 
 def _posted() -> ColumnElement[dt.datetime]:
-    return func.coalesce(Job.posted_at, Job.first_seen_at)
+    return posted()
 
 
 def _rank(now: dt.datetime, half_life_days: float) -> ColumnElement[float]:
-    age_days = func.greatest(0.0, func.extract("epoch", now - _posted()) / 86_400.0)
-    return cast(ApplicationPacket.fit_score, Float) * func.power(0.5, age_days / half_life_days)
+    return rank(now, half_life_days)
 
 
 class ReviewRepository:

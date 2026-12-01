@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import TortoiseError
 from app.core.logging import get_logger
+from app.db.repositories import queue_order
 from app.db.repositories.review import DraftView as DraftView
 from app.db.repositories.review import Link, QueueRow, ReviewRepository
 from app.db.session import session_scope
@@ -40,7 +41,7 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 log = get_logger(__name__)
 
-HALF_LIFE_DAYS = 30.0  # a 30-day-old posting counts half as much as a new one of the same fit
+HALF_LIFE_DAYS = queue_order.HALF_LIFE_DAYS  # 30: a month-old posting counts half
 QUEUE_SIZE = 1_000  # the batch the roadmap asks for; new jobs join it as they rank in
 MAX_ANSWER_CHARS = 20_000
 _ATS_FIRST = ("greenhouse", "lever", "ashby", "workday")  # the employer's own form, then lists

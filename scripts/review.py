@@ -5,8 +5,11 @@
     python -m scripts.review --no-open    # don't open a browser tab
     python -m scripts.review --digest     # print the digest and stop
 
-The page is served on 127.0.0.1 only and needs a token made at each start, so
-nothing else - another device, another web page - can read or change it. It
+The page is served on 127.0.0.1 only and every change needs a token, so nothing
+else - another device, another web page - can read or change it. The token is
+made once and kept in the private folder (`.review-token`, readable by you
+only), so restarting doesn't break a tab that is still open. If the page is
+already running, this says so and starts nothing - use the tab you have. It
 shows your drafted answers (from your resume and notes), the resume to use and
 the apply link per job; you edit and approve answers, mark jobs applied, or
 skip them. Ctrl-C stops it. Needs migration 0007 (`make migrate`).
@@ -17,9 +20,14 @@ Prints counts and posting titles only - the answers are on the page.
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import threading
 import webbrowser
+from pathlib import Path
+from typing import Literal
+
+import httpx
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -43,6 +51,37 @@ def format_digest(d: Digest) -> str:
     return "\n".join(lines)
 
 
+TOKEN_FILE = ".review-token"
+
+
+def review_token(private_dir: Path) -> str:
+    """The page's token: made once, then reused, so a restart keeps open tabs working."""
+    path = private_dir / TOKEN_FILE
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        token = ""
+    if len(token) < 32:
+        token = secrets.token_urlsafe(32)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token)
+    return token
+
+
+def already_running(port: int) -> Literal["ours", "other"] | None:
+    """Is the review page - or something else - already listening on this port?"""
+    try:
+        response = httpx.get(f"http://127.0.0.1:{port}/ping", timeout=1.0)
+    except httpx.HTTPError:
+        return None
+    try:
+        ours = response.json() == {"app": "tortoiseandhire-review"}
+    except ValueError:
+        ours = False
+    return "ours" if ours else "other"
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctrl-C
     import uvicorn
 
@@ -53,7 +92,16 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctr
     if args.digest:
         return 0
     url = f"http://127.0.0.1:{args.port}/"
-    app = create_app(service, token=secrets.token_urlsafe(32), port=args.port)
+    running = already_running(args.port)
+    if running == "ours":
+        print(f"The review page is already running at {url} - use the tab you have open.")
+        print("(Closed it? Open that address again. Nothing new was started.)")
+        return 0
+    if running == "other":
+        print(f'review: port {args.port} is used by something else - try a="--port 8800"')
+        return 1
+    token = review_token(Path(get_settings().private_dir).expanduser())
+    app = create_app(service, token=token, port=args.port)
     print(f"review page: {url}  (Ctrl-C to stop)")
     if not args.no_open:
         threading.Timer(1.0, webbrowser.open, [url]).start()

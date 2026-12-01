@@ -273,7 +273,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   day / month — raise the cap in `.env` if that's deliberate. Prices live in
   `app/llm/pricing.py` with their date; update both when Anthropic's change.
 - **Judge the resumes** (roadmap 2.5b) — `make judge` lets Claude Haiku 5.5
-  pick the best of each packet's shortlisted resumes, best fit first, 50
+  pick the best of each packet's shortlisted resumes, in the queue's order, 50
   packets a run (`a="--limit 300"`). Run it after `make prepare`.
   `make judge a=--plan` says how many packets need a call and the most it
   could cost, without calling. Each resume's text is read on the laptop and
@@ -287,7 +287,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   next runs. Needs migration 0005 (`make migrate`).
 - **Draft answers** (roadmap 2.6) — `make draft` reads up to 100 new
   Greenhouse forms (public API, a few seconds) and drafts the open questions of
-  up to 10 postings (`a="--limit 25"`), best fit first, with the resume the
+  up to 10 postings (`a="--limit 25"`), in the queue's order, with the resume the
   judge chose — so run `make judge` first. `a=--plan` reads forms and says what
   drafting would cover and the most it could cost, without calling the AI.
   Each answer is drafted, fact-checked claim by claim against the resume and
@@ -318,9 +318,13 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   **Mark applied** (recorded like an Excel / API edit, `updated_via=review`) or
   **Skip** (with an optional reason); both can be undone from the Applied /
   Skipped tabs. `make review a=--digest` prints the digest only. Needs
-  migration 0007 (`make migrate`). The page needs a token made at each start,
-  so a bookmarked tab stops working after a restart - reload it from the link
-  `make review` prints.
+  migration 0007 (`make migrate`). Changes need a token, made once and kept in
+  the private folder (`.review-token`, readable by you only), so restarting
+  `make review` doesn't break an open tab. If the page is already running,
+  `make review` says so and starts nothing - use the tab you have. If you save
+  while it isn't running, the page says "Not saved - the review page is not
+  running"; start it and click again. `make judge`, `make draft` and the form
+  reader work in the queue's order and skip what you applied to or skipped.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

@@ -30,6 +30,7 @@ def test_only_localhost_may_ask(session_factory: SessionFactory) -> None:
         response = _client(session_factory, host).get("/")
         assert response.status_code == 403 and "localhost only" in response.text
     assert _client(session_factory, f"localhost:{PORT}").get("/").status_code == 200
+    assert _client(session_factory).get("/ping").json() == {"app": "tortoiseandhire-review"}
 
 
 def test_the_queue_page_escapes_everything_and_locks_scripts_to_a_nonce(

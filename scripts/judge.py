@@ -1,6 +1,6 @@
 """Let the resume judge pick among each packet's shortlisted resumes (roadmap 2.5b).
 
-    python -m scripts.judge                  # up to 50 packets, best fit first
+    python -m scripts.judge                  # up to 50 packets, in the queue's order
     python -m scripts.judge --limit 200
     python -m scripts.judge --plan           # what a run would do, at most what it costs; no call
     python -m scripts.judge --retry-failed   # also retry packets whose judging failed

@@ -1,6 +1,6 @@
 """Read application forms ahead and draft their open questions (roadmap 2.6).
 
-Two steps, each limited per run, best fit first:
+Two steps, each limited per run, in the queue's order (fit x freshness):
 
 1. `fetch_forms(limit)` - for Greenhouse packets that may still be applied to
    (`ready` / `review`) and have no stored form: read the form's questions

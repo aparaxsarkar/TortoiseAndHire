@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.db.repositories.application_packets import JUDGEABLE
+from app.db.repositories.queue_order import rank, still_wanted
 from app.models import (
     AnswerDraft,
     ApplicationForm,
@@ -68,8 +69,9 @@ class DraftRepository:
         self.session = session
 
     def greenhouse_without_form(self, *, limit: int) -> list[FormTarget]:
-        """Greenhouse postings that may still be applied to and have no form; best fit first."""
+        """Greenhouse postings I may still apply to that have no form, in the queue's order."""
         token = SourcePosting.raw_payload["_board_token"].astext
+        order = rank()
         rows = self.session.execute(
             select(ApplicationPacket.job_id, token, SourcePosting.source_job_id)
             .join(SourcePosting, SourcePosting.job_id == ApplicationPacket.job_id)
@@ -81,9 +83,11 @@ class DraftRepository:
                 ApplicationForm.id.is_(None),
                 token.is_not(None),
                 SourcePosting.source_job_id.is_not(None),
+                still_wanted(),
             )
-            .ext(distinct_on(ApplicationPacket.fit_score, ApplicationPacket.job_id))
-            .order_by(ApplicationPacket.fit_score.desc(), ApplicationPacket.job_id)
+            .join(Job, Job.id == ApplicationPacket.job_id)
+            .ext(distinct_on(order, ApplicationPacket.job_id))  # the same expression, so
+            .order_by(order.desc(), ApplicationPacket.job_id)  # it matches the ORDER BY
             .limit(limit)
         ).all()
         return [FormTarget(job_id, str(tok), str(gid)) for job_id, tok, gid in rows]
@@ -100,7 +104,7 @@ class DraftRepository:
         )
 
     def with_forms(self) -> list[DraftWork]:
-        """Every packet that may still be applied to and has a stored form, best fit first."""
+        """Every packet I may still apply to that has a stored form, in the queue's order."""
         rows = self.session.execute(
             select(
                 Job.id,
@@ -115,8 +119,8 @@ class DraftRepository:
             .join(Company, Company.id == Job.company_id)
             .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
             .join(ApplicationForm, ApplicationForm.job_id == Job.id)
-            .where(ApplicationPacket.status.in_(JUDGEABLE))
-            .order_by(ApplicationPacket.fit_score.desc(), Job.id)
+            .where(ApplicationPacket.status.in_(JUDGEABLE), still_wanted())
+            .order_by(rank().desc(), Job.id)
         ).all()
         drafted: dict[uuid.UUID, dict[str, str]] = {}
         versions: dict[uuid.UUID, dict[str, str]] = {}

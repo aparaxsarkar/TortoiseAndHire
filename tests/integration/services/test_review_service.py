@@ -81,7 +81,7 @@ def _job(
                 source_job_id=gid,
                 canonical_url=f"https://{slug}.example.com/{gid}",
                 dedup_key=gid,
-                raw_payload={},
+                raw_payload={"_board_token": "acme"} if slug == "greenhouse" else {},
                 content_hash="h",
             )
         )
@@ -301,3 +301,31 @@ def test_the_digest(db_session: Session, session_factory: SessionFactory) -> Non
     assert digest.queue_size == before.queue_size - 1
     assert digest.to_approve >= 1
     assert digest.last_discovery is not None and digest.last_discovery_status is not None
+
+
+def test_the_judge_the_form_reader_and_the_drafter_follow_the_queue(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    fresh = _job(db_session, fit=60, age_days=1)
+    old = _job(db_session, fit=90, age_days=60)
+    applied = _job(db_session, fit=99, age_days=0)
+    skipped = _job(db_session, fit=99, age_days=0)
+    closed = _job(db_session, fit=99, age_days=0, job_status="closed")
+    service = _service(session_factory)
+    service.mark_applied(applied)
+    service.skip(skipped)
+    mine = {fresh, old, applied, skipped, closed}
+
+    def order(ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        return [i for i in ids if i in mine]
+
+    packets = ApplicationPacketRepository(db_session)
+    drafts = DraftRepository(db_session)
+    assert order([w.job_id for w in packets.to_judge("v", limit=100_000)]) == [fresh, old]
+    assert order([f.job_id for f in drafts.greenhouse_without_form(limit=100_000)]) == [fresh, old]
+    for job in mine:
+        db_session.add(
+            ApplicationForm(job_id=job, ats="greenhouse", questions=[], classifier_version="c")
+        )
+    db_session.flush()
+    assert order([w.job_id for w in drafts.with_forms()]) == [fresh, old]

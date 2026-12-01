@@ -5,8 +5,9 @@ Three guards, because the page shows and changes my own data:
 - **Host check**: a request whose `Host` isn't the loopback address and port is
   refused, so a web page can't reach this server by rebinding a domain name to
   127.0.0.1 (DNS rebinding).
-- **Token**: every change needs `X-Review-Token`, a random value made when the
-  server starts and written only into the page. Another site can make the
+- **Token**: every change needs `X-Review-Token`, a random value written only
+  into the page (kept in the private folder, so a restart doesn't break an open
+  tab). Another site can make the
   browser send a request here, but can't read the page to learn the token, and
   a custom header can't be sent cross-site without a CORS preflight, which this
   server never approves.
@@ -28,6 +29,7 @@ from app.review.page import list_page, queue_page
 from app.services.review import MAX_ANSWER_CHARS, ReviewError, ReviewService
 
 TOKEN_HEADER = "X-Review-Token"
+PING = {"app": "tortoiseandhire-review"}  # how `make review` recognises a page already running
 
 
 class AnswerIn(BaseModel):
@@ -76,6 +78,10 @@ def create_app(service: ReviewService, *, token: str, port: int) -> FastAPI:
 
     def failed(exc: ReviewError) -> HTTPException:
         return HTTPException(404 if "no such" in str(exc) else 400, str(exc))
+
+    @app.get("/ping")
+    def ping() -> dict[str, str]:
+        return PING
 
     @app.get("/", response_class=HTMLResponse)
     def queue(request: Request, page: int = 1) -> str:
