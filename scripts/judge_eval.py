@@ -72,6 +72,27 @@ def format_report(report: EvalReport) -> str:
     if report.passes is not None:
         lines += ["", f"Haiku stays the judge: {'YES' if report.passes else 'NO'}"]
         lines += [f"  {r}" for r in report.reasons]
+    new = JudgeEvalService.needing_new(report)
+    if new:
+        total = sum(len(v) for v in new.values())
+        inferred = sum(1 for v in new.values() for c in v if c.inferred)
+        kinds = ", ".join(f"{k.replace('_', ' ')} {len(v)}" for k, v in sorted(new.items()))
+        lines += ["", f"postings that need a resume you don't have yet: {total} ({kinds})"]
+        if inferred:
+            lines.append(
+                f"  {inferred} of them from 'Either' on a data science / quant title - "
+                "left out of the scoring"
+            )
+    odd = JudgeEvalService.suspects(report)
+    if odd:
+        lines += [
+            "",
+            f"labelled with a resume, but the title looks like data science / quant: {len(odd)}",
+        ]
+        lines += [
+            f"  you {c.choice:<9} {c.company[:24]} - {c.title[:50]}  (relabel if a placeholder)"
+            for c in odd
+        ]
     left_out = JudgeEvalService.misses(report)
     if left_out:
         lines += [

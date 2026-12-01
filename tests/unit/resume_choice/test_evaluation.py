@@ -12,10 +12,13 @@ from app.resume_choice.evaluation import (
     Run,
     canonical,
     disagreements,
+    looks_like,
     misses,
+    needing_new,
     rules_agreement,
     score,
     shortlist_recall,
+    suspects,
     verdict,
 )
 
@@ -82,3 +85,42 @@ def test_a_pick_the_shortlist_left_out_is_no_models_miss() -> None:
     assert misses(cases) == [left_out]
     assert disagreements(cases, "m") == []  # the model couldn't have got it right
     assert rules_agreement(cases) == 0.5  # in_list is wrong (sde vs cv), waiting is right
+
+
+@pytest.mark.parametrize(
+    ("title", "kind"),
+    [
+        ("Quantitative Software Developer Intern", "quant"),
+        ("Quant Researcher, New Grad", "quant"),
+        ("Data Scientist, Safeguards", "data_science"),
+        ("Data-Science Intern", "data_science"),
+        ("Quantitative Data Scientist", "quant"),  # quant wins
+        ("Data Engineer Intern", None),
+        ("Research Scientist", None),
+        ("Software Engineer", None),
+    ],
+)
+def test_a_title_that_plainly_says_data_science_or_quant(title: str, kind: str | None) -> None:
+    assert looks_like(title) == kind
+
+
+def test_roles_that_need_a_resume_i_dont_have_yet() -> None:
+    def c(title: str, choice: str, **kw: object) -> Case:
+        return Case(uuid.uuid4(), "Acme", title, choice, "sde", {"m": [Run(choice)]}, **kw)  # type: ignore[arg-type]
+
+    said = c("Data Scientist", "quant")  # I said so (even if the title says otherwise)
+    inferred = c("Quant Developer Intern", EITHER)  # "either" on a quant title: I meant no resume
+    plain_either = c("Software Engineer", EITHER)
+    placeholder = c("Data Science Intern", "sde")  # a real pick on a data science title
+    normal = c("Software Engineer", "sde")
+    cases = [said, inferred, plain_either, placeholder, normal]
+
+    assert said.needs_new == "quant" and not said.counted and not said.inferred
+    assert inferred.needs_new == "quant" and inferred.inferred and not inferred.counted
+    assert plain_either.needs_new is None and not plain_either.counted
+    assert placeholder.counted and placeholder.suspect and placeholder.needs_new is None
+    assert normal.counted and not normal.suspect
+    assert needing_new(cases) == {"quant": [said, inferred]}
+    assert suspects(cases) == [placeholder]
+    assert shortlist_recall(cases) == (2, 2)  # only the two real picks have a pick to find
+    assert score(cases, "m").cases == 2

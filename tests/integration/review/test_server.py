@@ -16,6 +16,7 @@ from tests.integration.conftest import SessionFactory
 from tests.integration.services.test_review_service import NOW, _drafts, _job
 
 PORT = 8765
+EITHER_ = "either"
 TOKEN = "t0ken"
 GOOD = {TOKEN_HEADER: TOKEN}
 
@@ -154,3 +155,43 @@ def test_the_label_tab(db_session: Session, session_factory: SessionFactory) -> 
     without = _client(session_factory)  # started without the resumes
     assert "Labelling needs your resumes" in without.get("/label").text
     assert without.post(f"/api/labels/{job}", json={}, headers=GOOD).status_code == 404
+
+
+def test_the_label_tab_flags_data_science_and_quant_titles(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.models import Job, JudgeLabel
+    from app.services.judge_eval import JudgeEvalService
+    from tests.integration.services.test_judge_eval_service import RESUMES, _judged
+
+    labels = JudgeEvalService(RESUMES, session_factory=session_factory)
+    client = TestClient(
+        create_app(
+            ReviewService(session_factory=session_factory, clock=lambda: NOW),
+            token=TOKEN, port=PORT, labels=labels,
+        ),
+        base_url=f"http://127.0.0.1:{PORT}",
+    )  # fmt: skip
+    ds = _judged(db_session, ("sde", "cv"))
+    plain = _judged(db_session, ("sde", "cv"))
+    db_session.get(Job, ds).title = "Data Scientist, Safeguards"  # type: ignore[union-attr]
+    db_session.flush()
+    labels.sample(1_000)
+
+    page = client.get("/label").text
+    assert "Data science - no resume yet" in page and "Quant - no resume yet" in page
+    assert "title looks like data science." in page
+    assert "Show only the 1 whose title looks like data science or quant" in page
+    only = client.get("/label?only=hinted").text
+    assert "Data Scientist, Safeguards" in only and "Show all" in only
+    assert str(plain) not in only and str(ds) in only
+
+    for choice, warning in ((EITHER_, "You chose Either"), ("sde", "You picked sde")):
+        client.post(f"/api/labels/{ds}", json={"choice": choice}, headers=GOOD)
+        assert warning in client.get("/label").text
+    ok = client.post(f"/api/labels/{ds}", json={"choice": "data_science"}, headers=GOOD)
+    assert ok.status_code == 204
+    row = db_session.get(JudgeLabel, ds, populate_existing=True)
+    assert row is not None and row.choice == "data_science"
+    after = client.get("/label").text
+    assert "You chose Either" not in after and "You picked" not in after

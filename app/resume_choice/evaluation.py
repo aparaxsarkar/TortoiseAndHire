@@ -23,21 +23,45 @@ it, so those cases are no model's miss. They are counted on their own
 (`shortlist_recall`, `misses`) - a finding about the rules' shortlist, not the
 judge.
 
+Some postings call for a resume I don't have yet - data science and quant roles
+(2026-12-01). I label those "no resume yet" (`NO_RESUME`): left out of scoring
+like "either", and counted on their own. An "either" on a posting whose title is
+plainly data science or quant is read the same way (`looks_like`) - that is what
+I meant by it - and reported as inferred. A posting like that labelled with a real
+resume is listed (`suspect`) for me to check, not silently dropped.
+
 Haiku stays the judge if its agreement is within 5 points of Sonnet's and it is
 consistent on at least 90 % of cases (roadmap 2.8, decided 2026-11-28).
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 EITHER = "either"
+# Resumes I don't have yet, as a choice on the Label tab: value -> button text.
+NO_RESUME = {
+    "data_science": "Data science - no resume yet",
+    "quant": "Quant - no resume yet",
+}
+_QUANT = re.compile(r"\bquant(?:itative)?\b", re.IGNORECASE)
+_DATA_SCIENCE = re.compile(r"\bdata[\s-]+scien", re.IGNORECASE)
 MARGINS = (0, 5, 10, 15, 20)
 WITHIN = 0.05  # Haiku's agreement may trail Sonnet's by at most this
 CONSISTENT = 0.90  # and it must pick the same on at least this share of cases
+
+
+def looks_like(title: str) -> str | None:
+    """ "quant" or "data_science" when a job title plainly says so, else None."""
+    if _QUANT.search(title):
+        return "quant"
+    if _DATA_SCIENCE.search(title):
+        return "data_science"
+    return None
 
 
 def canonical(texts: Mapping[str, str]) -> dict[str, str]:
@@ -67,7 +91,25 @@ class Case:
 
     @property
     def counted(self) -> bool:
-        return self.choice != EITHER
+        """I picked a resume that exists (not "either", not "no resume yet")."""
+        return self.choice != EITHER and self.choice not in NO_RESUME
+
+    @property
+    def needs_new(self) -> str | None:
+        """The kind of resume I'd need but don't have: said so, or inferred from the title."""
+        if self.choice in NO_RESUME:
+            return self.choice
+        return looks_like(self.title) if self.choice == EITHER else None
+
+    @property
+    def inferred(self) -> bool:
+        """`needs_new` came from "either" on a data science / quant title."""
+        return self.choice == EITHER and self.needs_new is not None
+
+    @property
+    def suspect(self) -> bool:
+        """Labelled with a resume, but the title says data science / quant: worth a second look."""
+        return self.counted and looks_like(self.title) is not None
 
     @property
     def answerable(self) -> bool:
@@ -134,6 +176,19 @@ def shortlist_recall(cases: Sequence[Case]) -> tuple[int, int]:
     """(cases whose shortlist held my choice, cases where I had a choice)."""
     counted = [c for c in cases if c.counted]
     return sum(1 for c in counted if c.answerable), len(counted)
+
+
+def needing_new(cases: Sequence[Case]) -> dict[str, list[Case]]:
+    """Postings that need a resume I don't have, by kind."""
+    out: dict[str, list[Case]] = {}
+    for c in cases:
+        if (kind := c.needs_new) is not None:
+            out.setdefault(kind, []).append(c)
+    return out
+
+
+def suspects(cases: Sequence[Case]) -> list[Case]:
+    return [c for c in cases if c.suspect]
 
 
 def misses(cases: Sequence[Case]) -> list[Case]:

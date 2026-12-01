@@ -14,7 +14,7 @@ from app.fit.excerpt import relevant_excerpt
 from app.llm import Caps, LLMClient, LLMRequest, Outcome, ProviderResult, Usage
 from app.llm.fake import FakeProvider, InMemoryLedger
 from app.llm.routes import HAIKU, SONNET
-from app.models import JudgeLabel
+from app.models import Job, JudgeLabel
 from app.models.enums import JudgeStatus
 from app.profile.resume_text import RedactedResume
 from app.resume_choice.judge import distinct, judge_request
@@ -277,3 +277,35 @@ def test_a_pick_outside_the_shortlist_is_counted_on_its_own(
     assert report.scores[HAIKU].cases == 0  # the one judged posting couldn't be got right
     assert JudgeEvalService.disagreements(report, HAIKU) == []
     assert report.as_dict()["shortlist_recall"] == [1, 2] and report.as_dict()["waiting"] == 1
+
+
+def test_roles_that_need_a_new_resume_are_labelled_counted_and_left_out_of_scoring(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    ds = _judged(db_session, ("sde", "cv"))
+    quant = _judged(db_session, ("sde", "cv"))
+    plain = _judged(db_session, ("sde", "cv"))
+    service = JudgeEvalService(RESUMES, session_factory=session_factory)
+    service.sample(1_000)
+    for item in service.items():
+        service.label(item.job_id, None)
+    service.label(ds, "data_science")
+    service.label(quant, "quant")
+    service.label(plain, "cv")
+    for job, title in ((ds, "Data Scientist"), (quant, "Quantitative Developer")):
+        db_session.get(Job, job).title = title  # type: ignore[union-attr]
+    db_session.flush()
+
+    cards = {c.job_id: c for c in service.cards()}
+    assert (cards[ds].hint, cards[quant].hint, cards[plain].hint) == ("data_science", "quant", None)
+    report = JudgeEvalService(
+        RESUMES, _client(_model({HAIKU: "A", SONNET: "A"})), session_factory=session_factory
+    ).run(runs=1)
+    found = {k: [c.job_id for c in v] for k, v in JudgeEvalService.needing_new(report).items()}
+    assert found == {"data_science": [ds], "quant": [quant]}
+    assert report.scores[HAIKU].cases == 1  # only the plain one is scored
+    assert (report.shortlist_hits, report.shortlist_total) == (1, 1)
+    assert report.as_dict()["needs_a_new_resume"] == {
+        "data_science": [str(ds)], "quant": [str(quant)],
+    }  # fmt: skip
+    assert JudgeEvalService.suspects(report) == []

@@ -117,10 +117,15 @@ def create_app(
         return list_page("skipped", cards, now, token=token, nonce=request.state.nonce)
 
     @app.get("/label", response_class=HTMLResponse)
-    def label(request: Request) -> str:
+    def label(request: Request, only: str = "") -> str:
         cards = labels.cards() if labels is not None else None
+        hinted = [c for c in cards or [] if c.hint]
+        if only == "hinted" and cards is not None:
+            cards = hinted
         return label_page(
             cards,
+            hinted=len(hinted),
+            only_hinted=only == "hinted",
             token=token,
             nonce=request.state.nonce,
             available=labels is not None,

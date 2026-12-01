@@ -6,7 +6,8 @@
    order. No AI.
 2. I label it on the review page's Label tab: the resume I'd send - any of the
    four, not only the shortlisted ones (a research-engineer role may shortlist
-   `sde` + `ml` while I'd send `research`) - or "either" (`label`). `sde` and
+   `sde` + `ml` while I'd send `research`) - "either", or "data science / quant -
+   no resume yet" for roles that need a resume I haven't made (`label`). `sde` and
    `ml` are separate choices though they are one file today (2026-12-01): when
    they're tailored apart the same labels still hold. The judge's and the rules'
    picks are not shown there.
@@ -47,16 +48,20 @@ from app.llm.types import LLMRequest, Purpose
 from app.profile.model import RESUME_KEYS
 from app.profile.resume_text import RedactedResume
 from app.resume_choice.evaluation import EITHER as EITHER
+from app.resume_choice.evaluation import NO_RESUME as NO_RESUME
 from app.resume_choice.evaluation import (
     Case,
     ModelScore,
     Run,
     canonical,
     disagreements,
+    looks_like,
     misses,
+    needing_new,
     rules_agreement,
     score,
     shortlist_recall,
+    suspects,
     verdict,
 )
 from app.resume_choice.judge import JudgeAnswerError, distinct, judge_request, parse_verdict
@@ -83,6 +88,7 @@ class LabelCard:
     excerpt: str
     options: list[str]  # all the resumes, in a fixed order (never the rules' order)
     choice: str | None
+    hint: str | None  # "quant" / "data_science" when the title says so
 
 
 @dataclass(frozen=True)
@@ -127,6 +133,10 @@ class EvalReport:
             "cost_usd": {m: str(c) for m, c in self.cost_usd.items()},
             "skipped": self.skipped,
             "waiting": self.waiting,
+            "needs_a_new_resume": {
+                kind: [str(c.job_id) for c in found]
+                for kind, found in needing_new(self.cases).items()
+            },
             "shortlist_recall": [self.shortlist_hits, self.shortlist_total],
             "stopped": self.stopped,
             "scores": {m: s.__dict__ for m, s in self.scores.items()},
@@ -219,6 +229,7 @@ class JudgeEvalService:
                 excerpt=relevant_excerpt(i.description).text if i.description else "",
                 options=list(RESUME_KEYS),
                 choice=i.choice,
+                hint=looks_like(i.title),
             )
             for i in self.items()
         ]
@@ -242,7 +253,8 @@ class JudgeEvalService:
             repo = JudgeEvalRepository(session)
             if repo.options(job_id) is None:
                 raise LabelError("no such posting in the test set")
-            if choice is not None and choice != EITHER and choice not in RESUME_KEYS:
+            allowed = {*RESUME_KEYS, EITHER, *NO_RESUME}
+            if choice is not None and choice not in allowed:
                 raise LabelError("not one of the resumes")
             repo.set_choice(job_id, choice, self._clock() if choice is not None else None)
         log.info("judge_eval.label", job_id=str(job_id), labelled=choice is not None)
@@ -343,7 +355,8 @@ class JudgeEvalService:
         ]
         everything += [(w.item, w.canon, w.candidates, None) for w in waiting]
         for item, canon, seen, index in everything:
-            choice = item.choice if item.choice == EITHER else canon.get(item.choice or "", "")
+            keep = item.choice in (EITHER, *NO_RESUME)
+            choice = item.choice if keep else canon.get(item.choice or "", "")
             report.cases.append(
                 Case(
                     job_id=item.job_id,
@@ -377,3 +390,11 @@ class JudgeEvalService:
     @staticmethod
     def misses(report: EvalReport) -> list[Case]:
         return misses(report.cases)
+
+    @staticmethod
+    def needing_new(report: EvalReport) -> dict[str, list[Case]]:
+        return needing_new(report.cases)
+
+    @staticmethod
+    def suspects(report: EvalReport) -> list[Case]:
+        return suspects(report.cases)

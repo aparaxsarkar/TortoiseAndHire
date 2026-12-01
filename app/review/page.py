@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from html import escape
 from pathlib import Path
 
-from app.services.judge_eval import EITHER, LabelCard
+from app.services.judge_eval import EITHER, NO_RESUME, LabelCard
 from app.services.review import Card, Digest, DraftView
 
 _STATIC = Path(__file__).parent / "static"
@@ -250,13 +250,23 @@ def _label_card(card: LabelCard) -> str:
         )
 
     buttons = "".join(button(k, k) for k in card.options)
+    buttons += "".join(button(k, shown) for k, shown in NO_RESUME.items())
     buttons += button(EITHER, "Either - no preference")
+    tag = ""
+    if card.hint:
+        what = "quant" if card.hint == "quant" else "data science"
+        warn = ""
+        if card.choice == EITHER:
+            warn = f" You chose Either - if you meant no {what} resume yet, pick that."
+        elif card.choice and card.choice not in NO_RESUME:
+            warn = f" You picked {card.choice} - is that right?"
+        tag = f'<div class="chip warn">title looks like {what}.{escape(warn)}</div>'
     meta = card.location or "location not given"
     excerpt = f'<div class="excerpt">{escape(card.excerpt)}</div>' if card.excerpt else ""
     return (
         f'<article class="card label{" done" if card.choice else ""}" data-id="{card.job_id}">'
         f"<h3>{escape(card.company)} · {escape(card.title)}</h3>"
-        f'<div class="meta">{escape(meta)}</div>{excerpt}'
+        f'<div class="meta">{escape(meta)}</div>{tag}{excerpt}'
         f'<div class="row"><span class="count">Which resume would you send?</span>'
         f'<span class="actions">{buttons}</span></div></article>'
     )
@@ -269,6 +279,8 @@ def label_page(
     nonce: str,
     available: bool = True,
     notes: Sequence[str] = (),
+    hinted: int = 0,
+    only_hinted: bool = False,
 ) -> str:
     if not available or cards is None:
         body = (
@@ -283,6 +295,18 @@ def label_page(
     else:
         done = sum(1 for c in cards if c.choice)
         extra = "".join(f" {escape(n)}" for n in notes)
+        extra += (
+            ' Roles that need a data science or quant resume: use the "no resume yet" '
+            "buttons - a role like that is left out of the scoring and counted on its own."
+        )
+        if hinted:
+            link = (
+                '<a href="/label">Show all</a>'
+                if only_hinted
+                else f'<a href="/label?only=hinted">Show only the {hinted} whose title looks '
+                "like data science or quant</a>"
+            )
+            extra += f" {link}."
         body = (
             '<p class="how">For each posting, pick the resume you would send - any of the '
             "four, judged as a recruiter would. The judge's and the rules' picks are hidden "
