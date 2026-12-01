@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import datetime as dt
 import stat
+import subprocess
 import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import respx
 
 from app.review.page import _ago, list_page, queue_page
 from app.services.review import Card, Digest, DraftView, Finding
-from scripts.review import already_running, format_digest, review_token
+from scripts.review import already_running, format_digest, port_taken, review_token
 
 NOW = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
 
@@ -132,3 +134,29 @@ def test_a_page_already_running_is_recognised() -> None:
     assert already_running(8765) == "other"
     route.mock(side_effect=httpx.ConnectError("refused"))
     assert already_running(8765) is None
+
+
+def _fake_run(outputs: list[str]) -> Any:
+    calls = iter(outputs)
+
+    def run(*_: Any, **__: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 0, stdout=next(calls), stderr="")
+
+    return run
+
+
+def test_an_older_review_page_on_the_port_is_named_with_how_to_stop_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = "ttys004  /venv/bin/python -m scripts.review"
+    monkeypatch.setattr(subprocess, "run", _fake_run(["35973\n", command]))
+    assert port_taken(8765) == (
+        "An older review page is still running (pid 35973 in the terminal on ttys004). "
+        "Stop it there with Ctrl-C - or run `kill 35973` - then `make review` again."
+    )
+    monkeypatch.setattr(subprocess, "run", _fake_run(["42\n", "?? /usr/bin/nginx"]))
+    assert port_taken(8765) == (
+        'review: port 8765 is used by something else (/usr/bin/nginx, pid 42) - try a="--port 8800"'
+    )
+    monkeypatch.setattr(subprocess, "run", _fake_run([""]))  # lsof found nothing it can show
+    assert port_taken(8765).endswith('something else - try a="--port 8800"')

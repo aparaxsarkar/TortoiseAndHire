@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import subprocess
 import threading
 import webbrowser
 from pathlib import Path
@@ -82,6 +83,38 @@ def already_running(port: int) -> Literal["ours", "other"] | None:
     return "ours" if ours else "other"
 
 
+def listener(port: int) -> tuple[int, str, str] | None:
+    """(pid, terminal, command) of whatever listens on this port, if macOS can say."""
+    try:
+        found = subprocess.run(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )  # fmt: skip
+        pid = int(found.stdout.split()[0])
+        shown = subprocess.run(
+            ["ps", "-o", "tty=,command=", "-p", str(pid)],
+            capture_output=True, text=True, timeout=5, check=False,
+        )  # fmt: skip
+        tty, _, command = shown.stdout.strip().partition(" ")
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+    return pid, tty.strip(), command.strip()
+
+
+def port_taken(port: int) -> str:
+    """What to tell me when something that isn't the current page holds the port."""
+    found = listener(port)
+    if found and "scripts.review" in found[2]:
+        pid, tty, _ = found
+        where = f" in the terminal on {tty}" if tty and tty != "??" else ""
+        return (
+            f"An older review page is still running (pid {pid}{where}). Stop it there with "
+            f"Ctrl-C - or run `kill {pid}` - then `make review` again."
+        )
+    what = f" ({found[2][:60]}, pid {found[0]})" if found else ""
+    return f'review: port {port} is used by something else{what} - try a="--port 8800"'
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctrl-C
     import uvicorn
 
@@ -98,7 +131,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - serves until Ctr
         print("(Closed it? Open that address again. Nothing new was started.)")
         return 0
     if running == "other":
-        print(f'review: port {args.port} is used by something else - try a="--port 8800"')
+        print(port_taken(args.port))
         return 1
     token = review_token(Path(get_settings().private_dir).expanduser())
     app = create_app(service, token=token, port=args.port)

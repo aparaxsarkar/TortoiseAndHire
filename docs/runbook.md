@@ -321,7 +321,9 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   migration 0007 (`make migrate`). Changes need a token, made once and kept in
   the private folder (`.review-token`, readable by you only), so restarting
   `make review` doesn't break an open tab. If the page is already running,
-  `make review` says so and starts nothing - use the tab you have. If you save
+  `make review` says so and starts nothing - use the tab you have; if an older
+  copy is still running in another terminal, it names its pid and terminal so
+  you can stop it (Ctrl-C there, or `kill <pid>`). If you save
   while it isn't running, the page says "Not saved - the review page is not
   running"; start it and click again. `make judge`, `make draft` and the form
   reader work in the queue's order and skip what you applied to or skipped.
