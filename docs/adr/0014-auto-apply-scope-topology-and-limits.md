@@ -110,3 +110,22 @@ could be sent at all. Settled by me on 2026-11-28:
 - **Per-application tailoring (roadmap 4.2) is deferred** as likely too
   expensive for the gain; one resume per area stands in for it. Revisit after
   outcome analytics (4.1) show whether it would pay.
+
+## Addendum — 2026-11-30: my own notes go to the drafter too
+
+The resume says what I did, not why I care about it, so drafted answers to
+"Why us?", "Why did you become an engineer?" or "What do you want from this
+internship?" filled the gap with motives the model made up ("I liked how
+circuits connect to the physical world"). Settled by me on 2026-11-30:
+
+- **A second thing may be sent to the AI: `about-me.md`**, my own notes in
+  `~/Documents/TortoiseAndHire-private/` (next to `profile.yml`, outside the
+  repo) — my portfolio intro, why I chose this field, what I want to build and
+  learn, what I'm proudest of, how I use AI tools, research interests.
+- **Only with drafting calls** (draft, fact-check, revision — roadmap 2.6), never
+  with the resume judge, which needs nothing but the resumes.
+- **It holds no contact details**; the same redaction and independent check as
+  the resume run on it before sending, and a hit means nothing is sent.
+- **It is a fact source like the chosen resume**: a motive, feeling or lesson in a
+  drafted answer must be quotable from it or the answer goes to review.
+  `profile.yml` is still never sent.

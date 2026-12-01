@@ -49,14 +49,16 @@ then update the paths in this file, `README.md` and `docs/runbook.md`.
   test fixtures, or any cloud service/database. **Two exceptions only:** the AI
   provider's API (Anthropic, the pipeline's own key) receives the resume chosen
   for that job with name / contact details removed first; and employers' own
-  application forms receive what they ask for. `profile.yml` is never sent to the AI. The `no-personal-data` hook
-  guards the repo. (ADR-0014 addendum, 2026-11-28.)
+  application forms receive what they ask for. Drafting calls (never the judge)
+  may also send my own notes, `about-me.md` (2026-11-30). `profile.yml` is never sent to the AI. The `no-personal-data` hook
+  guards the repo. (ADR-0014 addenda, 2026-11-28 and 2026-11-30.)
 - No CAPTCHA solving or automated clicking, no fingerprint spoofing or stealth.
   A challenge pauses that job and notifies the user; timeout → review queue.
 - Work-authorization / sponsorship / demographic answers come verbatim from
   `profile.yml`; anything that doesn't map clearly → review. Never inferred.
 - No invented facts: drafted answers use only the resume chosen for that job
-  (never the master resume — too long to send); form facts only the profile.
+  (never the master resume — too long to send) and `about-me.md`; form facts
+  only the profile.
 - **Start date never filters a job out.** Apply everywhere — big and small
   companies; no company or industry targeting.
 - Discovery fetches only what's new since each board's last successful run.
