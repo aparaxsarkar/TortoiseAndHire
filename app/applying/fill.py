@@ -16,13 +16,20 @@ from app.applying.types import FieldAudit, PlanField, verify
 
 
 def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
-    audits = []
+    """Write every field in order, reading each back at once - then read them all back again at
+    the end: a page may rewrite earlier fields later (Lever fills name, email and links from
+    an uploaded resume a few seconds after it lands), and a value that changed is a field that
+    didn't hold. A field's `settle` is a pause after writing it, so such a page finishes first."""
+    audits: list[FieldAudit] = []
+    written: dict[int, PlanField] = {}
     for item in plan:
         try:
             page.fill(item)
         except Exception as exc:  # a missing element, a timeout: this field only
             audits.append(_audit(item, written=False, verified=False, problem=type(exc).__name__))
             continue
+        if item.settle > 0:
+            page.wait(item.settle)
         try:
             got = page.read_back(item)
         except Exception as exc:
@@ -33,6 +40,17 @@ def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
             None if ok else ("not found after filling" if got is None else "read back differs")
         )
         audits.append(_audit(item, written=True, verified=ok, problem=problem))
+        if ok:
+            written[len(audits) - 1] = item
+    for index, item in written.items():  # the second look
+        try:
+            still = verify(item, page.read_back(item))
+        except Exception:
+            still = False
+        if not still:
+            audits[index] = _audit(
+                item, written=True, verified=False, problem="changed after it was written"
+            )
     return audits
 
 
@@ -44,6 +62,6 @@ def _audit(item: PlanField, *, written: bool, verified: bool, problem: str | Non
         source=item.source,
         written=written,
         verified=verified,
-        length=len(item.value) if item.kind in ("text", "textarea", "select") else None,
+        length=len(item.value) if item.kind in ("text", "textarea", "select", "choice") else None,
         problem=problem,
     )

@@ -16,7 +16,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
-FieldKind = Literal["text", "textarea", "select", "checkbox", "file"]
+# "select" is one named dropdown; "choice" is a single choice the page may draw as a dropdown
+# *or* as radio buttons, and "choices" several ticked boxes (Lever draws both from one input
+# name). Their value is the option's text; "choices" joins several with a newline.
+FieldKind = Literal["text", "textarea", "select", "checkbox", "file", "choice", "choices"]
 
 
 class AttemptStatus(StrEnum):
@@ -68,6 +71,9 @@ class PlanField:
     kind: FieldKind
     source: str  # "profile:personal.first_name" | "answer:q_why" | "resume:sde" | "constant"
     value: str = field(repr=False)  # a file field's value is the path; a checkbox's "true"/"false"
+    settle: float = (
+        0.0  # seconds to let the page settle after writing (Lever parses an uploaded resume)
+    )
 
 
 @dataclass(frozen=True)
@@ -112,6 +118,9 @@ def verify(plan: PlanField, got: str | None) -> bool:
         return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
     if plan.kind == "checkbox":
         return got.lower() == plan.value.lower()
-    if plan.kind == "select":
+    if plan.kind in ("select", "choice"):
         return _squash(got).lower() == _squash(plan.value).lower()
+    if plan.kind == "choices":
+        want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
+        return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want
     return _squash(got) == _squash(plan.value)

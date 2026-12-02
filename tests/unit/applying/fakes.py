@@ -30,6 +30,7 @@ class FakePage:
         self.blocked = blocked
         self.blocked_after_fill = blocked_after_fill
         self.in_front = 0
+        self.required_empty: list[str] = []  # names the page says are still required and empty
         self.reload_on_solve = False  # solving reloads the page: the form comes back empty
 
     def goto(self, url: str) -> None:
@@ -43,6 +44,12 @@ class FakePage:
         self.values[plan.selector] = plan.value
         if self.blocked_after_fill is not None:
             self.blocked, self.blocked_after_fill = self.blocked_after_fill, None
+
+    def wait(self, seconds: float) -> None:
+        self.waited = getattr(self, "waited", 0.0) + seconds
+
+    def empty_required(self) -> list[str]:
+        return list(self.required_empty)
 
     def signals(self) -> PageSignals:
         frames = (FrameInfo(self.blocked, True),) if self.blocked else ()

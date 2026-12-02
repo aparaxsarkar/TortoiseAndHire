@@ -4,6 +4,7 @@
     python -m scripts.apply --fixture       # dry run: fill the saved fixture, print the audit
     python -m scripts.apply --fixture --record --job JOB_ID   # ... and log it as an attempt
     python -m scripts.apply --fixture --challenge   # ... on a page with a (made-up) human check
+    python -m scripts.apply --lever [--limit 3]   # fill Lever forms for real (fill-and-stop)
     python -m scripts.apply --status        # attempts so far, by status
 
 The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
@@ -14,6 +15,14 @@ Greenhouse-style page (`tests/fixtures/forms/greenhouse_like.html`) with your na
 phone and resume, reads every field back, and takes screenshots into the private folder
 (`apply/<id>/`). It never submits: fill-and-stop. The printout names fields, sources and
 verified-flags - never a value.
+
+`--lever` fills the forms of the top-ranked Lever jobs whose every question is answered
+(roadmap 3.3c): one tab per job in the dedicated Chrome, every field read back, the tab left
+open on the filled form. **It never submits** - you read it and press Submit (hCaptcha
+included). A job with a question nothing can answer yet is skipped (`make fill-report` lists
+them; `--include-incomplete` fills the rest of such a form anyway and marks it needs_review).
+`--job ID` does one job. Uploading the resume lets Lever read it into the form's fields
+within a few seconds - that is the employer's own form, and nothing is sent until you submit.
 
 `--challenge` tries the pause-and-resume (roadmap 3.2) by hand: the fixture shows a made-up
 "human check"; the tab comes to the front, a macOS notification fires, and the job waits
@@ -124,6 +133,55 @@ def try_challenge(loaded: LoadedProfile, browser: PlaywrightBrowser, minutes: fl
     return 0 if result.status.value == "filled" else 2
 
 
+def run_lever(args: argparse.Namespace, launcher: ChromeLauncher, private: Path) -> int:
+    """Fill the top Lever forms that are fully answered, leave their tabs open."""
+    from app.services.apply import ApplyService
+    from app.services.autoapply import AutoApplyService
+    from app.services.filling import FillService
+
+    settings = get_settings()
+    try:
+        loaded = load_profile(settings.private_dir)
+    except ProfileError as exc:
+        print(f"profile: NOT OK\n{exc}", file=sys.stderr)
+        return 1
+    policy = HumanCheckPolicy(wait=args.wait_minutes * 60.0)
+    with PlaywrightBrowser.connect(launcher.endpoint) as browser:
+        apply = ApplyService(
+            lambda: browser,
+            private_dir=private,
+            notifier=MacNotifier(),
+            human_check=policy,
+            leave_open=True,
+        )
+        run = AutoApplyService(FillService(loaded), apply).run(
+            ats="lever",
+            limit=args.limit,
+            include_incomplete=args.include_incomplete,
+            job_id=uuid.UUID(args.job) if args.job else None,
+        )
+    print(
+        f"considered {run.considered}: {run.already_attempted} already attempted, "
+        f"{run.incomplete} waiting on an answer, {run.no_link} without a link, "
+        f"{len(run.attempts)} filled in the browser"
+    )
+    for plan, result in run.attempts:
+        good = sum(a.verified for a in result.fields)
+        note = f" ({result.error})" if result.error else ""
+        print(
+            f"  {plan.company} - {plan.title}: {result.status.value}{note}; "
+            f"{good} of {len(result.fields)} field(s) written and read back right"
+        )
+        for audit in result.fields:
+            if not audit.verified:
+                print(f"      not done: {audit.label} - {audit.problem}")
+    if run.attempts:
+        print(
+            "The tabs are open in the dedicated Chrome: read each form and press Submit yourself."
+        )
+    return 0
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the profile, the DB
     settings = get_settings()
     private = Path(settings.private_dir).expanduser()
@@ -145,6 +203,8 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 1
     state = "started" if started else "already running"
     print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
+    if args.lever:
+        return run_lever(args, launcher, private)
     if not args.fixture:
         return 0
     try:
@@ -191,7 +251,16 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument(
         "--challenge", action="store_true", help="with --fixture: a page with a made-up human check"
     )
-    parser.add_argument("--wait-minutes", type=float, default=5.0, help="with --challenge")
+    parser.add_argument(
+        "--wait-minutes", type=float, default=20.0, help="how long a human check may wait for me"
+    )
+    parser.add_argument(
+        "--lever", action="store_true", help="fill real Lever forms (fill-and-stop)"
+    )
+    parser.add_argument("--limit", type=int, default=3, help="with --lever: how many jobs")
+    parser.add_argument(
+        "--include-incomplete", action="store_true", help="with --lever: also forms with a gap"
+    )
     parser.add_argument("--record", action="store_true", help="with --fixture: log an attempt")
     parser.add_argument("--job", default=None, help="the job an attempt belongs to (--record)")
     parser.add_argument("--status", action="store_true", help="attempts so far, by status")

@@ -1,0 +1,151 @@
+"""Roadmap 3.3c's bar, on a made-up Lever-shaped page in a real Chrome: the stored form, a
+made-up applicant and a drafted answer go in through the real services, every field is read
+back, the tab is left open and nothing is submitted. Skipped without Google Chrome.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.applying import AttemptStatus
+from app.browser import ChromeLauncher, PlaywrightBrowser
+from app.drafting.questions import classify
+from app.models import AnswerDraft, ApplicationForm, ApplyAttempt, SourcePosting
+from app.services import filling
+from app.services.apply import ApplyService
+from app.services.autoapply import AutoApplyService
+from app.services.drafting import stored_question
+from app.services.filling import FillService
+from app.sources.lever import parse_form
+from tests.integration.browser.test_fixture_attempt import chrome as chrome  # noqa: F401
+from tests.integration.conftest import SessionFactory
+from tests.integration.services.test_drafting_service import _seed
+from tests.integration.services.test_filling_service import _loaded
+
+pytestmark = pytest.mark.browser
+
+PAGE = Path(__file__).resolve().parents[2] / "fixtures" / "forms" / "lever_like.html"
+ESSAY_KEY = "cards[c2][field0]"
+
+
+def _stored_job(session: Session, *, drafted: bool) -> uuid.UUID:
+    job = _seed(session, ats="lever", token="acme")
+    session.add(
+        ApplicationForm(
+            job_id=job,
+            ats="lever",
+            questions=[stored_question(classify(q)) for q in parse_form(PAGE.read_text())],
+            classifier_version="v",
+        )
+    )
+    session.execute(
+        update(SourcePosting)
+        .where(SourcePosting.job_id == job)
+        .values(raw_payload={"_account": "acme", "applyUrl": PAGE.as_uri()})
+    )
+    if drafted:
+        session.add(
+            AnswerDraft(
+                job_id=job,
+                question_key=ESSAY_KEY,
+                label="x",
+                kind="essay",
+                required=True,
+                answer="I debugged a flaky Python service.\nIt taught me to measure first.",
+                status="ok",
+                details={},
+                resume_key="sde",
+                draft_version="v",
+            )
+        )
+    session.flush()
+    return job
+
+
+def _services(
+    chrome: ChromeLauncher,  # noqa: F811
+    session_factory: SessionFactory,
+    tmp_path: Path,
+) -> tuple[AutoApplyService, PlaywrightBrowser]:
+    browser = PlaywrightBrowser.connect(chrome.endpoint)
+    apply = ApplyService(
+        lambda: browser,
+        private_dir=tmp_path / "private",
+        session_factory=session_factory,
+        leave_open=True,
+    )
+    fill = FillService(_loaded(tmp_path), session_factory=session_factory)
+    return AutoApplyService(fill, apply, session_factory=session_factory), browser
+
+
+def test_a_complete_form_is_filled_read_back_and_left_open_for_me_to_submit(
+    db_session: Session,
+    session_factory: SessionFactory,
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(filling, "RESUME_SETTLE", 0.0)
+    job = _stored_job(db_session, drafted=True)
+    service, browser = _services(chrome, session_factory, tmp_path)
+    with browser:
+        run = service.run(job_id=job)
+        assert run.considered == 1 and len(run.attempts) == 1
+        plan, result = run.attempts[0]
+        assert result.error is None, [a.as_dict() for a in result.fields if not a.verified]
+        assert result.status is AttemptStatus.FILLED
+        assert all(a.verified for a in result.fields)
+        # every kind of control went in: text, file, radios, dropdowns, a textarea
+        kinds = {a.kind for a in result.fields}
+        assert {"text", "file", "choice", "textarea"} <= kinds
+        # the tab is still open, on the filled form, nothing submitted
+        [page] = [
+            p for ctx in browser._browser.contexts for p in ctx.pages if "lever_like" in p.url
+        ]
+        assert page.input_value('[name="name"]') == "Ada Lovelace-Fixture"
+        assert page.locator('input[name="cards[c1][field1]"][value="Yes"]').is_checked()
+        assert page.input_value('[name="eeo[gender]"]') == "Female"
+        assert page.input_value('[name="cards[c2][field1]"]') == "Job board"
+        assert page.input_value(f'[name="{ESSAY_KEY}"]').startswith("I debugged")
+        assert page.input_value('[name="comments"]') == ""  # left empty, as designed
+        page.close()
+    row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
+    assert row.status == "filled" and row.ats == "lever"
+    assert "Lovelace-Fixture" not in str(row.fields) and "ada.example" not in str(row.fields)
+    # a second run doesn't fill the same job again
+    service2, browser2 = _services(chrome, session_factory, tmp_path)
+    with browser2:
+        again = service2.run(job_id=job)
+    assert again.already_attempted == 1 and again.attempts == []
+
+
+def test_an_unanswerable_required_question_waits_unless_the_rest_is_wanted_anyway(
+    db_session: Session,
+    session_factory: SessionFactory,
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(filling, "RESUME_SETTLE", 0.0)
+    job = _stored_job(db_session, drafted=False)  # the required essay has no answer
+    service, browser = _services(chrome, session_factory, tmp_path)
+    with browser:
+        skipped = service.run(job_id=job)
+        assert skipped.incomplete == 1 and skipped.attempts == []
+        run = service.run(job_id=job, include_incomplete=True)
+        _, result = run.attempts[0]
+        assert result.status is AttemptStatus.NEEDS_REVIEW
+        assert result.error == "unanswered: 1 question(s)"
+        problems = [(a.key, a.problem) for a in result.fields if not a.verified]
+        assert [k for k, _ in problems] == [ESSAY_KEY]
+        assert "needs an answer" in (problems[0][1] or "")
+        assert sum(a.verified for a in result.fields) >= 8  # everything else did go in
+        for ctx in browser._browser.contexts:
+            for p in ctx.pages:
+                if "lever_like" in p.url:
+                    p.close()

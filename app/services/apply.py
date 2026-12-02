@@ -98,6 +98,7 @@ class ApplyJob:
     url: str
     plan: Sequence[PlanField]
     resume_key: str | None = None
+    unanswered: tuple[FieldAudit, ...] = ()  # questions the plan couldn't answer (3.3c)
 
 
 class ApplyService:
@@ -111,6 +112,7 @@ class ApplyService:
         notifier: Notifier | None = None,
         human_check: HumanCheckPolicy | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        leave_open: bool = False,
     ) -> None:
         self._browser = browser
         self._private_dir = private_dir
@@ -119,6 +121,7 @@ class ApplyService:
         self._notifier = notifier
         self._human_check = human_check
         self._sleep = sleep
+        self._leave_open = leave_open
 
     def run(
         self,
@@ -149,7 +152,7 @@ class ApplyService:
                 attempt_ids[key] = attempt.id
                 folder = self._private_dir / SCREENSHOT_DIR / key
                 folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-                specs.append(AttemptSpec(key, label, job.url, job.plan, folder))
+                specs.append(AttemptSpec(key, label, job.url, job.plan, folder, job.unanswered))
         job_of = {str(i): j for i, j in zip(attempt_ids.values(), jobs, strict=True)}
         try:
             browser = self._browser()
@@ -158,7 +161,11 @@ class ApplyService:
             results = [DriveResult(s.key, AttemptStatus.FAILED, (), (), reason) for s in specs]
             return [self._save(r, job_of[r.key]) for r in results]
         driver = Driver(
-            browser, notifier=self._notifier, policy=self._human_check, sleep=self._sleep
+            browser,
+            notifier=self._notifier,
+            policy=self._human_check,
+            sleep=self._sleep,
+            leave_open=self._leave_open,
         )
         saved: dict[str, AttemptResult] = {}
 

@@ -14,7 +14,7 @@ from types import TracebackType
 from typing import Self
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
-from playwright.sync_api import Frame, Page, Playwright, sync_playwright
+from playwright.sync_api import Frame, Locator, Page, Playwright, sync_playwright
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.types import PlanField
@@ -24,6 +24,21 @@ TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
 
 # is the element - and every ancestor - opaque? (Playwright's is_visible() counts opacity 0 as
 # visible; an invisible reCAPTCHA's challenge frame is hidden that way.)
+# the names of the form's required controls that hold nothing (a radio / checkbox group counts
+# as done when one of its boxes is ticked)
+_EMPTY_REQUIRED = """() => {
+  const seen = new Set(), empty = [];
+  for (const el of document.querySelectorAll('form [required]')) {
+    const name = el.name || el.id; if (!name || seen.has(name)) continue; seen.add(name);
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      const group = document.querySelectorAll(`input[name="${CSS.escape(name)}"]`);
+      if (![...group].some(g => g.checked)) empty.push(name);
+    } else if (el.type === 'file') { if (!(el.files && el.files.length)) empty.push(name); }
+    else if (!el.value || !el.value.trim()) empty.push(name);
+  }
+  return empty;
+}"""
+
 _OPAQUE = """el => { for (let n = el; n; n = n.parentElement) {
   if (parseFloat(getComputedStyle(n).opacity) === 0) return false } return true }"""
 
@@ -50,7 +65,50 @@ class PlaywrightFormPage:
     def goto(self, url: str) -> None:
         self._page.goto(url, wait_until="load")
 
+    def wait(self, seconds: float) -> None:
+        self._page.wait_for_timeout(int(seconds * 1000))
+
+    def empty_required(self) -> list[str]:
+        return [str(n) for n in self._page.evaluate(_EMPTY_REQUIRED)]
+
+    def _boxes(self, plan: PlanField) -> Locator:
+        return self._page.locator(plan.selector)
+
+    def _choose(self, plan: PlanField) -> None:
+        """One option of a dropdown or of a radio group, by what it says."""
+        group = self._boxes(plan)
+        if group.first.evaluate("el => el.tagName") == "SELECT":
+            try:
+                group.first.select_option(label=plan.value)
+            except Exception:  # not a visible label: try the option's value
+                group.first.select_option(value=plan.value)
+            return
+        for i in range(group.count()):
+            box = group.nth(i)
+            if box.get_attribute("value") == plan.value:
+                box.check()
+                return
+        raise LookupError("no such option")
+
+    def _tick(self, plan: PlanField) -> None:
+        """Exactly the wanted boxes of a checkbox group ticked, the others not."""
+        wanted = {v for v in plan.value.split("\n") if v.strip()}
+        group = self._boxes(plan)
+        found = set()
+        for i in range(group.count()):
+            box = group.nth(i)
+            value = box.get_attribute("value") or ""
+            box.set_checked(value in wanted)
+            if value in wanted:
+                found.add(value)
+        if found != wanted:
+            raise LookupError("no such option")
+
     def fill(self, plan: PlanField) -> None:
+        if plan.kind == "choice":
+            return self._choose(plan)
+        if plan.kind == "choices":
+            return self._tick(plan)
         loc = self._page.locator(plan.selector).first
         if plan.kind in ("text", "textarea"):
             loc.fill(plan.value)
@@ -65,6 +123,8 @@ class PlaywrightFormPage:
             loc.set_input_files(plan.value)
 
     def read_back(self, plan: PlanField) -> str | None:
+        if plan.kind in ("choice", "choices"):
+            return self._read_choice(plan)
         loc = self._page.locator(plan.selector).first
         if loc.count() == 0:
             return None
@@ -76,6 +136,22 @@ class PlaywrightFormPage:
             return "true" if loc.is_checked() else "false"
         name = loc.evaluate("el => el.files && el.files[0] ? el.files[0].name : ''")
         return str(name) if name else None
+
+    def _read_choice(self, plan: PlanField) -> str | None:
+        group = self._boxes(plan)
+        if group.count() == 0:
+            return None
+        if group.first.evaluate("el => el.tagName") == "SELECT":
+            text = group.first.evaluate("el => el.options[el.selectedIndex]?.text ?? ''")
+            return str(text)
+        ticked = [
+            group.nth(i).get_attribute("value") or ""
+            for i in range(group.count())
+            if group.nth(i).is_checked()
+        ]
+        if plan.kind == "choice":
+            return ticked[0] if ticked else None
+        return "\n".join(ticked)
 
     def signals(self) -> PageSignals:
         """The title, the start of the visible text and every frame with whether it is on

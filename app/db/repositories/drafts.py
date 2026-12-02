@@ -102,6 +102,15 @@ class DraftRepository:
         ).all()
         return [FormTarget(job_id, str(tok), str(gid)) for job_id, tok, gid in rows]
 
+    def payloads(self, job_ids: Sequence[uuid.UUID], slug: str) -> dict[uuid.UUID, dict[str, Any]]:
+        """job -> the posting's stored source payload (where its apply link lives)."""
+        rows = self.session.execute(
+            select(SourcePosting.job_id, SourcePosting.raw_payload)
+            .join(Source, Source.id == SourcePosting.source_id)
+            .where(Source.slug == slug, SourcePosting.job_id.in_(job_ids))
+        ).all()
+        return {job_id: dict(payload) for job_id, payload in rows}
+
     def forms_not_at(self, version: str) -> list[tuple[uuid.UUID, list[dict[str, Any]]]]:
         """Stored forms whose questions were classified by an older classifier."""
         rows = self.session.execute(

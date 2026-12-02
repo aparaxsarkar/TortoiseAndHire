@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.applying import FieldAudit, FieldKind, PlanField
 from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
 from app.drafting.answers import with_name
@@ -91,6 +92,58 @@ class FillService:
             work.job_id, work.company, work.title, work.ats, key, questions,
             tuple(decide_all(questions, ctx)),
         )  # fmt: skip
+
+
+RESUME_SETTLE = 4.0  # seconds: Lever reads an uploaded resume and fills fields from it
+
+
+def _selector(ats: str, key: str) -> str:
+    """Where a question's input is on its ATS's page: Lever's keys are the inputs' names."""
+    escaped = key.replace("\\", "\\\\").replace('"', '\\"')
+    return f'[name="{escaped}"]'
+
+
+def _kind(q: Question) -> FieldKind:
+    if q.is_file:
+        return "file"
+    if q.multi:
+        return "choices"
+    if q.options:
+        return "choice"
+    return "textarea" if "textarea" in q.field_types else "text"
+
+
+def plan_fields(plan: JobPlan) -> tuple[list[PlanField], tuple[FieldAudit, ...]]:
+    """The fields to write (in form order) and the questions the plan couldn't answer, audited
+    as not written with their reason. Blank questions are simply not touched."""
+    fields: list[PlanField] = []
+    unanswered: list[FieldAudit] = []
+    for q, d in zip(plan.questions, plan.decisions, strict=True):
+        if d.outcome is Outcome.FILL:
+            fields.append(
+                PlanField(
+                    q.key,
+                    q.label[:90],
+                    _selector(plan.ats, q.key),
+                    _kind(q),
+                    d.source,
+                    d.value,
+                    settle=RESUME_SETTLE if q.key == "resume" else 0.0,
+                )
+            )
+        elif d.outcome is Outcome.REVIEW:
+            unanswered.append(
+                FieldAudit(
+                    q.key,
+                    q.label[:90],
+                    _kind(q),
+                    "-",
+                    written=False,
+                    verified=False,
+                    problem=f"needs an answer: {d.reason}",
+                )
+            )
+    return fields, tuple(unanswered)
 
 
 def summary(plans: Sequence[JobPlan]) -> dict[str, int]:

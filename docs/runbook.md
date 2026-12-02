@@ -374,6 +374,16 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   by hand: `make apply a="--fixture --challenge"` (a made-up check; press the button on
   the page; `--wait-minutes N`). Notifications need *System Settings → Notifications →
   Script Editor* to be allowed, or no banner appears.
+- **Fill Lever applications** (roadmap 3.3c) — `make apply a="--lever --limit 3"` fills
+  the forms of the top-ranked Lever jobs whose every question is answered (see
+  `make fill-report` for what isn't): one tab per job in the dedicated Chrome, every field
+  written and read back, a second look at the end, the resume attached first (Lever then
+  reads it into its fields; the profile's values are written after, and re-checked).
+  **It never submits**: the tabs stay open for you to read and press Submit (Lever's
+  hCaptcha is then yours). `a="--lever --job JOB_ID"` does one; `--include-incomplete`
+  fills the rest of a form that has a gap and marks it needs_review (`make apply
+  a=--status` says which question). A job already attempted is not filled again. A
+  human check pauses only its own tab (3.2). The first real runs are the test: watch them.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

@@ -47,6 +47,9 @@ class AttemptSpec:
     url: str
     plan: Sequence[PlanField]
     folder: Path  # where this job's screenshots go
+    # questions the plan couldn't answer (audited as not written, with the reason): the job
+    # is filled as far as it can be and ends `needs_review`
+    unanswered: tuple[FieldAudit, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,12 +83,16 @@ class Driver:
         *,
         notifier: Notifier | None = None,
         policy: HumanCheckPolicy | None = None,
+        leave_open: bool = False,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._browser = browser
         self._notifier = notifier
         self._policy = policy or HumanCheckPolicy()
+        # fill-and-stop (ADR-0014 §5): the tab of a filled form stays open for me to read
+        # and press Submit; otherwise a finished job's tab is closed
+        self._leave_open = leave_open
         self._monotonic = monotonic
         self._sleep = sleep
 
@@ -164,14 +171,30 @@ class Driver:
                     "human_check: keeps coming back",
                     checks,
                 )
-            ok = bool(audits) and all(a.verified for a in audits)
+            audits = [*audits, *spec.unanswered]
+            empty = self._empty_required(page)
+            ok = bool(audits) and all(a.verified for a in audits) and not empty
             status = AttemptStatus.FILLED if ok else AttemptStatus.NEEDS_REVIEW
-            return DriveResult(spec.key, status, tuple(audits), tuple(shots), None, checks)
+            error = None
+            if spec.unanswered:
+                error = f"unanswered: {len(spec.unanswered)} question(s)"
+            elif empty:
+                error = (
+                    "empty required: " + ", ".join(empty[:5]) + ("..." if len(empty) > 5 else "")
+                )
+            keep_open = self._leave_open
+            return DriveResult(spec.key, status, tuple(audits), tuple(shots), error, checks)
         except Exception as exc:  # the page, a screenshot, the browser: this job failed
             return _failed(spec, exc, tuple(audits), tuple(shots), checks)
         finally:
             if not keep_open:
                 _close(page)
+
+    def _empty_required(self, page: FormPage) -> list[str]:
+        try:
+            return page.empty_required()
+        except Exception:  # a page that can't say: not a reason to fail the job
+            return []
 
     def _clear(self, page: FormPage) -> Generator[Pause, bool | None, tuple[Challenge | None, int]]:
         """Wait out a check if one is showing: (None, n) when clear after n pauses, or

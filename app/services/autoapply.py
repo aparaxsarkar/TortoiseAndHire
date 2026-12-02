@@ -1,0 +1,99 @@
+"""Pick jobs whose forms are fully answered and fill them in the browser (roadmap 3.3c).
+
+`AutoApplyService.run` takes the plans of one ATS in the queue's order, leaves out jobs that
+already have an attempt and - unless asked - plans with a question nothing can answer yet
+(they wait for a draft or a standing answer; `make fill-report` lists them), then hands up to
+`limit` of them to `ApplyService` as one batch. **Fill-and-stop** (ADR-0014 §5): the forms are
+filled and read back, each tab is left open, and I read and press Submit; nothing here submits.
+
+Logs carry ids and counts, never a value.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
+
+from app.db.repositories.apply_attempts import ApplyAttemptRepository
+from app.db.repositories.drafts import DraftRepository
+from app.db.session import session_scope
+from app.services.apply import ApplyJob, ApplyService, AttemptResult
+from app.services.filling import FillService, JobPlan, plan_fields
+
+SessionFactory = Callable[[], AbstractContextManager[Session]]
+
+LEVER = "lever"
+
+
+@dataclass
+class Run:
+    considered: int = 0
+    already_attempted: int = 0
+    incomplete: int = 0  # a question nothing can answer yet
+    no_link: int = 0
+    attempts: list[tuple[JobPlan, AttemptResult]] = field(default_factory=list)
+
+
+def _apply_url(ats: str, payload: dict[str, object]) -> str | None:
+    if ats == LEVER:
+        link = payload.get("applyUrl") or (
+            f"{payload['hostedUrl']}/apply" if payload.get("hostedUrl") else None
+        )
+        return str(link) if link else None
+    return None
+
+
+class AutoApplyService:
+    def __init__(
+        self,
+        fill: FillService,
+        apply: ApplyService,
+        *,
+        session_factory: SessionFactory = session_scope,
+    ) -> None:
+        self._fill = fill
+        self._apply = apply
+        self._session_factory = session_factory
+
+    def run(
+        self,
+        *,
+        ats: str = LEVER,
+        limit: int = 3,
+        include_incomplete: bool = False,
+        job_id: uuid.UUID | None = None,
+    ) -> Run:
+        run = Run()
+        plans = self._fill.plans(ats=ats)
+        if job_id is not None:
+            plans = [p for p in plans if p.job_id == job_id]
+        with self._session_factory() as session:
+            done = ApplyAttemptRepository(session).attempted_jobs()
+            payloads = DraftRepository(session).payloads([p.job_id for p in plans], ats)
+        chosen: list[tuple[JobPlan, ApplyJob]] = []
+        for plan in plans:
+            if len(chosen) >= limit:
+                break
+            run.considered += 1
+            if plan.job_id in done:
+                run.already_attempted += 1
+                continue
+            if plan.review and not include_incomplete:
+                run.incomplete += 1
+                continue
+            url = _apply_url(ats, payloads.get(plan.job_id, {}))
+            if url is None:
+                run.no_link += 1
+                continue
+            fields, unanswered = plan_fields(plan)
+            chosen.append(
+                (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered))
+            )
+        if chosen:
+            results = self._apply.run_batch([job for _, job in chosen])
+            run.attempts = [(plan, res) for (plan, _), res in zip(chosen, results, strict=True)]
+        return run

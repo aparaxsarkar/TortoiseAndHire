@@ -82,3 +82,11 @@ class ApplyAttemptRepository:
             .limit(limit)
         ).all()
         return [(attempt, f"{company} - {title}") for attempt, company, title in rows]
+
+    def attempted_jobs(self) -> set[uuid.UUID]:
+        """Jobs with an attempt that isn't a plain failure: filled, waiting on me, submitted,
+        queued or skipped - not to be filled a second time. (A failed attempt may be retried.)"""
+        rows = self.session.scalars(
+            select(ApplyAttempt.job_id).where(ApplyAttempt.status != AttemptStatus.FAILED.value)
+        )
+        return set(rows)

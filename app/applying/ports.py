@@ -24,6 +24,13 @@ class FormPage(Protocol):
         """What the element holds now: its text, the chosen option, "true" / "false", or the
         attached file's name; None when the element can't be found."""
 
+    def wait(self, seconds: float) -> None:
+        """Let the page run for a moment (scripts that fire after an upload)."""
+
+    def empty_required(self) -> list[str]:
+        """Names of the form's required controls that hold nothing now - the page's own idea
+        of "not done", which catches a question the stored form never showed."""
+
     def signals(self) -> PageSignals:
         """What `detect` needs to tell whether a human check is on the page (roadmap 3.2)."""
 
