@@ -350,6 +350,21 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   disagreement; the
   judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
   stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
+- **The apply worker's browser** (roadmap 3.1) — `make apply a=--chrome` starts a
+  dedicated, visible Chrome (profile `~/Library/Application Support/TortoiseAndHire/
+  chrome-profile`, outside the repo and any cloud sync; debugging port 9333 on
+  127.0.0.1 only) or says it's already up. Sign in to anything you need *in that
+  window* - the sign-ins persist in that profile, never in your everyday Chrome.
+  `make apply a=--fixture` fills a saved, made-up Greenhouse-style page with your
+  name, email, phone and resume, reads every field back, saves a screenshot under
+  `~/Documents/TortoiseAndHire-private/apply/` and prints the audit - field names,
+  sources and yes / NO checks, never a value. `a="--fixture --record --job JOB_ID"`
+  also logs it as an attempt (`make apply a=--status` counts them); `a=--headless`
+  runs without a window. It never submits. Nothing is done to hide that the browser
+  is automated, and no CAPTCHA is handled (ADR-0014). Any program on this laptop can
+  drive a Chrome that has a debugging port open, so quit that window when you're not
+  using it. Needs migration 0009 (`make migrate`) for `--record`. Screenshots show
+  your details: they stay in the private folder, never in the repo.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

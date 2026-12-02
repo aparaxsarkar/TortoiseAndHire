@@ -1,0 +1,117 @@
+"""One application attempt's vocabulary (roadmap 3.1).
+
+- `AttemptStatus` and which moves between statuses are allowed (`can_move`).
+- `PlanField`: one field to fill - where it is on the page, what kind it is, where its
+  value came from (`source`), and the value itself. The value is held in memory only: it is
+  left out of `repr`, and nothing here can turn it into a log line.
+- `FieldAudit`: what is recorded about a field - name, kind, source, whether it was
+  written and read back right, and how long the value was - **never the value** (field
+  names only, ADR-0014). `verify` decides "read back right".
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Literal
+
+FieldKind = Literal["text", "textarea", "select", "checkbox", "file"]
+
+
+class AttemptStatus(StrEnum):
+    QUEUED = "queued"
+    FILLED = "filled"  # every field written and read back
+    NEEDS_REVIEW = "needs_review"  # something unverified, unmapped or a human check: me
+    SUBMITTED = "submitted"  # the confirmation page was captured
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+_MOVES: dict[AttemptStatus, frozenset[AttemptStatus]] = {
+    AttemptStatus.QUEUED: frozenset(
+        {
+            AttemptStatus.FILLED,
+            AttemptStatus.NEEDS_REVIEW,
+            AttemptStatus.FAILED,
+            AttemptStatus.SKIPPED,
+        }
+    ),
+    AttemptStatus.FILLED: frozenset(
+        {AttemptStatus.NEEDS_REVIEW, AttemptStatus.SUBMITTED, AttemptStatus.FAILED}
+    ),
+    AttemptStatus.NEEDS_REVIEW: frozenset(
+        {
+            AttemptStatus.FILLED,
+            AttemptStatus.SUBMITTED,
+            AttemptStatus.SKIPPED,
+            AttemptStatus.FAILED,
+        }
+    ),
+    AttemptStatus.SUBMITTED: frozenset(),  # done: an application that went out stays out
+    AttemptStatus.FAILED: frozenset({AttemptStatus.QUEUED}),  # a retry
+    AttemptStatus.SKIPPED: frozenset({AttemptStatus.QUEUED}),
+}
+
+
+def can_move(now: AttemptStatus, then: AttemptStatus) -> bool:
+    return then in _MOVES[now]
+
+
+@dataclass(frozen=True)
+class PlanField:
+    """One field to fill. `value` stays in memory: it is not in `repr`."""
+
+    key: str  # a short name for the audit, e.g. "first_name", "q_why"
+    label: str  # what the page calls it
+    selector: str
+    kind: FieldKind
+    source: str  # "profile:personal.first_name" | "answer:q_why" | "resume:sde" | "constant"
+    value: str = field(repr=False)  # a file field's value is the path; a checkbox's "true"/"false"
+
+
+@dataclass(frozen=True)
+class FieldAudit:
+    """What is recorded about one field: never its value, only that it was written and checked."""
+
+    key: str
+    label: str
+    kind: FieldKind
+    source: str
+    written: bool
+    verified: bool
+    length: int | None = None  # characters in the value (not the value)
+    problem: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "label": self.label,
+            "kind": self.kind,
+            "source": self.source,
+            "written": self.written,
+            "verified": self.verified,
+            "length": self.length,
+            "problem": self.problem,
+        }
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def verify(plan: PlanField, got: str | None) -> bool:
+    """Does what the page holds now equal what was meant to be written?
+
+    Text ignores whitespace differences (a browser may fold newlines); a select compares
+    case-insensitively; a checkbox compares true / false; a file compares the file's name.
+    """
+    if got is None:
+        return False
+    if plan.kind == "file":
+        return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
+    if plan.kind == "checkbox":
+        return got.lower() == plan.value.lower()
+    if plan.kind == "select":
+        return _squash(got).lower() == _squash(plan.value).lower()
+    return _squash(got) == _squash(plan.value)

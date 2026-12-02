@@ -1,0 +1,72 @@
+"""Persistence for apply attempts (roadmap 3.1) - no business rules; `ApplyService` owns those."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import ApplyAttempt
+from app.models.enums import AttemptStatus
+
+
+class ApplyAttemptRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create(
+        self, job_id: uuid.UUID, *, ats: str, url: str, resume_key: str | None
+    ) -> ApplyAttempt:
+        attempt = ApplyAttempt(
+            job_id=job_id,
+            ats=ats,
+            url=url,
+            resume_key=resume_key,
+            status=AttemptStatus.QUEUED.value,
+            fields=[],
+            screenshots=[],
+        )
+        self.session.add(attempt)
+        self.session.flush()
+        return attempt
+
+    def get(self, attempt_id: uuid.UUID) -> ApplyAttempt | None:
+        return self.session.get(ApplyAttempt, attempt_id)
+
+    def save(
+        self,
+        attempt_id: uuid.UUID,
+        *,
+        status: AttemptStatus,
+        fields: Sequence[dict[str, Any]],
+        screenshots: Sequence[str],
+        error: str | None,
+        finished_at: dt.datetime | None,
+    ) -> None:
+        attempt = self.session.get(ApplyAttempt, attempt_id, populate_existing=True)
+        assert attempt is not None
+        attempt.status = status.value
+        attempt.fields = list(fields)
+        attempt.screenshots = list(screenshots)
+        attempt.error = error
+        attempt.finished_at = finished_at
+        self.session.flush()
+
+    def for_job(self, job_id: uuid.UUID) -> list[ApplyAttempt]:
+        return list(
+            self.session.scalars(
+                select(ApplyAttempt)
+                .where(ApplyAttempt.job_id == job_id)
+                .order_by(ApplyAttempt.started_at, ApplyAttempt.id)
+            )
+        )
+
+    def counts(self) -> dict[str, int]:
+        rows = self.session.execute(
+            select(ApplyAttempt.status, func.count()).group_by(ApplyAttempt.status)
+        ).all()
+        return {status: int(n) for status, n in rows}

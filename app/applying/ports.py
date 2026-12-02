@@ -1,0 +1,33 @@
+"""The browser as the apply worker sees it (roadmap 3.1): two small protocols.
+
+`app/browser/` implements them over Playwright and a dedicated Chrome; tests use a fake. A
+`FormPage` is one tab, for one job. Nothing here knows about a site: the fillers (3.3+) decide
+what to put where, this only writes it, reads it back and takes a picture.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Protocol
+
+from app.applying.types import PlanField
+
+
+class FormPage(Protocol):
+    def goto(self, url: str) -> None: ...
+
+    def fill(self, plan: PlanField) -> None:
+        """Write the plan's value into its element (typing, choosing, ticking or attaching)."""
+
+    def read_back(self, plan: PlanField) -> str | None:
+        """What the element holds now: its text, the chosen option, "true" / "false", or the
+        attached file's name; None when the element can't be found."""
+
+    def screenshot(self, path: Path) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class Browser(Protocol):
+    def new_page(self) -> FormPage:
+        """A fresh tab - one per job."""

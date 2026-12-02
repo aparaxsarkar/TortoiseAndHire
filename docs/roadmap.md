@@ -10,7 +10,8 @@
   which is **not pushed** — pushing `main` redeploys the public demo, so it waits
   for an explicit go-ahead. Discovery now runs on its own every 4 hours (≈12 min
   per run).
-- **In progress:** Phase 2 on branch `phase-2`. 2.1–2.5b are done: every stored
+- **Phase 2 — done** (2026-12-02; branch `phase-2` is pushed and merged into local
+  `main`, which is still not pushed). 2.1–2.5b: every stored
   job has a packet (`make prepare`: 6,601 ready, 977 skipped, 1,146 blocked),
   the AI port is in place (Claude Sonnet 5.5 + Haiku 5.5, $50 a month cap), and
   the resume judge has run on the top 300 packets (`make judge`; 1,137 of the
@@ -56,8 +57,12 @@
   "software … vision" and "research … vision" titles go by the job description;
   on my labels the pick is right 100 % (was 80 %; tuned on them, so optimistic).
   Research engineers stay hard to call by keywords (follow-ups).
-- **Next:** Phase 3.
   (Whether Haiku was a good enough judge: measured in **2.8** — no.)
+- **Phase 3 in progress** (branch `phase-3`): **3.1 done** (2026-12-02) — the
+  browser harness: `make apply a=--chrome` starts a dedicated, visible Chrome
+  (its own profile, debugging port on 127.0.0.1); `a=--fixture` fills a saved
+  Greenhouse-style form with my details, reads every field back and saves
+  screenshots, never submitting. **Next: 3.2**, human-check handling.
 - **Deferred:** per-application tailoring (4.2), as likely too expensive.
 - **Then:** the remaining open decisions are needed only at the step named
   next to each — don't ask them all up front.
@@ -138,7 +143,7 @@ with what was sent, so callback rates can be measured per resume / source.
 
 | # | Step | Done when |
 |---|---|---|
-| 3.1 | Browser harness: dedicated Chrome profile launched with a remote-debugging port, Playwright `connect_over_cdp`, one job per tab, screenshot + per-field audit log; `apply_attempts` table (`queued → filled → needs_review → submitted / failed / skipped`); writes `applications` only through `write_application(via="autoapply")` (new enum value, migration, ADR-0011 addendum) | an attempt on a saved fixture form is fully logged |
+| 3.1 ✓ | Browser harness: dedicated Chrome profile launched with a remote-debugging port, Playwright `connect_over_cdp`, one job per tab, screenshot + per-field audit log; `apply_attempts` table (`queued → filled → needs_review → submitted / failed / skipped`); writes `applications` only through `write_application(via="autoapply")` (new enum value, migration, ADR-0011 addendum) **Built 2026-12-02** (`app/applying/` pure: statuses and their allowed moves, `PlanField`, `FieldAudit` - which has no place for a value -, `fill_form`, the `Browser` / `FormPage` ports; `app/browser/` Chrome launcher + Playwright adapter; `services/apply.py`; migration 0009 `apply_attempts` + `updated_via = autoapply`; `make apply`). The Chrome profile is `~/Library/Application Support/TortoiseAndHire/chrome-profile`, the debugging port 9333 on loopback; the command line carries no stealth flag (a test pins that); Playwright attaches over CDP to my installed Chrome, no browser download. An attempt: row first (`queued`), a fresh tab, load + screenshot, every field written and read back, screenshot, then `filled` / `needs_review` / `failed` - **never submits**. Screenshots go under the private folder (`apply/<id>/`), the audit stores names, sources and verified-flags, never values. `record_submission` is the only route to `submitted` and to `write_application(via="autoapply")`. Checked on the real profile: 7 of 7 fixture fields written and read back right | an attempt on a saved fixture form is fully logged - a headless Chrome test does exactly this, and skips itself without Chrome |
 | 3.2 | **Human-challenge handling**: detect a CAPTCHA / "verify you're human", pause that tab, macOS notification + sound, continue other jobs; resume after I click; time out to the review queue | simulated challenge pauses and resumes |
 | 3.3 | **Lever** filler (single-page form) — *fill-and-stop* mode: fills everything, I press Submit | 20 real applications with zero wrong fields |
 | 3.4 | **Greenhouse** filler, incl. the emailed security code (read from my own Gmail if I connect it, otherwise pause for me) | same bar |

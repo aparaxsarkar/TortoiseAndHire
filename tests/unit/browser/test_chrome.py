@@ -1,0 +1,111 @@
+"""Starting the dedicated Chrome (roadmap 3.1): its command line, and that nothing hides it."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import respx
+
+from app.browser import ChromeError, ChromeLauncher, find_chrome
+
+# Flags that make an automated browser look like a person's: ADR-0014 forbids every one.
+STEALTH = (
+    "automation", "webdriver", "disable-blink-features", "user-agent", "disable-infobars",
+    "enable-automation", "disable-features=Isolat", "incognito", "proxy",
+)  # fmt: skip
+
+
+def _launcher(tmp_path: Path, **kw: Any) -> ChromeLauncher:
+    return ChromeLauncher(tmp_path / "profile", port=9444, chrome="/fake/chrome", **kw)
+
+
+def test_the_command_uses_its_own_profile_and_a_loopback_debugging_port(tmp_path: Path) -> None:
+    command = _launcher(tmp_path).command("/fake/chrome")
+    assert command[0] == "/fake/chrome" and command[-1] == "about:blank"
+    assert f"--user-data-dir={tmp_path / 'profile'}" in command
+    assert "--remote-debugging-port=9444" in command
+    assert not any(a.startswith("--remote-debugging-address") for a in command)  # loopback default
+    assert "--headless=new" not in command  # visible by default
+
+
+def test_nothing_in_the_command_hides_that_it_is_automated(tmp_path: Path) -> None:
+    for headless in (False, True):
+        command = " ".join(_launcher(tmp_path, headless=headless).command("/fake/chrome"))
+        assert not [flag for flag in STEALTH if flag in command.lower()], command
+    assert "--headless=new" in _launcher(tmp_path, headless=True).command("/c")  # tests only
+
+
+def test_chrome_is_found_only_where_it_is() -> None:
+    assert find_chrome(("/nope/chrome", "/also/nope")) is None
+    assert find_chrome((__file__,)) == __file__
+
+
+@respx.mock
+def test_a_chrome_already_answering_is_left_alone(tmp_path: Path) -> None:
+    respx.get("http://127.0.0.1:9444/json/version").mock(return_value=httpx.Response(200, json={}))
+    launcher = _launcher(tmp_path)
+    assert launcher.running() and launcher.start() is None
+    assert launcher.endpoint == "http://127.0.0.1:9444"
+    assert not (tmp_path / "profile").exists()  # nothing was created
+
+
+@respx.mock
+def test_nothing_answering_means_not_running(tmp_path: Path) -> None:
+    respx.get("http://127.0.0.1:9444/json/version").mock(side_effect=httpx.ConnectError("no"))
+    assert not _launcher(tmp_path).running()
+    respx.get("http://127.0.0.1:9444/json/version").mock(return_value=httpx.Response(500))
+    assert not _launcher(tmp_path).running()
+
+
+class _Process:
+    def __init__(self, exits_with: int | None = None) -> None:
+        self.exits_with = exits_with
+        self.returncode = exits_with
+        self.terminated = False
+
+    def poll(self) -> int | None:
+        return self.exits_with
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+
+def test_start_launches_chrome_with_a_private_profile_and_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[list[str]] = []
+    process = _Process()
+
+    def popen(command: list[str], **_: Any) -> _Process:
+        started.append(command)
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    answers = iter([False, False, True])  # not up, still starting, up
+    launcher = _launcher(tmp_path)
+    monkeypatch.setattr(ChromeLauncher, "running", lambda self: next(answers))
+    assert launcher.start(timeout=5) is process
+    assert started and started[0][0] == "/fake/chrome"
+    profile = tmp_path / "profile"
+    assert profile.is_dir() and (profile.stat().st_mode & 0o777) == 0o700  # private
+
+
+def test_chrome_that_exits_or_never_answers_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ChromeLauncher, "running", lambda self: False)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: _Process(exits_with=1))
+    with pytest.raises(ChromeError, match="exited at once"):
+        _launcher(tmp_path).start(timeout=2)
+    silent = _Process()
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: silent)
+    with pytest.raises(ChromeError, match="didn't answer"):
+        _launcher(tmp_path).start(timeout=0.3)
+    assert silent.terminated
+    monkeypatch.setattr("app.browser.chrome.find_chrome", lambda: None)
+    with pytest.raises(ChromeError, match="isn't installed"):
+        ChromeLauncher(tmp_path / "p2").start()

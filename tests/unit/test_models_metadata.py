@@ -23,6 +23,7 @@ TABLES = {
     "answer_drafts",
     "queue_skips",
     "judge_labels",
+    "apply_attempts",
 }
 
 

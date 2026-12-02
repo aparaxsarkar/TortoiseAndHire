@@ -1,0 +1,49 @@
+"""Fill a plan on a page and check every field (roadmap 3.1): write, read back, audit.
+
+For each `PlanField` the page writes the value, then reads what the element now holds;
+`verify` says whether that is what was meant. A field that can't be written, can't be found
+or reads back differently is recorded as such - with a short reason (the exception's type,
+never a value) - and the rest are still tried, so one broken field doesn't hide the others.
+The result is the audit (`FieldAudit`, no values).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from app.applying.ports import FormPage
+from app.applying.types import FieldAudit, PlanField, verify
+
+
+def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
+    audits = []
+    for item in plan:
+        try:
+            page.fill(item)
+        except Exception as exc:  # a missing element, a timeout: this field only
+            audits.append(_audit(item, written=False, verified=False, problem=type(exc).__name__))
+            continue
+        try:
+            got = page.read_back(item)
+        except Exception as exc:
+            audits.append(_audit(item, written=True, verified=False, problem=type(exc).__name__))
+            continue
+        ok = verify(item, got)
+        problem = (
+            None if ok else ("not found after filling" if got is None else "read back differs")
+        )
+        audits.append(_audit(item, written=True, verified=ok, problem=problem))
+    return audits
+
+
+def _audit(item: PlanField, *, written: bool, verified: bool, problem: str | None) -> FieldAudit:
+    return FieldAudit(
+        key=item.key,
+        label=item.label,
+        kind=item.kind,
+        source=item.source,
+        written=written,
+        verified=verified,
+        length=len(item.value) if item.kind in ("text", "textarea", "select") else None,
+        problem=problem,
+    )

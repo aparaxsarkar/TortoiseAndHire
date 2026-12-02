@@ -56,6 +56,7 @@ class UpdatedVia(str, enum.Enum):
     ADMIN_UI = "admin_ui"
     EXCEL_IMPORT = "excel_import"
     REVIEW = "review"  # the laptop's review page (roadmap 2.7, ADR-0011 addendum 2026-12-01)
+    AUTOAPPLY = "autoapply"  # the apply worker (roadmap 3.1, ADR-0011 addendum 2026-12-02)
 
 
 class PacketStatus(str, enum.Enum):
@@ -83,6 +84,17 @@ class DraftStatus(str, enum.Enum):
     OK = "ok"
     REVIEW = "review"
     FAILED = "failed"
+
+
+class AttemptStatus(str, enum.Enum):
+    """Where one application attempt stands (roadmap 3.1). Mirrored by `app.applying.types`."""
+
+    QUEUED = "queued"
+    FILLED = "filled"  # every field written and read back
+    NEEDS_REVIEW = "needs_review"  # something unverified, unmapped or a human check: me
+    SUBMITTED = "submitted"  # the confirmation page was captured
+    FAILED = "failed"
+    SKIPPED = "skipped"
 
 
 class LlmCallStatus(str, enum.Enum):

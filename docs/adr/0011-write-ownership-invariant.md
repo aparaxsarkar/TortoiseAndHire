@@ -73,3 +73,14 @@ never touches a canonical field. The page's other decisions are kept out of
 (`final_answer`, `approved_at`), and skipped jobs in `queue_skips`, each written only by
 `ReviewService`. Phase 3's apply worker will be the fourth writer (`autoapply`), by the
 same route.
+
+## Addendum — 2026-12-02: the fourth writer, the apply worker (roadmap 3.1)
+
+`ApplyService` (`app/services/apply.py`, the apply worker) is now the fourth writer of
+`applications`, and it uses the same single route: `write_application(...,
+via="autoapply")` with an `ApplicationPatch(applied=True)`, only when an attempt reaches
+`submitted` (`record_submission`) - never on `filled`, `needs_review` or `failed`. New
+`updated_via` value `autoapply` (migration 0009). Each try is recorded in its own table,
+`apply_attempts`, written only by that service: statuses, a per-field audit (names, sources,
+verified-flags, never values) and screenshot file names. It never touches a canonical field
+and ingestion still never touches `applications`.

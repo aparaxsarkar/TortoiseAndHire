@@ -1,0 +1,151 @@
+"""The apply worker's browser harness (roadmap 3.1).
+
+    python -m scripts.apply --chrome        # start the dedicated Chrome (or say it's up)
+    python -m scripts.apply --fixture       # dry run: fill the saved fixture, print the audit
+    python -m scripts.apply --fixture --record --job JOB_ID   # ... and log it as an attempt
+    python -m scripts.apply --status        # attempts so far, by status
+
+The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
+chrome-profile`, outside the repo and any cloud sync) and a debugging port on 127.0.0.1 only;
+sign in to anything you need *in that window*. It is an ordinary visible Chrome - nothing is
+done to hide that it's automated (ADR-0014). `--fixture` fills a saved, made-up
+Greenhouse-style page (`tests/fixtures/forms/greenhouse_like.html`) with your name, email,
+phone and resume, reads every field back, and takes screenshots into the private folder
+(`apply/<id>/`). It never submits: fill-and-stop. The printout names fields, sources and
+verified-flags - never a value.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import sys
+import uuid
+from collections.abc import Sequence
+from pathlib import Path
+
+from app.applying import FieldAudit, FieldKind, PlanField, fill_form
+from app.browser import ChromeError, ChromeLauncher, PlaywrightBrowser
+from app.browser.chrome import DEFAULT_PORT
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+from app.profile import LoadedProfile, ProfileError, load_profile
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = ROOT / "tests" / "fixtures" / "forms" / "greenhouse_like.html"
+SUPPORT = Path.home() / "Library" / "Application Support" / "TortoiseAndHire"
+PROFILE_DIR = SUPPORT / "chrome-profile"
+
+
+def _field(
+    key: str, label: str, selector: str, kind: FieldKind, source: str, value: str
+) -> PlanField:
+    return PlanField(key, label, selector, kind, source, value)
+
+
+def fixture_plan(loaded: LoadedProfile) -> list[PlanField]:
+    """What goes where on the fixture form, from the profile. Facts only the profile holds;
+    eligibility questions are not part of this fixture (they come verbatim from the profile in
+    the real fillers, or the job goes to review)."""
+    who = loaded.profile.personal
+    mine = "profile:personal."
+    resume = str(loaded.resume_path("sde"))
+    return [
+        _field(
+            "first_name", "First Name", "#first_name", "text", mine + "first_name", who.first_name
+        ),
+        _field("last_name", "Last Name", "#last_name", "text", mine + "last_name", who.last_name),
+        _field("email", "Email", "#email", "text", mine + "email", who.email),
+        _field("phone", "Phone", "#phone", "text", mine + "phone", who.phone),
+        _field("resume", "Resume/CV", "#resume", "file", "resume:sde", resume),
+        _field("source", "How did you hear", "#source", "select", "constant", "Job board"),
+        _field("q_why", "Why Acme?", "#question_why", "textarea", "constant", "A fixture answer."),
+    ]
+
+
+def format_audit(audits: Sequence[FieldAudit]) -> str:
+    lines = [f"{'field':<14}{'kind':<10}{'source':<34}{'written':<9}{'verified':<9}problem"]
+    for a in audits:
+        written = "yes" if a.written else "NO"
+        verified = "yes" if a.verified else "NO"
+        lines.append(
+            f"{a.key:<14}{a.kind:<10}{a.source:<34}{written:<9}{verified:<9}{a.problem or ''}"
+        )
+    lines.append(
+        f"{sum(a.verified for a in audits)} of {len(audits)} field(s) written and read back right"
+    )
+    return "\n".join(lines)
+
+
+def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the profile, the DB
+    settings = get_settings()
+    private = Path(settings.private_dir).expanduser()
+    launcher = ChromeLauncher(PROFILE_DIR, port=args.port, headless=args.headless)
+    if args.status:
+        from app.services.apply import ApplyService
+
+        service = ApplyService(
+            lambda: PlaywrightBrowser.connect(launcher.endpoint), private_dir=private
+        )
+        print("attempts:", service.counts() or "none yet")
+        return 0
+    try:
+        started = launcher.start()
+    except ChromeError as exc:
+        print(f"apply: {exc}", file=sys.stderr)
+        return 1
+    state = "started" if started else "already running"
+    print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
+    if not args.fixture:
+        return 0
+    try:
+        loaded = load_profile(settings.private_dir)
+    except ProfileError as exc:
+        print(f"profile: NOT OK\n{exc}", file=sys.stderr)
+        return 1
+    plan, url = fixture_plan(loaded), FIXTURE.as_uri()
+    with PlaywrightBrowser.connect(launcher.endpoint) as browser:
+        if args.record:
+            if not args.job:
+                print("apply: --record needs --job JOB_ID", file=sys.stderr)
+                return 1
+            from app.services.apply import ApplyService
+
+            result = ApplyService(lambda: browser, private_dir=private).run(
+                uuid.UUID(args.job), ats="fixture", url=url, plan=plan, resume_key="sde"
+            )
+            print(format_audit(result.fields))
+            error = f" ({result.error})" if result.error else ""
+            print(f"attempt {result.id}: {result.status.value}{error}")
+            print("screenshots:", ", ".join(result.screenshots))
+            return 0
+        page = browser.new_page()
+        try:
+            page.goto(url)
+            audits = fill_form(page, plan)
+            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            shot = private / "apply" / f"dry-run-{stamp}" / "filled.png"
+            page.screenshot(shot)
+        finally:
+            page.close()
+    print(format_audit(audits))
+    print("screenshot:", shot)
+    return 0 if all(a.verified for a in audits) else 2
+
+
+def main() -> None:  # pragma: no cover - argument plumbing
+    parser = argparse.ArgumentParser(description="The apply worker's browser harness.")
+    parser.add_argument("--chrome", action="store_true", help="start the dedicated Chrome")
+    parser.add_argument("--fixture", action="store_true", help="fill the saved fixture form")
+    parser.add_argument("--record", action="store_true", help="with --fixture: log an attempt")
+    parser.add_argument("--job", default=None, help="the job an attempt belongs to (--record)")
+    parser.add_argument("--status", action="store_true", help="attempts so far, by status")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--headless", action="store_true", help="no window (tests)")
+    args = parser.parse_args()
+    configure_logging(get_settings())
+    raise SystemExit(run(args))
+
+
+if __name__ == "__main__":
+    main()

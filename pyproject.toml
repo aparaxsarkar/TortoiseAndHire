@@ -25,6 +25,7 @@ dependencies = [
   "pyyaml>=6.0",
   "anthropic>=2.14",
   "pypdf>=7.2",
+  "playwright>=1.49",
 ]
 
 [project.optional-dependencies]
@@ -83,6 +84,7 @@ disallow_untyped_defs = false
 # ---------------------------------------------------------------------------
 [tool.importlinter]
 root_packages = ["app"]
+include_external_packages = true  # so applying/ can be barred from importing playwright
 
 [[tool.importlinter.contracts]]
 name = "Layers: api -> services -> ingestion -> (deduplication|discovery|exports) -> db.repositories -> models"
@@ -204,6 +206,26 @@ source_modules = ["app.models", "app.db.repositories"]
 forbidden_modules = ["app.services", "app.api", "app.sources", "app.ingestion"]
 
 [[tool.importlinter.contracts]]
+name = "applying/ is pure: attempt statuses, the fill plan, the audit and the browser port - no DB, no services, no browser library (roadmap 3.1)"
+type = "forbidden"
+source_modules = ["app.applying"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",
+  "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.llm", "app.drafting",
+  "app.review", "app.browser", "playwright",
+]
+
+[[tool.importlinter.contracts]]
+name = "browser/ only talks to Chrome: no DB, no business rules, no services (roadmap 3.1)"
+type = "forbidden"
+source_modules = ["app.browser"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.review", "app.drafting", "app.packets", "app.llm",
+]
+
+[[tool.importlinter.contracts]]
 name = "review/ is the laptop-only page: the deployed app never imports it, and it reaches data only through services (roadmap 2.7)"
 type = "forbidden"
 source_modules = ["app.main", "app.api"]
@@ -234,6 +256,7 @@ addopts = "-ra --strict-markers -m 'not live'"
 asyncio_mode = "auto"
 markers = [
   "live: hits a real external API; excluded from default CI (see nightly-live.yml)",
+  "browser: drives a real Chrome over CDP; skipped when Chrome isn't installed",
 ]
 filterwarnings = [
   # Starlette's TestClient/httpx and anyio emit these; nothing we can act on yet.

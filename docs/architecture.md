@@ -76,6 +76,7 @@ TortoiseAndHire/
 │   │   ├── llm.py               RepositoryLedger (app/llm's CallLedger over llm_calls) + build_llm_client()
 │   │   ├── judge.py             JudgeService — the resume judge over ready / review packets, in the queue's order (2.5b)
 │   │   ├── drafting.py          DraftService — read Greenhouse forms ahead; draft, fact-check, revise once (2.6)
+│   │   ├── apply.py             ApplyService — run and log one application attempt in the browser (3.1)
 │   │   ├── review.py            ReviewService — the ranked queue + digest; my answer edits / approvals, applied, skip (2.7)
 │   │   └── health.py            readiness probe
 │   ├── sources/
@@ -117,6 +118,8 @@ TortoiseAndHire/
 │   │   └── excerpt.py           relevant_excerpt(description) → the role, responsibilities, qualifications; no benefits / pay / EEO
 │   ├── packets/                 pure (roadmap 2.4): one packet's contents and its status
 │   │   └── build.py             build_packet(title, description, PacketProfile) → PacketDraft · skip_reasons()
+│   ├── applying/                pure (roadmap 3.1): attempt statuses, fill plan, value-free audit, fill_form, browser ports
+│   ├── browser/                 the dedicated Chrome over CDP: ChromeLauncher + PlaywrightBrowser (3.1)
 │   ├── drafting/                pure (roadmap 2.6): application questions and their drafted answers
 │   │   ├── questions.py         classify(FormQuestion) → Kind (essay / cover letter / profile / eligibility / human check …); to_draft()
 │   │   └── answers.py           draft / fact-check / revise requests; ground() — the grounding test in code
@@ -169,6 +172,8 @@ TortoiseAndHire/
 | `eligibility/` | The eligibility gate: finds citizenship / US-person / clearance / sponsorship requirements in a description and compares them with the profile's answers | `profile/` (types only), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/` |
 | `resume_choice/` | Resume selection: title words and description keywords → one of the profile's resume keys, with the signals that decided it and a shortlist; the AI judge's request and answer checks (no I/O) | `profile/` (types only), `llm/` (request types, routes), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `eligibility/` |
 | `drafting/` | Application questions: what each one is, which a model drafts; the drafting, fact-check and revision requests; the grounding test | `llm/` (request types, routes), `schemas/forms`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
+| `applying/` | The apply worker's pure parts (3.1): attempt statuses and their moves, the fill plan, the value-free audit, `fill_form`, the `Browser` / `FormPage` ports | stdlib | everything else in `app/` and the browser library (`playwright`) |
+| `browser/` | The dedicated Chrome over CDP: the launcher and the Playwright implementation of the ports (3.1) | `applying/`, `httpx`, `playwright` | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `review/`, `drafting/`, `packets/`, `llm/` |
 | `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
@@ -177,7 +182,7 @@ TortoiseAndHire/
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 16 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 18 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -341,6 +346,22 @@ Routes parse a request, call a service, return a DTO. No DB / sources / ingestio
 
 `scripts/draft.py` (`make draft`, `a="--fetch N"` (100) / `--limit N` (10 postings) / `--plan` / `--cover-letters` / `--retry-failed` / `--redraft` / `--show` / `--read` / `--json`) prints counts, cost and posting titles; answers only with `--show` (this run's) or `--read` (all stored) — they come from the resume.
 
+
+### `applying/` + `browser/` + `services/apply` (roadmap 3.1)
+
+The apply worker's browser harness: a dedicated, visible Chrome driven over CDP, one tab per job, every field written and read back. Fill-and-stop (ADR-0014 §5): it never submits in 3.1.
+
+| Piece | Interface |
+|---|---|
+| `applying.types` (pure) | `AttemptStatus` (queued · filled · needs_review · submitted · failed · skipped, mirrored by `models.enums`) with `can_move` (a submitted attempt stays submitted; failed / skipped can be retried) · `PlanField(key, label, selector, kind, source, value)` — `value` is in memory only, left out of `repr` · `FieldAudit` (key, label, kind, source, written, verified, length, problem) — **no field for a value** · `verify(plan, got)` (text ignores whitespace folding, select is case-insensitive, checkbox true / false, file compares the name). |
+| `applying.fill.fill_form(page, plan)` | per field: write, read back, verify; one broken field is recorded (the exception's *type*, never a message) and the rest still tried. |
+| `applying.ports` | `FormPage` (`goto`, `fill`, `read_back`, `screenshot`, `close`) and `Browser` (`new_page`). |
+| `browser.chrome.ChromeLauncher` | `command()` — its own `--user-data-dir`, `--remote-debugging-port` on 127.0.0.1, no stealth flag (a test pins that); `running()` · `start()` (leaves an already-running Chrome alone; the profile folder is created mode 700) · `find_chrome()`. |
+| `browser.playwright_browser.PlaywrightBrowser` | `connect(endpoint)` attaches over CDP to a running Chrome (it doesn't own it; `close()` detaches) · `new_page()` opens a tab in the profile's own context · writes like a person (type, choose by label then value, tick, attach) and reads back from the element. |
+| `services.apply.ApplyService` | `run(job_id, ats, url, plan, resume_key)` — the attempt row first (`queued`, committed), load + screenshot, fill + screenshot, then `filled` / `needs_review` (an unverified field, or an empty plan: nothing mapped) / `failed` (the browser) · `record_submission(attempt_id)` — the one path to `submitted` and to `write_application(via="autoapply")` · `attempts(job_id)` · `counts()`. Screenshots under `<private folder>/apply/<attempt id>/`. |
+| `db.repositories.apply_attempts` | `create` · `get` · `save` · `for_job` · `counts`. |
+
+`scripts/apply.py` (`make apply`; `a=--chrome` / `--fixture` / `--record --job ID` / `--status` / `--headless`): `--chrome` starts the dedicated Chrome (profile `~/Library/Application Support/TortoiseAndHire/chrome-profile`, port 9333); `--fixture` fills `tests/fixtures/forms/greenhouse_like.html` with my details and prints the audit and a screenshot path (a dry run, no database, unless `--record`). Import contracts: `applying/` is pure (not even Playwright); `browser/` has no DB and no services.
 
 ### `services/judge_eval` + `resume_choice/evaluation` (roadmap 2.8)
 

@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge judge-eval draft review llm-smoke llm-spend docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge judge-eval draft review apply llm-smoke llm-spend docker-build clean
 
 # Every target runs the project's own Python (CLAUDE.md: the venv at
 # ~/.venvs/tortoiseandhire, made by uv), so `make ...` works in a fresh terminal
@@ -94,6 +94,9 @@ review:
 
 judge-eval:
 	$(PYTHON) -m scripts.judge_eval $(a)
+
+apply:
+	$(PYTHON) -m scripts.apply $(a)
 
 llm-smoke:
 	$(PYTHON) -m scripts.llm_smoke
