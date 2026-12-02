@@ -272,9 +272,13 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   hash. When a cap is reached, calls stop with `SpendCapReached` until the next
   day / month — raise the cap in `.env` if that's deliberate. Prices live in
   `app/llm/pricing.py` with their date; update both when Anthropic's change.
-- **Judge the resumes** (roadmap 2.5b) — `make judge` lets Claude Haiku 5.5
-  pick the best of each packet's shortlisted resumes, in the queue's order, 50
-  packets a run (`a="--limit 300"`). Run it after `make prepare`.
+- **Judge the resumes** (roadmap 2.5b) — **OFF since 2026-12-01 (2.8): on 72
+  postings you labelled, it agreed with you less often than the rules' own pick
+  (Haiku 55 %, Sonnet 48 %, rules 87 %), so the resume to use is the rules'
+  pick and nothing uses the judge's answer; `make judge` needs `--force`.**
+  When on, `make judge` lets Claude Haiku 5.5 pick the best of each packet's
+  shortlisted resumes, in the queue's order, 50 packets a run
+  (`a="--limit 300"`), after `make prepare`.
   `make judge a=--plan` says how many packets need a call and the most it
   could cost, without calling. Each resume's text is read on the laptop and
   its contact header removed; `make check-profile` and the start of every
@@ -288,7 +292,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
 - **Draft answers** (roadmap 2.6) — `make draft` reads up to 100 new
   Greenhouse forms (public API, a few seconds) and drafts the open questions of
   up to 10 postings (`a="--limit 25"`), in the queue's order, with the resume the
-  judge chose — so run `make judge` first. `a=--plan` reads forms and says what
+  rules picked for the posting (no judge step). `a=--plan` reads forms and says what
   drafting would cover and the most it could cost, without calling the AI.
   Each answer is drafted, fact-checked claim by claim against the resume and
   the posting, revised once if something was unsupported or too long, and

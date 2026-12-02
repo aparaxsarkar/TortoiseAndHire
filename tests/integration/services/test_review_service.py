@@ -173,7 +173,8 @@ def test_a_card_has_the_resume_to_use_why_the_link_and_the_notes(
         version="v",
     )
     db_session.flush()
-    card = next(c for c in _service(session_factory).queue(per_page=10_000)[0] if c.job_id == job)
+    judging = _service(session_factory, use_judge=True)
+    card = next(c for c in judging.queue(per_page=10_000)[0] if c.job_id == job)
     assert (card.resume, card.resume_basis, card.resume_reason) == (
         "ml",
         "judge",
@@ -330,3 +331,20 @@ def test_the_judge_the_form_reader_and_the_drafter_follow_the_queue(
         )
     db_session.flush()
     assert order([w.job_id for w in drafts.with_forms()]) == [fresh, old]
+
+
+def test_by_default_the_card_shows_the_rules_pick_not_the_judges(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    """Roadmap 2.8: the judge agreed with me less often than the rules, so it's off."""
+    job = _job(db_session, fit=99, age_days=0)  # the rules' pick is sde
+    ApplicationPacketRepository(db_session).record_judgement(
+        job,
+        status=JudgeStatus.JUDGED,
+        resume="cv",
+        details={"reasons": {"cv": "More skills."}},
+        version="v",
+    )
+    db_session.flush()
+    card = next(c for c in _service(session_factory).queue(per_page=10_000)[0] if c.job_id == job)
+    assert (card.resume, card.resume_basis, card.resume_reason) == ("sde", "rules", None)

@@ -11,6 +11,10 @@ the contact header off each one on the laptop, and sends only what passes
 that check (ADR-0014 addendum). Every call goes through the AI port: response
 cache, the daily / monthly spend caps, the cost ledger.
 
+The judge is OFF (roadmap 2.8, 2026-12-01): on 72 postings I labelled it agreed
+with me less often than the rules' own pick, so nothing uses its answer. A run
+needs --force (--plan is fine); see app/resume_choice/policy.py.
+
 Prints counts, costs, posting titles and scores - never a profile value or a
 resume's text. The judge's one-line reasons describe the resumes, so they stay
 in the database (`application_packets.judge`). Exits 1 if the profile can't
@@ -29,6 +33,7 @@ from app.core.logging import configure_logging
 from app.llm import MissingAPIKeyError
 from app.profile import ProfileError, load_profile
 from app.profile.resume_text import RedactedResume, area_resumes
+from app.resume_choice.policy import USE_JUDGE
 from app.services.judge import JudgePlan, JudgeReport, JudgeService
 from app.services.llm import build_llm_client
 
@@ -116,15 +121,32 @@ def run(
     return 0
 
 
+def refusal(*, plan_only: bool, force: bool) -> str | None:
+    """Why a run must not start: the judge is off (roadmap 2.8) and nobody forced it."""
+    if plan_only or force or USE_JUDGE:
+        return None
+    return (
+        "judge: the resume judge is off - on the 72 postings you labelled it agreed with you "
+        "less often than the rules' pick (roadmap 2.8). Nothing uses its answer. "
+        "Add --force to run it anyway."
+    )
+
+
 def main() -> None:  # pragma: no cover - argument plumbing
     parser = argparse.ArgumentParser(description="Judge the shortlisted resumes per packet.")
     parser.add_argument("--limit", type=int, default=50, help="at most this many packets")
     parser.add_argument("--plan", action="store_true", help="show what a run would do; no call")
     parser.add_argument(
+        "--force", action="store_true", help="run although the judge is off (roadmap 2.8)"
+    )
+    parser.add_argument(
         "--retry-failed", action="store_true", help="also retry packets whose judging failed"
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="print a JSON report")
     args = parser.parse_args()
+    if reason := refusal(plan_only=args.plan, force=args.force):
+        print(reason, file=sys.stderr)
+        raise SystemExit(1)
     configure_logging(get_settings())
     raise SystemExit(
         run(

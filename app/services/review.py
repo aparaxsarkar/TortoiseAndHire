@@ -34,6 +34,7 @@ from app.db.repositories.review import Link, QueueRow, ReviewRepository
 from app.db.session import session_scope
 from app.fit.excerpt import relevant_excerpt
 from app.models.enums import UpdatedVia
+from app.resume_choice.policy import USE_JUDGE
 from app.schemas.applications import ApplicationPatch
 from app.services.applications import write_application
 
@@ -125,9 +126,10 @@ def _card(
     rank: int,
     links: dict[uuid.UUID, list[Link]],
     drafts: dict[uuid.UUID, list[DraftView]],
+    use_judge: bool = USE_JUDGE,
 ) -> Card:
-    judged = row.judge_status == "judged" and row.judged_resume is not None
-    resume = row.judged_resume or row.resume_key
+    judged = use_judge and row.judge_status == "judged" and row.judged_resume is not None
+    resume = (row.judged_resume if use_judge else None) or row.resume_key
     reason = None
     if judged and row.judge:
         found = (row.judge.get("reasons") or {}).get(resume)
@@ -171,7 +173,9 @@ class ReviewService:
         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
         half_life_days: float = HALF_LIFE_DAYS,
         queue_size: int = QUEUE_SIZE,
+        use_judge: bool = USE_JUDGE,
     ) -> None:
+        self._use_judge = use_judge
         self._session_factory = session_factory
         self._clock = clock
         self._half_life = half_life_days
@@ -181,7 +185,7 @@ class ReviewService:
         ids = [r.job_id for r in rows]
         links, drafts = repo.links(ids), repo.drafts(ids)
         return [
-            _card(row, first_rank + i if first_rank else 0, links, drafts)
+            _card(row, first_rank + i if first_rank else 0, links, drafts, self._use_judge)
             for i, row in enumerate(rows)
         ]
 

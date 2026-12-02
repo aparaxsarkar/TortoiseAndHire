@@ -374,6 +374,8 @@ The review queue and daily digest, as a page served on the laptop only (decided 
 | `services.judge.JudgeService` | `plan(limit)` (no call: what would happen and an upper-bound cost) · `run(limit, retry_failed=False) -> JudgeReport` · `counts()`. Ready / review packets not judged under `judge_version` (prompt version + digest of the resume texts), best fit first. Per packet: one distinct resume → `single`; a resume with a problem or no resume for an area → `not_sent`; no posting text → `no_posting`; else one call through `LLMClient` → `judged` or `failed` (provider error, refusal, unusable answer). Each verdict commits alone; a spend cap or 3 failures in a row stop the run. `failed` waits for `retry_failed`. Logs counts only. |
 | `db.repositories.application_packets` | adds `to_judge(version, limit, retry_failed)` · `record_judgement(job_id, status, resume, details, version)` (ready / review packets only) · `judge_counts(version)`. `insert` / `rebuild` write the judge columns as NULL. |
 
+The judge is off (2026-12-01, roadmap 2.8): `resume_choice/policy.py` holds `USE_JUDGE = False`; `ReviewService` and `DraftService` take `use_judge` (default that) and use the rules' pick `resume_key`, drafting doesn't wait for a judgement, and `scripts/judge.py` refuses without `--force` (`--plan` is allowed).
+
 `scripts/judge.py` (`make judge`, `a="--limit N"` (50) / `a=--plan` / `a=--retry-failed` / `a=--json`) prints each resume's size and check, counts, cost, and the postings where the judge changed the rules' pick with the scores — never resume text or the reasons (they describe the resumes; they stay in `application_packets.judge`). `scripts/check_profile.py` also shows each area resume's check.
 
 ### `llm/` + `services/llm` + `fit/excerpt` (roadmap 2.5)

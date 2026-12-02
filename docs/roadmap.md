@@ -43,12 +43,13 @@
   of the 54 Sonnet runs where I'd send `sde`), while I choose by the kind of
   role. Keeping the rules' pick unless the judge leads by ≥ 10 points scores 86–87 %
   — the same as the rules, i.e. the judge adds nothing. The shortlist held my
-  pick on 52 of 56 (93 %). **Decision needed (open decisions): what to do with the
-  judge.** Until then the review page still shows the judge's pick on the 90
-  judged packets where it differs from the rules'. Full results with the judge's
+  pick on 52 of 56 (93 %). **Decided 2026-12-01: use the rules' pick; the judge is
+  off** (`app/resume_choice/policy.py`, `USE_JUDGE = False`) — the review page and
+  drafting use the rules' pick (it had differed on 90 judged packets), drafting
+  no longer waits for a judgement, `make judge` needs `--force`. Full results with the judge's
   reasons: `~/Documents/TortoiseAndHire-private/evals/`. The 13 `sde`+`ml`
   postings count once the files differ (re-run, no relabelling).
-- **Next:** Phase 3 — after the judge decision and the 2.2 rule fixes below.
+- **Next:** Phase 3 — after the 2.2 rule fixes below.
   (Whether Haiku was a good enough judge: measured in **2.8** — no.)
 - **Deferred:** per-application tailoring (4.2), as likely too expensive.
 - **Then:** the remaining open decisions are needed only at the step named
@@ -171,7 +172,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | ~~Citizens-only / clearance postings?~~ **Block** US-citizens-only, US-person-only and "clearance must already be held" when the profile doesn't meet them; **apply** when the clearance is to be obtained after hiring (2026-11-27) | 2.1 ✓ |
 | ~~AI provider + monthly budget~~ **Anthropic: Claude Sonnet 5.5 drafts and fact-checks, Claude Haiku 5.5 judges; $50 a month cap** (2026-11-27, docs/reference/llm-provider-roi-2026-11.md) | 2.5 ✓ |
 | The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py`. **Wanted, not made yet (2026-12-01): `data_science`, `quant` and probably `robotics`** — those postings are sent to them; until they exist the test set labels them "no resume yet" (`data_science` / `quant` / `robotics` / `other`), which also counts how many postings need each | 2.8 (the judge's test needs resumes that differ) |
-| **What to do with the resume judge** (2.8: Haiku 55 % / Sonnet 48 % agreement with me vs the rules' 87 %): (a) stop using its pick — the rules' pick is the resume to use — and stop running it; (b) rewrite its prompt to choose by the kind of role, not keyword coverage, and re-test on the same 72 labels with Haiku (≈ $0.07 a run); (c) keep it as it is | now (the page shows its pick on 90 packets) |
+| ~~What to do with the resume judge~~ (2.8: Haiku 55 % / Sonnet 48 % agreement with me vs the rules' 87 %) **Use the rules' pick; the judge is off** (2026-12-01). A rewritten judge (choose by the kind of role, not keyword coverage) may come back if it beats the rules on the same 72 labels (≈ $0.07 a run with Haiku) | 2.8 ✓ |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
 | Optional cover letters: draft them? 96 of the 150 best-fit Greenhouse forms have an optional one (2 required). ≈ $0.06 each, ≈ $50 for the Greenhouse backlog, then a few a day; recruiters often skip them. **Not now** (2026-12-01): decide once the pipeline is fully built — by then applying starts from freshly fetched jobs, not this week-old backlog, so it'd cost a few a day, not $50 | 3.6 (with the pipeline built) |

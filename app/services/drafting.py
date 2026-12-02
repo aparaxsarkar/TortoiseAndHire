@@ -8,9 +8,11 @@ Two steps, each limited per run, in the queue's order (fit x freshness):
    (`app.drafting.questions`) and store them (`application_forms`).
 2. `run(limit)` - for packets with a stored form and questions to draft
    (essays; a cover letter when required, or when `optional_cover_letters`):
-   - the resume is the one the judge chose (`judged_resume`, else the rules'
-     pick); a packet the judge hasn't seen yet waits for it, and a resume that
-     failed its contact-details check is never sent (ADR-0014 addendum);
+   - the resume is the rules' pick (`resume_key`) - the AI judge's pick is off
+     (`app.resume_choice.policy`, 2.8); with `use_judge` it is the judge's
+     (`judged_resume`) and a packet the judge hasn't seen yet waits for it. A
+     resume that failed its contact-details check is never sent (ADR-0014
+     addendum);
    - the candidate's own notes (`about-me.md`, addendum of 2026-11-30), when
      there are any, go with every call - they hold the motives and reasons a
      resume doesn't; notes that fail the contact check stop the service;
@@ -63,6 +65,7 @@ from app.fit.excerpt import relevant_excerpt
 from app.llm import LLMClient, LLMResponse, ProviderError, SpendCapReached
 from app.llm.pricing import estimate
 from app.profile.resume_text import RedactedResume
+from app.resume_choice.policy import USE_JUDGE
 from app.schemas.forms import FormQuestion
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
@@ -164,6 +167,7 @@ class DraftService:
         form_source: Callable[[], FormSource] | None = None,
         session_factory: SessionFactory = session_scope,
         notes: RedactedResume | None = None,
+        use_judge: bool = USE_JUDGE,
         optional_cover_letters: bool = False,
         max_consecutive_failures: int = 3,
         fetch_concurrency: int = 4,
@@ -171,6 +175,7 @@ class DraftService:
         if notes is not None and not notes.safe:
             raise ValueError(f"the notes must not be sent: {', '.join(notes.problems)}")
         self._resumes = dict(resumes)
+        self._use_judge = use_judge
         self._notes = notes.text if notes else ""
         self._version = version(notes)
         self._client = client
@@ -251,11 +256,11 @@ class DraftService:
             ]
             if not todo:
                 continue
-            if work.judge_status not in _JUDGED:
+            if self._use_judge and work.judge_status not in _JUDGED:
                 waiting += work.judge_status is None
                 not_sent += work.judge_status == "not_sent"
                 continue
-            key = work.judged_resume or work.resume_key
+            key = (work.judged_resume if self._use_judge else None) or work.resume_key
             resume = self._resumes.get(key)
             if resume is None or not resume.safe:
                 not_sent += 1

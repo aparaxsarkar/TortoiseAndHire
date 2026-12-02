@@ -282,7 +282,7 @@ def test_who_waits_and_who_is_never_sent(
     waiting = _seed(db_session, judge=None)
     unsafe = _seed(db_session, judge=JudgeStatus.JUDGED, judged_resume="cv")
     blocked = _seed(db_session, judge=JudgeStatus.NOT_SENT)
-    service = _service(session_factory, _model())
+    service = _service(session_factory, _model(), use_judge=True)  # the judge's pick is opt-in
     service.fetch_forms(limit=10_000)
     plan = service.plan(limit=10_000)
     assert plan.waiting_for_judge >= 1 and plan.not_sent >= 2
@@ -290,6 +290,20 @@ def test_who_waits_and_who_is_never_sent(
     assert report.waiting_for_judge >= 1 and report.not_sent >= 2
     for job in (waiting, unsafe, blocked):
         assert _drafts(db_session, job) == {}
+
+
+def test_by_default_the_rules_pick_is_used_and_nothing_waits_for_the_judge(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    """Roadmap 2.8: the judge is off - its pick is ignored and drafting doesn't wait for it."""
+    waiting = _seed(db_session, judge=None)  # never judged: drafts anyway
+    overridden = _seed(db_session, judge=JudgeStatus.JUDGED, judged_resume="cv")  # rules say sde
+    service = _service(session_factory, _model())
+    service.fetch_forms(limit=10_000)
+    report = service.run(limit=10_000)
+    assert report.waiting_for_judge == 0
+    assert _drafts(db_session, waiting)["q_why"].resume_key == "sde"
+    assert _drafts(db_session, overridden)["q_why"].resume_key == "sde"  # not the judge's cv
 
 
 def test_the_plan_prices_without_calling(

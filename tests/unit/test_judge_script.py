@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app.profile.resume_text import RedactedResume
 from app.services.judge import Change, JudgePlan, JudgeReport
-from scripts.judge import format_plan, format_report, format_resumes
+from scripts.judge import format_plan, format_report, format_resumes, refusal
 
 SECRET_TEXT = "EXPERIENCE\nA sentence from the resume that must never be printed."
 
@@ -56,3 +56,12 @@ def test_a_quiet_report_has_no_empty_sections() -> None:
     out = format_report(JudgeReport(statuses={"single": 3}), {}, "v1")
     assert "kept the rules' pick" not in out and "changed picks" not in out
     assert "stopped early" not in out
+
+
+def test_the_judge_is_off_unless_forced_or_only_planning() -> None:
+    assert "the resume judge is off" in (refusal(plan_only=False, force=False) or "")
+    assert "agreed with you less often than the rules" in (
+        refusal(plan_only=False, force=False) or ""
+    )
+    assert refusal(plan_only=True, force=False) is None  # looking is free
+    assert refusal(plan_only=False, force=True) is None
