@@ -11,12 +11,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.applying import AttemptStatus, FieldKind, PlanField
+from app.applying import AttemptStatus, FieldKind, HumanCheckPolicy, PlanField
 from app.models import Application, ApplyAttempt
-from app.services.apply import ApplyError, ApplyService
+from app.services.apply import ApplyError, ApplyJob, ApplyService
 from tests.integration.conftest import SessionFactory
 from tests.integration.services.test_review_service import _job
-from tests.unit.applying.fakes import FakeBrowser, FakePage
+from tests.unit.applying.fakes import FakeBrowser, FakeNotifier, FakePage
 
 NOW = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.UTC)
 SECRET = "ada.example.secret@mail.test"
@@ -146,3 +146,96 @@ def test_a_failed_attempt_cannot_be_recorded_as_submitted(
     with pytest.raises(ApplyError, match="no such attempt"):
         service.record_submission(uuid.uuid4())
     assert db_session.scalars(select(Application).where(Application.job_id == job)).first() is None
+
+
+BFRAME = "https://www.google.com/recaptcha/api2/bframe?hl=en&k=KEY"
+
+
+def test_a_batch_carries_on_past_a_human_check_and_records_each_outcome(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    stuck, free = _job(db_session, fit=90, age_days=0), _job(db_session, fit=80, age_days=0)
+    pages = [FakePage(blocked=BFRAME), FakePage()]
+    notes = FakeNotifier()
+    clock = {"now": 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock["now"] += seconds  # nobody solves the check
+
+    service = ApplyService(
+        lambda: FakeBrowser(pages=pages),
+        private_dir=tmp_path,
+        session_factory=session_factory,
+        clock=lambda: NOW,
+        notifier=notes,
+        human_check=HumanCheckPolicy(wait=3.0, poll=1.0),
+        sleep=sleep,
+    )
+    first, second = service.run_batch(
+        [
+            ApplyJob(stuck, "fixture", "file:///a.html", PLAN),
+            ApplyJob(free, "fixture", "file:///b.html", PLAN),
+        ]
+    )
+    assert (first.status, second.status) == (AttemptStatus.NEEDS_REVIEW, AttemptStatus.FILLED)
+    assert first.error == "human_check: recaptcha" and second.error is None
+    rows = {r.job_id: r for r in db_session.scalars(select(ApplyAttempt)).all()}
+    assert (rows[stuck].status, rows[stuck].error) == ("needs_review", "human_check: recaptcha")
+    assert rows[free].status == "filled" and rows[free].finished_at == NOW
+    assert len(notes.sent) == 1 and "recaptcha" in notes.sent[0][1]
+    assert not pages[0].closed and pages[1].closed  # the waiting tab is left for me
+
+
+def test_a_batch_with_an_unknown_job_records_nothing(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    real = _job(db_session, fit=90, age_days=0)
+    service = _service(session_factory, tmp_path, FakeBrowser())
+    with pytest.raises(ApplyError):
+        service.run_batch(
+            [
+                ApplyJob(real, "fixture", "file:///a.html", PLAN),
+                ApplyJob(uuid.uuid4(), "x", "u", PLAN),
+            ]
+        )
+    assert db_session.scalars(select(ApplyAttempt)).all() == []
+
+
+def test_an_unreachable_chrome_fails_every_job_in_the_batch(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    a, b = _job(db_session, fit=90, age_days=0), _job(db_session, fit=80, age_days=0)
+
+    def no_chrome() -> FakeBrowser:
+        raise ConnectionError("Chrome isn't running")
+
+    service = ApplyService(no_chrome, private_dir=tmp_path, session_factory=session_factory)
+    results = service.run_batch([ApplyJob(a, "x", "u", PLAN), ApplyJob(b, "x", "u", PLAN)])
+    assert [r.status for r in results] == [AttemptStatus.FAILED, AttemptStatus.FAILED]
+    assert all("ConnectionError" in (r.error or "") for r in results)
+
+
+def test_attempts_waiting_on_me_say_why_without_a_value(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    stuck, mangled, fine = (_job(db_session, fit=f, age_days=0) for f in (90, 80, 70))
+    pages = [FakePage(blocked=BFRAME), FakePage(mangled={"#email": "other@mail.test"}), FakePage()]
+    service = ApplyService(
+        lambda: FakeBrowser(pages=pages),
+        private_dir=tmp_path,
+        session_factory=session_factory,
+        human_check=HumanCheckPolicy(wait=1.0, poll=1.0),
+        sleep=lambda s: None,
+    )
+    service.run_batch(
+        [
+            ApplyJob(j, "fixture", f"file:///{n}.html", PLAN)
+            for j, n in ((stuck, "a"), (mangled, "b"), (fine, "c"))
+        ]
+    )
+    waiting = {w.job_id: w for w in service.waiting_on_me()}
+    assert set(waiting) == {stuck, mangled}  # the filled one isn't waiting on me
+    assert waiting[stuck].reason == "human_check: recaptcha"
+    assert waiting[mangled].reason == "didn't verify: email"
+    assert waiting[stuck].url == "file:///a.html" and " - " in waiting[stuck].label
+    assert SECRET not in str(list(waiting.values()))

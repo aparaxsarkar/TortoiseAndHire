@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Apply - Software Engineer Intern - Acme Robotics (a made-up page for tests)</title>
+  <style>body{font:15px system-ui;max-width:640px;margin:2rem auto}label{display:block;margin:.8rem 0 .2rem}
+  input{width:100%;padding:.4rem} #challenge{border:2px solid #c33;margin-top:1rem}
+  .note{background:#fff4d6;padding:.6rem;margin-top:1rem}</style>
+</head>
+<body>
+  <!-- A made-up form with a made-up "human check", for roadmap 3.2's tests and for trying the
+       pause-and-resume by hand: `make apply a="--fixture --challenge"`.
+       The check is an iframe whose URL looks like reCAPTCHA's challenge frame
+       (the test server answers any path). ?mode= says how it is shown:
+         visible      on screen - a real check
+         hidden       visibility:hidden   (like an invisible reCAPTCHA's challenge frame)
+         transparent  opacity:0
+         offscreen    parked far above the page
+         none         there is no frame
+       ?clears_after=MS removes the frame after that long, as if I had solved it.
+       The button below does the same: it is what I press in the demo. -->
+  <h1>Software Engineer Intern</h1>
+  <p>Acme Robotics builds warehouse robots. A saved, made-up fixture; no real site, no real person.</p>
+  <form id="application_form" action="#" method="post" onsubmit="return false">
+    <label for="first_name">First Name *</label>
+    <input id="first_name" type="text" required>
+    <label for="email">Email *</label>
+    <input id="email" type="email" required>
+  </form>
+  <div id="holder"></div>
+  <p class="note" id="note" hidden>Verify you are human: press the button once you've done what's asked.
+     <button id="human" type="button">I'm human (demo)</button></p>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const mode = q.get('mode') || 'visible';
+    const styles = {
+      visible: '', hidden: 'visibility:hidden', transparent: 'opacity:0',
+      offscreen: 'position:absolute;top:-10000px;left:0',
+    };
+    function remove() { document.getElementById('holder').innerHTML = ''; document.getElementById('note').hidden = true; }
+    if (mode !== 'none') {
+      const f = document.createElement('iframe');
+      f.id = 'challenge'; f.width = 300; f.height = 200;
+      f.src = '/google.com/recaptcha/api2/bframe?hl=en&k=FIXTURE';
+      f.style.cssText = styles[mode] || '';
+      document.getElementById('holder').appendChild(f);
+      if (mode === 'visible') document.getElementById('note').hidden = false;
+    }
+    document.getElementById('human').addEventListener('click', remove);
+    if (q.get('clears_after')) setTimeout(remove, Number(q.get('clears_after')));
+  </script>
+</body>
+</html>

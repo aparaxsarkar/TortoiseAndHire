@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import ApplyAttempt
+from app.models import ApplyAttempt, Company, Job
 from app.models.enums import AttemptStatus
 
 
@@ -70,3 +70,15 @@ class ApplyAttemptRepository:
             select(ApplyAttempt.status, func.count()).group_by(ApplyAttempt.status)
         ).all()
         return {status: int(n) for status, n in rows}
+
+    def needing_me(self, limit: int = 50) -> list[tuple[ApplyAttempt, str]]:
+        """Attempts waiting on me - `needs_review`, newest first - with "Company - Title"."""
+        rows = self.session.execute(
+            select(ApplyAttempt, Company.name, Job.title)
+            .join(Job, Job.id == ApplyAttempt.job_id)
+            .join(Company, Company.id == Job.company_id)
+            .where(ApplyAttempt.status == AttemptStatus.NEEDS_REVIEW.value)
+            .order_by(ApplyAttempt.started_at.desc(), ApplyAttempt.id)
+            .limit(limit)
+        ).all()
+        return [(attempt, f"{company} - {title}") for attempt, company, title in rows]

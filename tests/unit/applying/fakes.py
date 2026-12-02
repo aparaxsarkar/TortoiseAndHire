@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.applying import PlanField
+from app.applying import FrameInfo, PageSignals, PlanField
 
 
 class FakePage:
@@ -15,6 +15,8 @@ class FakePage:
         mangled: dict[str, str] | None = None,
         no_readback: set[str] | None = None,
         broken_goto: bool = False,
+        blocked: str | None = None,
+        blocked_after_fill: str | None = None,
     ) -> None:
         self.values: dict[str, str] = {}
         self.missing = missing or set()  # selectors that aren't on the page: fill raises
@@ -23,6 +25,12 @@ class FakePage:
         self.broken_goto = broken_goto
         self.visited: list[str] = []
         self.closed = False
+        # a human check: the URL of the frame that is showing (None: nothing to solve). It
+        # shows from the start (`blocked`) or appears once the form has been filled.
+        self.blocked = blocked
+        self.blocked_after_fill = blocked_after_fill
+        self.in_front = 0
+        self.reload_on_solve = False  # solving reloads the page: the form comes back empty
 
     def goto(self, url: str) -> None:
         if self.broken_goto:
@@ -33,6 +41,21 @@ class FakePage:
         if plan.selector in self.missing:
             raise LookupError(f"no element {plan.selector}")
         self.values[plan.selector] = plan.value
+        if self.blocked_after_fill is not None:
+            self.blocked, self.blocked_after_fill = self.blocked_after_fill, None
+
+    def signals(self) -> PageSignals:
+        frames = (FrameInfo(self.blocked, True),) if self.blocked else ()
+        return PageSignals("https://boards.example/job", "Apply", "Apply for this job", frames)
+
+    def bring_to_front(self) -> None:
+        self.in_front += 1
+
+    def solve(self) -> None:
+        """What I do in the tab: the check goes away."""
+        self.blocked = None
+        if self.reload_on_solve:
+            self.values.clear()
 
     def read_back(self, plan: PlanField) -> str | None:
         if plan.selector in self.no_readback:
@@ -48,13 +71,34 @@ class FakePage:
 
 
 class FakeBrowser:
-    def __init__(self, page: FakePage | None = None, *, broken: bool = False) -> None:
-        self.page = page or FakePage()
+    """Hands out its pages one per `new_page` (the last one again if asked for more)."""
+
+    def __init__(
+        self,
+        page: FakePage | None = None,
+        *,
+        broken: bool = False,
+        pages: list[FakePage] | None = None,
+    ) -> None:
+        self.pages = pages or [page or FakePage()]
+        self.page = self.pages[0]
         self.broken = broken
         self.opened = 0
 
     def new_page(self) -> FakePage:
         if self.broken:
             raise ConnectionError("Chrome isn't running")
+        page = self.pages[min(self.opened, len(self.pages) - 1)]
         self.opened += 1
-        return self.page
+        return page
+
+
+class FakeNotifier:
+    def __init__(self, *, broken: bool = False) -> None:
+        self.sent: list[tuple[str, str]] = []
+        self.broken = broken
+
+    def notify(self, title: str, message: str) -> None:
+        if self.broken:
+            raise OSError("no osascript")
+        self.sent.append((title, message))

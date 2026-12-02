@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
+from app.applying.challenge import PageSignals
 from app.applying.types import PlanField
 
 
@@ -23,6 +24,12 @@ class FormPage(Protocol):
         """What the element holds now: its text, the chosen option, "true" / "false", or the
         attached file's name; None when the element can't be found."""
 
+    def signals(self) -> PageSignals:
+        """What `detect` needs to tell whether a human check is on the page (roadmap 3.2)."""
+
+    def bring_to_front(self) -> None:
+        """Make this tab the one on screen - so a check waiting for me is in front of me."""
+
     def screenshot(self, path: Path) -> None: ...
 
     def close(self) -> None: ...
@@ -31,3 +38,8 @@ class FormPage(Protocol):
 class Browser(Protocol):
     def new_page(self) -> FormPage:
         """A fresh tab - one per job."""
+
+
+class Notifier(Protocol):
+    def notify(self, title: str, message: str) -> None:
+        """Tell me something on the desktop (a notification and a sound). Best effort."""

@@ -129,3 +129,27 @@ circuits connect to the physical world"). Settled by me on 2026-11-30:
 - **It is a fact source like the chosen resume**: a motive, feeling or lesson in a
   drafted answer must be quotable from it or the answer goes to review.
   `profile.yml` is still never sent.
+
+## Addendum — 2026-12-02: drafted answers need no approval; the goal is an empty review queue
+
+§5 and the Phase 2 plan assumed I would approve drafted answers before a filler used them,
+and anything unapproved would wait in the review queue. Settled by me on 2026-12-02:
+
+- **Open-ended answers are used as drafted.** The LLM answers them from `about-me.md` and
+  the resume chosen for the job (the fact sources of the 2026-11-28 and 2026-11-30
+  addenda), and the filler writes them without my approval. An answer the fact-check can't
+  ground is cut back or left out — never padded with an invention — and an answer I have
+  edited or approved myself is still never overwritten.
+- **The aim is zero applications in the review queue each day.** The point of the system is
+  that I don't spend my time on applications. What may still reach me is only what the
+  limits above force: a human check nobody answered (§4, never solved), an eligibility /
+  work-authorization / demographic question that doesn't map to the profile (§4, never
+  inferred — so the profile should grow to cover the common ones), and a field that
+  doesn't read back right (§5).
+- **A human check pauses only its own job** (roadmap 3.2): its tab comes to the front, macOS
+  notifies me, other jobs carry on, and after 20 minutes unanswered it ends `needs_review`.
+- **Confirmation codes (3.4)**: I sign in to Gmail once in the dedicated Chrome; the worker
+  may open that tab and read the latest code from the ATS's own sender, and nothing else.
+  Workday accounts (3.8) are proposed the same way and confirmed there.
+- Auto-submit still waits for each ATS's 20 clean fill-and-stop runs (§5): until then I press
+  Submit, so an empty review queue and a few Submit clicks are not in conflict.

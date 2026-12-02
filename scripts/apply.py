@@ -3,6 +3,7 @@
     python -m scripts.apply --chrome        # start the dedicated Chrome (or say it's up)
     python -m scripts.apply --fixture       # dry run: fill the saved fixture, print the audit
     python -m scripts.apply --fixture --record --job JOB_ID   # ... and log it as an attempt
+    python -m scripts.apply --fixture --challenge   # ... on a page with a (made-up) human check
     python -m scripts.apply --status        # attempts so far, by status
 
 The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
@@ -13,6 +14,11 @@ Greenhouse-style page (`tests/fixtures/forms/greenhouse_like.html`) with your na
 phone and resume, reads every field back, and takes screenshots into the private folder
 (`apply/<id>/`). It never submits: fill-and-stop. The printout names fields, sources and
 verified-flags - never a value.
+
+`--challenge` tries the pause-and-resume (roadmap 3.2) by hand: the fixture shows a made-up
+"human check"; the tab comes to the front, a macOS notification fires, and the job waits
+until you press the button on the page (or `--wait-minutes` pass: then it ends needs_review).
+Nothing is clicked for you - the worker only looks, notifies and waits.
 """
 
 from __future__ import annotations
@@ -24,9 +30,18 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
-from app.applying import FieldAudit, FieldKind, PlanField, fill_form
-from app.browser import ChromeError, ChromeLauncher, PlaywrightBrowser
+from app.applying import (
+    AttemptSpec,
+    Driver,
+    FieldAudit,
+    FieldKind,
+    HumanCheckPolicy,
+    PlanField,
+    fill_form,
+)
+from app.browser import ChromeError, ChromeLauncher, MacNotifier, PlaywrightBrowser
 from app.browser.chrome import DEFAULT_PORT
+from app.browser.fixture_server import FixtureServer
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.profile import LoadedProfile, ProfileError, load_profile
@@ -77,6 +92,38 @@ def format_audit(audits: Sequence[FieldAudit]) -> str:
     return "\n".join(lines)
 
 
+def challenge_plan(loaded: LoadedProfile) -> list[PlanField]:
+    who = loaded.profile.personal
+    mine = "profile:personal."
+    return [
+        _field(
+            "first_name", "First Name", "#first_name", "text", mine + "first_name", who.first_name
+        ),
+        _field("email", "Email", "#email", "text", mine + "email", who.email),
+    ]
+
+
+def try_challenge(loaded: LoadedProfile, browser: PlaywrightBrowser, minutes: float) -> int:
+    """Dry run on the human-check fixture: pause, notify, wait for me, resume. No database."""
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = Path(get_settings().private_dir).expanduser() / "apply" / f"dry-run-{stamp}"
+    with FixtureServer(FIXTURE.parent) as server:
+        spec = AttemptSpec(
+            "dry-run",
+            "Acme Robotics - Software Engineer Intern (fixture)",
+            server.url("human_check.html", "mode=visible"),
+            challenge_plan(loaded),
+            folder,
+        )
+        policy = HumanCheckPolicy(wait=minutes * 60.0, poll=1.0)
+        print(f"waiting up to {minutes:g} min for the check: press the button on the page")
+        [result] = Driver(browser, notifier=MacNotifier(), policy=policy).run([spec])
+    print(format_audit(result.fields))
+    print(f"{result.status.value}" + (f" ({result.error})" if result.error else ""))
+    print("human checks:", result.human_checks)
+    return 0 if result.status.value == "filled" else 2
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the profile, the DB
     settings = get_settings()
     private = Path(settings.private_dir).expanduser()
@@ -88,6 +135,8 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
             lambda: PlaywrightBrowser.connect(launcher.endpoint), private_dir=private
         )
         print("attempts:", service.counts() or "none yet")
+        for waiting in service.waiting_on_me():
+            print(f"  needs you: {waiting.label} - {waiting.reason}\n    {waiting.url}")
         return 0
     try:
         started = launcher.start()
@@ -105,6 +154,8 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 1
     plan, url = fixture_plan(loaded), FIXTURE.as_uri()
     with PlaywrightBrowser.connect(launcher.endpoint) as browser:
+        if args.challenge:
+            return try_challenge(loaded, browser, args.wait_minutes)
         if args.record:
             if not args.job:
                 print("apply: --record needs --job JOB_ID", file=sys.stderr)
@@ -137,6 +188,10 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser = argparse.ArgumentParser(description="The apply worker's browser harness.")
     parser.add_argument("--chrome", action="store_true", help="start the dedicated Chrome")
     parser.add_argument("--fixture", action="store_true", help="fill the saved fixture form")
+    parser.add_argument(
+        "--challenge", action="store_true", help="with --fixture: a page with a made-up human check"
+    )
+    parser.add_argument("--wait-minutes", type=float, default=5.0, help="with --challenge")
     parser.add_argument("--record", action="store_true", help="with --fixture: log an attempt")
     parser.add_argument("--job", default=None, help="the job an attempt belongs to (--record)")
     parser.add_argument("--status", action="store_true", help="attempts so far, by status")

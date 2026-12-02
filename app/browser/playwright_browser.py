@@ -14,11 +14,32 @@ from types import TracebackType
 from typing import Self
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
-from playwright.sync_api import Page, Playwright, sync_playwright
+from playwright.sync_api import Frame, Page, Playwright, sync_playwright
 
+from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.types import PlanField
 
 TIMEOUT_MS = 8_000
+TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
+
+# is the element - and every ancestor - opaque? (Playwright's is_visible() counts opacity 0 as
+# visible; an invisible reCAPTCHA's challenge frame is hidden that way.)
+_OPAQUE = """el => { for (let n = el; n; n = n.parentElement) {
+  if (parseFloat(getComputedStyle(n).opacity) === 0) return false } return true }"""
+
+
+def _on_screen(frame: Frame) -> bool:
+    """Is this frame's element something a person can see: a real box, on the page, not hidden."""
+    try:
+        element = frame.frame_element()
+        box = element.bounding_box()
+        if box is None or box["width"] < 10 or box["height"] < 10:
+            return False
+        if box["x"] + box["width"] <= 0 or box["y"] + box["height"] <= 0:
+            return False  # parked off the page
+        return bool(element.is_visible() and element.evaluate(_OPAQUE))
+    except Exception:  # the frame is gone or navigating: not something to wait on
+        return False
 
 
 class PlaywrightFormPage:
@@ -55,6 +76,20 @@ class PlaywrightFormPage:
             return "true" if loc.is_checked() else "false"
         name = loc.evaluate("el => el.files && el.files[0] ? el.files[0].name : ''")
         return str(name) if name else None
+
+    def signals(self) -> PageSignals:
+        """The title, the start of the visible text and every frame with whether it is on
+        screen - what `app.applying.detect` needs. Only looks; nothing is clicked."""
+        text = self._page.evaluate("n => (document.body?.innerText ?? '').slice(0, n)", TEXT_CHARS)
+        frames = tuple(
+            FrameInfo(frame.url, _on_screen(frame))
+            for frame in self._page.frames
+            if frame != self._page.main_frame
+        )
+        return PageSignals(self._page.url, self._page.title(), str(text), frames)
+
+    def bring_to_front(self) -> None:
+        self._page.bring_to_front()
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

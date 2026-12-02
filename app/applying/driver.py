@@ -1,0 +1,230 @@
+"""Drive attempts through a browser, pausing a job at a human check (roadmap 3.2).
+
+`Driver.run(specs)` opens one tab per job, loads its form, fills it and reads every field
+back (`fill_form`). When a human check shows up - on load, or after filling - that job
+**pauses**: its tab is brought to the front, I get a desktop notification, and the driver
+carries on with the *other* jobs. Paused jobs are then polled; when a check goes away (I
+solved it, in the tab) the job re-fills its form and continues - a check can reload the
+page and empty it, so the plan is always written again. A check nobody clears within
+`HumanCheckPolicy.wait` seconds gives up: that job ends `needs_review` ("human_check: <kind>"),
+its tab left open on the filled form so I can finish it by hand.
+
+The driver never clicks, solves or dodges anything. It only looks (`detect`), notifies and
+waits. It writes nothing to a database: the caller gets one `DriveResult` per job (and an
+`on_done` call as each finishes), and records them.
+
+Each job is a generator that `yield`s a `Pause` whenever it needs me and is sent `True` (the
+check is gone) or `False` (gave up); the scheduler in `run` interleaves them. The generator
+also never reads page text beyond `detect`; results carry kinds and field audits, no values.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import time
+from collections.abc import Callable, Generator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.applying.challenge import Challenge, detect
+from app.applying.fill import fill_form
+from app.applying.ports import Browser, FormPage, Notifier
+from app.applying.types import AttemptStatus, FieldAudit, PlanField
+
+MAX_REFILLS = 2  # after a check clears, fill again - but at most this many times per job
+
+
+@dataclass(frozen=True)
+class HumanCheckPolicy:
+    wait: float = 20 * 60.0  # seconds a check may wait for me before the job goes to review
+    poll: float = 2.0  # seconds between looks at the paused tabs
+
+
+@dataclass(frozen=True)
+class AttemptSpec:
+    key: str  # whatever the caller tracks the job by (the attempt id)
+    label: str  # what to call it in a notification: "Acme - Software Engineer"
+    url: str
+    plan: Sequence[PlanField]
+    folder: Path  # where this job's screenshots go
+
+
+@dataclass(frozen=True)
+class DriveResult:
+    key: str
+    status: AttemptStatus
+    fields: tuple[FieldAudit, ...]
+    screenshots: tuple[Path, ...]
+    error: str | None = None
+    human_checks: int = 0  # how many times it paused for a check
+
+
+@dataclass(frozen=True)
+class Pause:
+    page: FormPage
+    challenge: Challenge
+
+
+@dataclass
+class _Waiting:
+    spec: AttemptSpec
+    job: Generator[Pause, bool | None, DriveResult]
+    pause: Pause
+    deadline: float
+
+
+class Driver:
+    def __init__(
+        self,
+        browser: Browser,
+        *,
+        notifier: Notifier | None = None,
+        policy: HumanCheckPolicy | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._browser = browser
+        self._notifier = notifier
+        self._policy = policy or HumanCheckPolicy()
+        self._monotonic = monotonic
+        self._sleep = sleep
+
+    def run(
+        self,
+        specs: Sequence[AttemptSpec],
+        on_done: Callable[[DriveResult], None] | None = None,
+    ) -> list[DriveResult]:
+        done: dict[str, DriveResult] = {}
+        waiting: list[_Waiting] = []
+
+        def advance(
+            spec: AttemptSpec, job: Generator[Pause, bool | None, DriveResult], sent: bool | None
+        ) -> None:
+            try:
+                pause = job.send(sent)  # None starts the generator
+            except StopIteration as stop:
+                result: DriveResult = stop.value
+                done[spec.key] = result
+                if on_done is not None:
+                    on_done(result)
+                return
+            self._alert(spec, pause)
+            waiting.append(_Waiting(spec, job, pause, self._monotonic() + self._policy.wait))
+
+        for spec in specs:
+            advance(spec, self._job(spec), None)
+        while waiting:
+            self._sleep(self._policy.poll)
+            now = self._monotonic()
+            for w in list(waiting):
+                cleared = self._look(w.pause.page) is None
+                if cleared or now >= w.deadline:
+                    waiting.remove(w)
+                    advance(w.spec, w.job, cleared)
+        return [done[spec.key] for spec in specs]
+
+    # -- one job ----------------------------------------------------------------------
+
+    def _job(self, spec: AttemptSpec) -> Generator[Pause, bool | None, DriveResult]:
+        shots: list[Path] = []
+        audits: list[FieldAudit] = []
+        checks = 0
+        keep_open = False
+        try:
+            page = self._browser.new_page()
+        except Exception as exc:
+            return _failed(spec, exc)
+        try:
+            page.goto(spec.url)
+            shots.append(_shot(page, spec.folder / "01-loaded.png"))
+            for _ in range(1 + MAX_REFILLS):
+                stuck, paused = yield from self._clear(page)
+                checks += paused
+                if stuck is not None:
+                    keep_open = True
+                    return DriveResult(
+                        spec.key,
+                        AttemptStatus.NEEDS_REVIEW,
+                        tuple(audits),
+                        tuple(shots),
+                        f"human_check: {stuck.kind.value}",
+                        checks,
+                    )
+                audits = fill_form(page, spec.plan)
+                shots.append(_shot(page, spec.folder / "02-filled.png"))
+                if self._look(page) is None:
+                    break
+            else:  # a check came back after every fill
+                keep_open = True
+                return DriveResult(
+                    spec.key,
+                    AttemptStatus.NEEDS_REVIEW,
+                    tuple(audits),
+                    tuple(shots),
+                    "human_check: keeps coming back",
+                    checks,
+                )
+            ok = bool(audits) and all(a.verified for a in audits)
+            status = AttemptStatus.FILLED if ok else AttemptStatus.NEEDS_REVIEW
+            return DriveResult(spec.key, status, tuple(audits), tuple(shots), None, checks)
+        except Exception as exc:  # the page, a screenshot, the browser: this job failed
+            return _failed(spec, exc, tuple(audits), tuple(shots), checks)
+        finally:
+            if not keep_open:
+                _close(page)
+
+    def _clear(self, page: FormPage) -> Generator[Pause, bool | None, tuple[Challenge | None, int]]:
+        """Wait out a check if one is showing: (None, n) when clear after n pauses, or
+        (the check, n) when I didn't answer in time."""
+        paused = 0
+        for _ in range(1 + MAX_REFILLS):
+            challenge = self._look(page)
+            if challenge is None:
+                return None, paused
+            paused += 1
+            cleared = yield Pause(page, challenge)
+            if not cleared:
+                return challenge, paused
+        return self._look(page), paused
+
+    # -- looking and telling ------------------------------------------------------------
+
+    def _look(self, page: FormPage) -> Challenge | None:
+        try:
+            return detect(page.signals())
+        except Exception:  # a page that's navigating or gone: no check to report
+            return None
+
+    def _alert(self, spec: AttemptSpec, pause: Pause) -> None:
+        with contextlib.suppress(Exception):  # best effort
+            pause.page.bring_to_front()
+        if self._notifier is None:
+            return
+        with contextlib.suppress(Exception):  # a failed notification must not fail the job
+            self._notifier.notify(
+                "TortoiseAndHire: a human check is waiting",
+                f"{spec.label} ({pause.challenge.kind.value}) - finish it in the Chrome window.",
+            )
+
+
+def _shot(page: FormPage, path: Path) -> Path:
+    page.screenshot(path)
+    return path
+
+
+def _close(page: FormPage) -> None:
+    with contextlib.suppress(Exception):
+        page.close()
+
+
+def _failed(
+    spec: AttemptSpec,
+    exc: Exception,
+    audits: tuple[FieldAudit, ...] = (),
+    shots: tuple[Path, ...] = (),
+    checks: int = 0,
+) -> DriveResult:
+    first = str(exc).splitlines()[0][:200] if str(exc) else ""
+    return DriveResult(
+        spec.key, AttemptStatus.FAILED, audits, shots, f"{type(exc).__name__}: {first}", checks
+    )

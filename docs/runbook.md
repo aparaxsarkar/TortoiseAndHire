@@ -350,7 +350,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   disagreement; the
   judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
   stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
-- **The apply worker's browser** (roadmap 3.1) — `make apply a=--chrome` starts a
+- **The apply worker's browser** (roadmap 3.1, 3.2) — `make apply a=--chrome` starts a
   dedicated, visible Chrome (profile `~/Library/Application Support/TortoiseAndHire/
   chrome-profile`, outside the repo and any cloud sync; debugging port 9333 on
   127.0.0.1 only) or says it's already up. Sign in to anything you need *in that
@@ -365,6 +365,15 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   drive a Chrome that has a debugging port open, so quit that window when you're not
   using it. Needs migration 0009 (`make migrate`) for `--record`. Screenshots show
   your details: they stay in the private folder, never in the repo.
+  **Human checks** (3.2): when a form shows a CAPTCHA or "verify you are human", that
+  job pauses - its tab comes to the front and macOS notifies you (banner + sound) -
+  while other jobs carry on. Solve it in the tab; the job re-fills the form (a check can
+  reload the page) and continues. Unanswered for 20 minutes it ends `needs_review`
+  ("human_check: recaptcha") with its tab left open; `make apply a=--status` lists
+  what is waiting on you, with the form's URL. Nothing is ever clicked for you. Try it
+  by hand: `make apply a="--fixture --challenge"` (a made-up check; press the button on
+  the page; `--wait-minutes N`). Notifications need *System Settings → Notifications →
+  Script Editor* to be allowed, or no banner appears.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

@@ -277,6 +277,15 @@ class ReviewRepository:
     def job_exists(self, job_id: uuid.UUID) -> bool:
         return self.session.scalar(select(Job.id).where(Job.id == job_id)) is not None
 
+    def job_label(self, job_id: uuid.UUID) -> str | None:
+        """ "Company - Title", or None when there is no such job."""
+        row = self.session.execute(
+            select(Company.name, Job.title)
+            .join(Company, Company.id == Job.company_id)
+            .where(Job.id == job_id)
+        ).first()
+        return None if row is None else f"{row[0]} - {row[1]}"
+
     def last_discovery(self) -> tuple[dt.datetime | None, str | None]:
         """When the newest discovery run finished, and how."""
         row = self.session.execute(
