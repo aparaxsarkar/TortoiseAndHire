@@ -8,9 +8,9 @@
    sde. The description is not consulted - except for two titles it can mislead
    (changed 2026-12-02 against 72 titles I labelled by hand): "research engineer"
    means research only if the description says "research" at least `RESEARCH_MIN`
-   times and doesn't read like engineering for researchers - "researchers" at least
-   `RESEARCHERS_SERVED` times, or `SHIPPING_MIN` mentions of shipping / production
-   work, drop it (else the other title words and the description decide) - and a vision word
+   times and the job isn't shipping / production work (`SHIPPING_MIN` mentions of
+   shipping or production make it engineering); otherwise the title signal is
+   dropped and the other title words and the description decide - and a vision word
    in a title that also says "software" ("Software Engineer, Perception") gives sde
    unless the description has `VISION_STRONG_MIN` strong vision groups. A research
    role whose title says "vision" or "3D" goes to `cv` - the CV Research resume - when
@@ -48,15 +48,15 @@ from app.resume_choice.signals import (
     description_signals,
     has_software_role,
     research_mentions,
-    researcher_mentions,
     ship_mentions,
     title_signals,
 )
 
 # Bump when a signal or the decision changes; stored next to every result.
-# .a: a research engineer and a "software ... vision" title go by the JD; .b: + engineering gates,
-# + a research role in vision goes to the CV Research resume
-RULES_VERSION = "2026-12-02.b"
+# .a: a research engineer and a "software ... vision" title go by the JD; .b: + shipping /
+# production work makes a research engineer engineering, + a research role in vision goes to the
+# CV Research resume; .c: dropped the "researchers appear 4+ times" gate (fitted to two postings)
+RULES_VERSION = "2026-12-02.c"
 
 DEFAULT: ResumeKey = "sde"
 # Keyword groups an ml / cv / research description needs to switch a generic title.
@@ -66,9 +66,8 @@ SHORTLIST_MIN = 2
 SHORTLIST_SIZE = 3
 # A "research engineer" title means research only if the description says "research" this often.
 RESEARCH_MIN = 3
-# ... and not when it reads like engineering for researchers: "researchers" (the customers) this
-# often, or this many mentions of shipping / production work, make it an engineering role.
-RESEARCHERS_SERVED = 4
+# ... and not when the job is shipping / production work: this many mentions of shipping or
+# production make it an engineering role (research work - training, tuning - stays research).
 SHIPPING_MIN = 4
 # A research role whose title says vision / 3D goes to the `cv` resume (my CV Research resume) when
 # the description has at least this many *strong* vision groups (techniques, calibration).
@@ -173,7 +172,6 @@ def choose(title: str, description: str | None) -> Choice:
     # A "research engineer" title is research only when the description reads like research;
     # otherwise the title is a weak hint and the other title words and the description decide.
     if tiers.get("research") == Tier.RESEARCH_ENGINEER:
-        served = researcher_mentions(description)
         shipping = ship_mentions(description)
         if mentions < RESEARCH_MIN:
             del tiers["research"]
@@ -181,14 +179,12 @@ def choose(title: str, description: str | None) -> Choice:
                 f'"research engineer" in the title but "research" appears only {mentions} '
                 "time(s) in the description"
             )
-        elif served >= RESEARCHERS_SERVED or shipping >= SHIPPING_MIN:
+        elif shipping >= SHIPPING_MIN:
             del tiers["research"]
-            why = (
-                f'"researchers" {served} times - they are the customers'
-                if served >= RESEARCHERS_SERVED
-                else f"{shipping} mentions of shipping / production work"
+            note = (
+                '"research engineer" in the title but the job is shipping / production work: '
+                f"{shipping} mentions"
             )
-            note = f'"research engineer" in the title but the work reads like engineering: {why}'
         else:
             note = f'"research" appears {mentions} times in the description'
 

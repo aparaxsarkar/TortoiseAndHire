@@ -350,20 +350,12 @@ def has_software_role(title: str) -> bool:
     return bool(_SOFTWARE_ROLE.search(title))
 
 
-_RESEARCHERS = re.compile(r"\bresearchers\b", re.IGNORECASE)
 _SHIPS = re.compile(
     r"\bships?\b|\bshipping\b|\bshipped\b"
     r"|\bproduction[- ](?:grade|ready|services?|systems?|features?|code|environment)\b"
     r"|\bto production\b|\bin production\b|\bcustomer[- ]facing\b|\bproduct(?:ion)?[- ]minded\b",
     re.IGNORECASE,
 )
-
-
-def researcher_mentions(description: str | None) -> int:
-    """How many times the description says "researchers" (plural). A role that *serves*
-    researchers - RL infrastructure, security for the training stack - says it a lot (4 to 5
-    on the Anthropic ones); a research role itself says it 0 to 2 times."""
-    return len(_RESEARCHERS.findall(description)) if description else 0
 
 
 def ship_mentions(description: str | None) -> int:

@@ -185,15 +185,9 @@ def test_an_engineering_scientist_is_not_a_scientist_title() -> None:
     assert [s.name for s in title_signals("Research Scientist")] == ["scientist", "research"]
 
 
-def test_researchers_and_shipping_mentions() -> None:
-    from app.resume_choice.signals import researcher_mentions, ship_mentions
+def test_shipping_mentions() -> None:
+    from app.resume_choice.signals import ship_mentions
 
-    assert (
-        researcher_mentions("Researchers iterate. Work with researchers; Researchers rely on it.")
-        == 3
-    )
-    assert researcher_mentions("a researcher and research") == 0  # only the plural: the customers
-    assert researcher_mentions(None) == 0
     text = "Your work ships to production. Build production-grade features. We are shipping fast."
     assert ship_mentions(text) == 4  # ships, production-grade features?, to production, shipping
     assert ship_mentions("a product-minded engineer; customer-facing") == 2
