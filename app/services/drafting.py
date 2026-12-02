@@ -72,7 +72,8 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 
 class FormSource(Protocol):
-    """Reads a posting's form (`GreenhouseSource`); opened and closed once per fetch run."""
+    """Reads a posting's form (`GreenhouseSource`, `LeverSource`); opened and closed once per
+    fetch run."""
 
     async def fetch_form(self, token: str, job_id: str) -> list[FormQuestion]: ...
 
@@ -149,6 +150,11 @@ class DraftReport:
         }
 
 
+def _question_fields(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored question without the classifier's own columns."""
+    return {k: v for k, v in stored.items() if k not in ("kind", "max_words", "max_chars")}
+
+
 def stored_question(c: Classified) -> dict[str, Any]:
     return {
         **c.question.model_dump(mode="json"),
@@ -165,6 +171,7 @@ class DraftService:
         client: LLMClient | None = None,
         *,
         form_source: Callable[[], FormSource] | None = None,
+        form_sources: Mapping[str, Callable[[], FormSource]] | None = None,
         session_factory: SessionFactory = session_scope,
         notes: RedactedResume | None = None,
         use_judge: bool = USE_JUDGE,
@@ -179,7 +186,10 @@ class DraftService:
         self._notes = notes.text if notes else ""
         self._version = version(notes)
         self._client = client
-        self._form_source = form_source
+        # ATS slug -> how to open its form reader; `form_source` alone means Greenhouse
+        self._form_sources = dict(form_sources or {})
+        if form_source is not None:
+            self._form_sources.setdefault("greenhouse", form_source)
         self._session_factory = session_factory
         self._cover_letters = optional_cover_letters
         self._max_failures = max_consecutive_failures
@@ -188,32 +198,56 @@ class DraftService:
     # --- 1. forms ------------------------------------------------------------------
 
     def fetch_forms(self, *, limit: int) -> FetchReport:
-        if self._form_source is None:
+        """Read the form of up to `limit` new postings per ATS, in the queue's order."""
+        if not self._form_sources:
             raise RuntimeError("DraftService.fetch_forms needs a form source")
-        with self._session_factory() as session:
-            targets = DraftRepository(session).greenhouse_without_form(limit=limit)
-        results = asyncio.run(self._fetch_all(targets))
         report = FetchReport()
-        for target, questions in zip(targets, results, strict=True):
-            if questions is None:
-                report.failed += 1
-                continue
-            classified = [classify(q) for q in questions]
+        for ats, factory in self._form_sources.items():
             with self._session_factory() as session:
-                DraftRepository(session).store_form(
-                    target.job_id,
-                    ats="greenhouse",
-                    questions=[stored_question(c) for c in classified],
-                    version=CLASSIFIER_VERSION,
-                )
-            report.fetched += 1
-            report.with_drafts += any(c.drafted_by_default for c in classified)
-        log.info("drafting.forms", fetched=report.fetched, failed=report.failed)
+                targets = DraftRepository(session).without_form(ats, limit=limit)
+            results = asyncio.run(self._fetch_all(factory, targets))
+            for target, questions in zip(targets, results, strict=True):
+                if questions is None:
+                    report.failed += 1
+                    continue
+                classified = [classify(q) for q in questions]
+                with self._session_factory() as session:
+                    DraftRepository(session).store_form(
+                        target.job_id,
+                        ats=ats,
+                        questions=[stored_question(c) for c in classified],
+                        version=CLASSIFIER_VERSION,
+                    )
+                report.fetched += 1
+                report.with_drafts += any(c.drafted_by_default for c in classified)
+            log.info("drafting.forms", ats=ats, fetched=report.fetched, failed=report.failed)
         return report
 
-    async def _fetch_all(self, targets: Sequence[FormTarget]) -> list[list[FormQuestion] | None]:
-        assert self._form_source is not None
-        source = self._form_source()
+    def reclassify(self) -> int:
+        """Re-classify stored forms made by an older classifier (no network, no model). Their
+        questions are the employer's text; only the kind and word limits change."""
+        changed = 0
+        with self._session_factory() as session:
+            repo = DraftRepository(session)
+            for job_id, stored in repo.forms_not_at(CLASSIFIER_VERSION):
+                questions = [
+                    classify(FormQuestion.model_validate(_question_fields(q))) for q in stored
+                ]
+                ats = repo.form_ats(job_id)
+                repo.store_form(
+                    job_id,
+                    ats=ats,
+                    questions=[stored_question(c) for c in questions],
+                    version=CLASSIFIER_VERSION,
+                )
+                changed += 1
+        log.info("drafting.reclassified", forms=changed)
+        return changed
+
+    async def _fetch_all(
+        self, factory: Callable[[], FormSource], targets: Sequence[FormTarget]
+    ) -> list[list[FormQuestion] | None]:
+        source = factory()
         gate = asyncio.Semaphore(self._concurrency)
 
         async def one(target: FormTarget) -> list[FormQuestion] | None:

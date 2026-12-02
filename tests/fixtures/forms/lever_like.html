@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Acme Robotics - Software Engineer Intern (a made-up Lever-shaped page for tests)</title></head>
+<body>
+<form id="application-form" method="POST" action="#" onsubmit="return false">
+  <input type="file" id="resume-upload-input" name="resume" data-qa="input-resume">
+  <input type="hidden" name="resumeStorageId" value="">
+  <input type="text" name="name" data-qa="name-input" required>
+  <input type="email" name="email" data-qa="email-input" required>
+  <input type="text" name="phone" data-qa="phone-input">
+  <input type="text" name="location" id="location-input" required>
+  <input type="hidden" name="selectedLocation" value="">
+  <input type="text" name="org" data-qa="org-input">
+  <input type="text" name="urls[LinkedIn]">
+  <input type="text" name="urls[GitHub]">
+  <input type="text" name="urls[Portfolio]">
+  <input type="text" name="urls[Other]">
+  <input type="hidden" value="{&quot;text&quot;: &quot;Work Authorization&quot;, &quot;instructions&quot;: &quot;&quot;, &quot;type&quot;: &quot;posting&quot;, &quot;fields&quot;: [{&quot;type&quot;: &quot;multiple-choice&quot;, &quot;text&quot;: &quot;Are you legally authorized to work in the United States?&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: true, &quot;id&quot;: &quot;x&quot;, &quot;options&quot;: [{&quot;text&quot;: &quot;Yes&quot;, &quot;optionId&quot;: &quot;i&quot;}, {&quot;text&quot;: &quot;No&quot;, &quot;optionId&quot;: &quot;i&quot;}]}, {&quot;type&quot;: &quot;multiple-choice&quot;, &quot;text&quot;: &quot;Will you now or in the future require sponsorship for employment visa status?&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: true, &quot;id&quot;: &quot;x&quot;, &quot;options&quot;: [{&quot;text&quot;: &quot;Yes&quot;, &quot;optionId&quot;: &quot;i&quot;}, {&quot;text&quot;: &quot;No&quot;, &quot;optionId&quot;: &quot;i&quot;}]}]}" name="cards[c1][baseTemplate]" />
+  <ul>
+  <li class="application-question"><label>Are you legally authorized to work in the United States?</label>
+    <input type="radio" name="cards[c1][field0]" value="Yes" required> Yes
+    <input type="radio" name="cards[c1][field0]" value="No" required> No</li>
+  <li class="application-question"><label>Will you now or in the future require sponsorship for employment visa status?</label>
+    <input type="radio" name="cards[c1][field1]" value="Yes" required> Yes
+    <input type="radio" name="cards[c1][field1]" value="No" required> No</li>
+  </ul>
+  <input type="hidden" value="{&quot;text&quot;: &quot;Questions&quot;, &quot;instructions&quot;: &quot;&quot;, &quot;type&quot;: &quot;posting&quot;, &quot;fields&quot;: [{&quot;type&quot;: &quot;textarea&quot;, &quot;text&quot;: &quot;What is the hardest technical challenge you&#x27;ve faced?&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: true, &quot;id&quot;: &quot;x&quot;}, {&quot;type&quot;: &quot;dropdown&quot;, &quot;text&quot;: &quot;How did you hear about this opportunity?&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: true, &quot;id&quot;: &quot;x&quot;, &quot;options&quot;: [{&quot;text&quot;: &quot;LinkedIn&quot;, &quot;optionId&quot;: &quot;i&quot;}, {&quot;text&quot;: &quot;Job board&quot;, &quot;optionId&quot;: &quot;i&quot;}, {&quot;text&quot;: &quot;Other&quot;, &quot;optionId&quot;: &quot;i&quot;}]}, {&quot;type&quot;: &quot;multiple-select&quot;, &quot;text&quot;: &quot;Preferred office(s) (check all that apply)&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: false, &quot;id&quot;: &quot;x&quot;, &quot;options&quot;: [{&quot;text&quot;: &quot;New York, NY&quot;, &quot;optionId&quot;: &quot;i&quot;}, {&quot;text&quot;: &quot;Austin, TX&quot;, &quot;optionId&quot;: &quot;i&quot;}]}, {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;If so, what are the dates?&quot;, &quot;description&quot;: &quot;&quot;, &quot;required&quot;: false, &quot;id&quot;: &quot;x&quot;}]}" name="cards[c2][baseTemplate]" />
+  <textarea name="cards[c2][field0]" required></textarea>
+  <select name="cards[c2][field1]" required><option value="">Select ...</option><option>LinkedIn</option><option>Job board</option><option>Other</option></select>
+  <input type="checkbox" name="cards[c2][field2]" value="New York, NY"> <input type="checkbox" name="cards[c2][field2]" value="Austin, TX">
+  <input type="text" name="cards[c2][field3]">
+  <textarea name="comments" id="additional-information" placeholder="Add a cover letter or anything else you want to share."></textarea>
+  <select name="eeo[gender]"><option value="">Select ...</option><option>Female</option><option>Male</option><option>Decline to self-identify</option></select>
+  <select name="eeo[veteran]"><option value="">Select ...</option><option>I am not a protected veteran</option><option>I decline to self-identify for protected veteran status</option></select>
+  <input type="hidden" name="h-captcha-response" value="">
+  <input type="hidden" name="origin" value="https://jobs.lever.co">
+  <button id="btn-submit" type="button">Submit application</button>
+</form></body></html>

@@ -96,6 +96,11 @@ def _q(
         ("Cover Letter", FILE + AREA, Kind.COVER_LETTER),
         ("Please specify", TEXT, Kind.FOLLOW_UP),
         ("If other, please specify how you heard about us", TEXT, Kind.FOLLOW_UP),
+        ("If so, what are the dates?", TEXT, Kind.FOLLOW_UP),
+        ("If yes, please explain", AREA, Kind.FOLLOW_UP),
+        # ... but an essay that merely starts with "If" or mentions the resume is still an essay
+        ("If Acme didn't exist, what kind of work would you do?", AREA, Kind.ESSAY),
+        ("Tell us one thing that's not on your resume that you're proud of", AREA, Kind.ESSAY),
         ("Which office would you prefer?", SELECT, Kind.CHOICE),
         ("Additional Information", AREA, Kind.NOTE),
         ("Any additional information you would like to share:", AREA, Kind.NOTE),

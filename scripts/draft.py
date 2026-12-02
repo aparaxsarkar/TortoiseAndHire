@@ -38,6 +38,7 @@ from app.profile.resume_text import area_resumes, load_notes
 from app.services.drafting import DraftPlan, DraftReport, DraftService, FetchReport
 from app.services.llm import build_llm_client
 from app.sources.greenhouse import GreenhouseSource
+from app.sources.lever import LeverSource
 
 
 def _counts(counts: Mapping[str, int]) -> str:
@@ -121,13 +122,19 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
         service = DraftService(
             resumes,
             client,
-            form_source=GreenhouseSource,
+            form_sources={"greenhouse": GreenhouseSource, "lever": LeverSource},
             notes=load_notes(loaded),
             optional_cover_letters=args.cover_letters,
         )
     except ValueError as exc:  # notes that failed the contact check
         print(f"draft: {exc}", file=sys.stderr)
         return 1
+    reclassified = service.reclassify()
+    if reclassified:
+        print(f"re-classified {reclassified} stored form(s) with the current rules")
+    reclassified = service.reclassify()
+    if reclassified:
+        print(f"re-classified {reclassified} stored form(s) with the current rules")
     fetched = service.fetch_forms(limit=args.fetch) if args.fetch > 0 else FetchReport()
     if args.plan:
         plan = service.plan(limit=args.limit, retry_failed=args.retry_failed, redraft=args.redraft)
@@ -151,7 +158,12 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
 
 def main() -> None:  # pragma: no cover - argument plumbing
     parser = argparse.ArgumentParser(description="Draft answers to application questions.")
-    parser.add_argument("--fetch", type=int, default=100, help="read at most this many new forms")
+    parser.add_argument(
+        "--fetch",
+        type=int,
+        default=100,
+        help="read at most this many new forms per ATS (Greenhouse, Lever)",
+    )
     parser.add_argument("--limit", type=int, default=10, help="draft at most this many postings")
     parser.add_argument("--plan", action="store_true", help="say what drafting would do; no AI")
     parser.add_argument(

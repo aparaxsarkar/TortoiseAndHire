@@ -27,7 +27,7 @@ from enum import StrEnum
 
 from app.schemas.forms import FormQuestion
 
-CLASSIFIER_VERSION = "2026-11-28.a"
+CLASSIFIER_VERSION = "2026-12-02.a"
 
 
 class Kind(StrEnum):
@@ -51,8 +51,12 @@ _HUMAN_CHECK = re.compile(
 )
 _RESUME = re.compile(r"\b(?:resume|résumé|cv|curriculum vitae|transcript)\b", _I)
 _COVER_LETTER = re.compile(r"\bcover[\s-]?letter\b", _I)
+# "If yes, please specify", "If so, what are the dates?" depend on an earlier answer; "If Acme
+# didn't exist, what would you build?" is an open question of its own.
 _FOLLOW_UP = re.compile(
-    r"^\W*(?:if\b|please specify\b|please explain\W*$|other\W*$|specify\b)"
+    r"^\W*(?:if\s+(?:yes|no|so|not|other|applicable|you (?:answered|selected|chose|checked|said)"
+    r"|your answer|the answer|selected|checked)\b|please specify\b|please explain\W*$|other\W*$"
+    r"|specify\b)"
     r"|^\W*\(?[a-z]\)\s*other\b",
     _I,
 )
@@ -135,7 +139,10 @@ def _kind(q: FormQuestion) -> Kind:
         return Kind.HUMAN_CHECK
     if _COVER_LETTER.search(label):
         return Kind.COVER_LETTER
-    if _RESUME.search(label) or not (text_field or types & set(_SELECT)):
+    # A file upload - unless the label opens an essay that merely mentions the resume
+    # ("Tell us one thing that's not on your resume ...").
+    asks_essay = text_field and bool(_ESSAY_START.search(label))
+    if (_RESUME.search(label) and not asks_essay) or not (text_field or types & set(_SELECT)):
         return Kind.FILE
     if _ELIGIBILITY.search(label):
         return Kind.ELIGIBILITY

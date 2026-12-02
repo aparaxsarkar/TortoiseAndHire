@@ -61,9 +61,19 @@ def _greenhouse(session: Session) -> Source:
     return source
 
 
+def _lever(session: Session) -> Source:
+    source = session.scalars(select(Source).where(Source.slug == "lever")).first()
+    if source is None:
+        source = Source(slug="lever", display_name="Lever")
+        session.add(source)
+        session.flush()
+    return source
+
+
 def _seed(
     session: Session,
     *,
+    ats: str = "greenhouse",
     judge: JudgeStatus | None = JudgeStatus.SINGLE,
     judged_resume: str | None = None,
     token: str = "acme",
@@ -83,12 +93,12 @@ def _seed(
     gid = str(uuid.uuid4().int)[:9]
     session.add(
         SourcePosting(
-            source_id=_greenhouse(session).id,
+            source_id=(_lever if ats == "lever" else _greenhouse)(session).id,
             job_id=job.id,
             source_job_id=gid,
             canonical_url=f"https://example.com/{gid}",
             dedup_key=gid,
-            raw_payload={"_board_token": token},
+            raw_payload={"_account" if ats == "lever" else "_board_token": token},
             content_hash="h",
         )
     )
@@ -552,3 +562,57 @@ def test_an_answer_i_edited_or_approved_is_never_redrafted(
     why = _drafts(db_session, job)["q_why"]
     assert (why.answer, why.final_answer) == ("I built a Python service.", "My own words.")
     assert not provider.sent  # the only drafted question is mine now: nothing to send
+
+
+def test_lever_forms_are_read_too_and_stored_under_their_ats(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    gh, lv = _seed(db_session), _seed(db_session, ats="lever", token="lev-acme")
+    service = DraftService(
+        RESUMES,
+        None,
+        form_sources={"greenhouse": _Forms, "lever": _Forms},
+        session_factory=session_factory,
+    )
+    report = service.fetch_forms(limit=10_000)
+    assert report.fetched >= 2
+    ats = {
+        f.job_id: f.ats
+        for f in db_session.scalars(
+            select(ApplicationForm).where(ApplicationForm.job_id.in_([gh, lv]))
+        )
+    }
+    assert ats == {gh: "greenhouse", lv: "lever"}
+    # the Lever reader was asked with Lever's own board key
+    assert any(tok == "lev-acme" for inst in _Forms.instances for tok, _ in inst.asked)
+
+
+def test_forms_made_by_an_older_classifier_are_reclassified_without_the_network(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    old = {
+        "key": "q1",
+        "label": "Tell us one thing that's not on your resume that you're proud of",
+        "required": False,
+        "field_types": ["textarea"],
+        "description": None,
+        "options": [],
+        "kind": "file",  # what the older rules made of it
+        "max_words": None,
+        "max_chars": None,
+    }
+    db_session.add(
+        ApplicationForm(job_id=job, ats="lever", questions=[old], classifier_version="old")
+    )
+    db_session.flush()
+    service = _service(session_factory)
+    assert service.reclassify() >= 1
+    form = db_session.scalars(
+        select(ApplicationForm)
+        .where(ApplicationForm.job_id == job)
+        .execution_options(populate_existing=True)
+    ).one()
+    assert form.classifier_version == CLASSIFIER_VERSION and form.ats == "lever"
+    assert [(q["key"], q["kind"]) for q in form.questions] == [("q1", "essay")]
+    assert service.reclassify() == 0  # nothing left to do

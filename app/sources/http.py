@@ -117,6 +117,10 @@ class HttpClient:
     async def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> Any:
         return self._json(await self._send_with_retries("GET", url, params, None), url)
 
+    async def get_text(self, url: str, *, params: dict[str, Any] | None = None) -> str:
+        """A page's HTML (roadmap 3.3a): same retries, politeness and error mapping."""
+        return str((await self._send_with_retries("GET", url, params, None)).text)
+
     async def post_json(
         self, url: str, *, json_body: Any, params: dict[str, Any] | None = None
     ) -> Any:

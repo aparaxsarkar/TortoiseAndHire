@@ -24,10 +24,12 @@ from app.models import (
     SourcePosting,
 )
 
+BOARD_KEY = {"greenhouse": "_board_token", "lever": "_account"}  # where a source keeps its board
+
 
 @dataclass(frozen=True, slots=True)
 class FormTarget:
-    """A Greenhouse posting whose form hasn't been read yet."""
+    """A posting whose form hasn't been read yet."""
 
     job_id: uuid.UUID
     board_token: str
@@ -69,8 +71,15 @@ class DraftRepository:
         self.session = session
 
     def greenhouse_without_form(self, *, limit: int) -> list[FormTarget]:
-        """Greenhouse postings I may still apply to that have no form, in the queue's order."""
-        token = SourcePosting.raw_payload["_board_token"].astext
+        return self.without_form("greenhouse", limit=limit)
+
+    def without_form(self, slug: str, *, limit: int) -> list[FormTarget]:
+        """Postings of one ATS I may still apply to that have no form, in the queue's order.
+
+        The board token is whatever that source stored in its payload: Greenhouse's
+        `_board_token`, Lever's `_account`.
+        """
+        token = SourcePosting.raw_payload[BOARD_KEY[slug]].astext
         order = rank()
         rows = self.session.execute(
             select(ApplicationPacket.job_id, token, SourcePosting.source_job_id)
@@ -78,7 +87,7 @@ class DraftRepository:
             .join(Source, Source.id == SourcePosting.source_id)
             .outerjoin(ApplicationForm, ApplicationForm.job_id == ApplicationPacket.job_id)
             .where(
-                Source.slug == "greenhouse",
+                Source.slug == slug,
                 ApplicationPacket.status.in_(JUDGEABLE),
                 ApplicationForm.id.is_(None),
                 token.is_not(None),
@@ -91,6 +100,20 @@ class DraftRepository:
             .limit(limit)
         ).all()
         return [FormTarget(job_id, str(tok), str(gid)) for job_id, tok, gid in rows]
+
+    def forms_not_at(self, version: str) -> list[tuple[uuid.UUID, list[dict[str, Any]]]]:
+        """Stored forms whose questions were classified by an older classifier."""
+        rows = self.session.execute(
+            select(ApplicationForm.job_id, ApplicationForm.questions).where(
+                ApplicationForm.classifier_version != version
+            )
+        ).all()
+        return [(job_id, list(questions)) for job_id, questions in rows]
+
+    def form_ats(self, job_id: uuid.UUID) -> str:
+        return str(
+            self.session.scalar(select(ApplicationForm.ats).where(ApplicationForm.job_id == job_id))
+        )
 
     def store_form(
         self, job_id: uuid.UUID, *, ats: str, questions: list[dict[str, Any]], version: str
