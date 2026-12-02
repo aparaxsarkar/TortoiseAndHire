@@ -37,7 +37,8 @@ SDE_WORK = "React, TypeScript, Kubernetes, AWS, distributed systems, SQL, Java, 
         ("Machine Learning Ops Engineer", "ml"),
         ("Applied Scientist Intern", "ml"),
         ("Research Engineer, Machine Learning", "ml"),
-        ("Research Engineer - 3D Vision and Generation", "ml"),  # role beats topic
+        # no description to back "research engineer", so the vision word decides
+        ("Research Engineer - 3D Vision and Generation", "cv"),
         ("Applied Researcher", "research"),
         ("Machine Learning Researcher", "research"),
         ("AI Vision Research Scientist Intern", "research"),  # role beats topic
@@ -181,3 +182,60 @@ def test_the_shortlist(
 def test_choose_is_deterministic() -> None:
     first = choose("Software Engineer", ML_WORK)
     assert all(choose("Software Engineer", ML_WORK) == first for _ in range(3))
+
+
+RESEARCH_TEXT = (
+    "Our research team publishes. You will do research on new methods; research is core."
+)
+
+
+def test_a_research_engineer_is_research_when_the_description_reads_like_research() -> None:
+    choice = choose("Embodied AI / VLA Research Engineer", RESEARCH_TEXT)
+    assert (choice.resume, choice.basis) == ("research", Basis.TITLE)
+    assert '"research" appears 3 times in the description' in choice.reason
+    assert "research" in choice.shortlist
+
+
+def test_a_research_engineer_without_research_in_the_description_goes_by_the_rest() -> None:
+    # nothing to back "research engineer": the other title words, then the description
+    ml = choose("Machine Learning Research Engineer", "Build the serving stack. Python.")
+    assert (ml.resume, ml.basis) == ("ml", Basis.TITLE)
+    assert "only 0 time(s)" in ml.reason
+    sde = choose("Research Engineer, Lab Automation", SDE_WORK)
+    assert sde.resume == "sde"
+    assert "only 0 time(s)" in sde.reason
+    two = choose("Research Engineer", "One research project. A research mention.")
+    assert two.resume == "sde" and "only 2 time(s)" in two.reason
+
+
+def test_a_research_scientist_stays_research_whatever_the_description_says() -> None:
+    assert choose("Research Scientist, Robot Learning", SDE_WORK).resume == "research"
+    assert choose("Research Intern", None).resume == "research"
+
+
+def test_an_engineering_scientist_is_not_a_research_scientist() -> None:
+    title = "R&D Data Analysis and Machine Learning Software Engineer (Engineering Scientist)"
+    assert choose(title, "Analyse data.").resume == "ml"
+
+
+def test_a_vision_word_in_a_software_title_is_a_software_role() -> None:
+    for title in (
+        "Engineer II, Software - Perception",
+        "C++ Engineer (Computer Vision/Embedded Systems)",
+        "Software Engineer, Computer Vision",
+    ):
+        choice = choose(title, "Python, C++ and tests. Some vision work.")
+        assert (choice.resume, choice.basis) == ("sde", Basis.SOFTWARE_ROLE), title
+        assert "software role with a vision topic" in choice.reason
+        assert "0 strong vision group(s)" in choice.reason
+    # strongly vision work in the description keeps cv
+    strong = "object detection and SLAM; camera calibration and extrinsics"
+    assert choose("Software Engineer, Perception", strong).resume == "cv"
+    # without a software word the vision title still decides
+    assert choose("Perception Engineer", "Python.").resume == "cv"
+    assert choose("Robotics Software Engineer", "Python.").resume == "cv"  # not a vision word
+
+
+def test_a_research_like_description_puts_research_on_the_shortlist() -> None:
+    assert "research" in choose("Member of Technical Staff", RESEARCH_TEXT).shortlist
+    assert "research" not in choose("Software Engineer, Backend", SDE_WORK).shortlist

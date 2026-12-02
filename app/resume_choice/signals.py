@@ -6,11 +6,17 @@ from the resumes themselves:
 - **Title words**, each with a `Tier`. The title is the strongest evidence a
   posting gives, and when it names more than one area the higher tier wins.
   The order encodes decisions made on 2026-11-27: the *role* beats the *topic*
-  ("Research Scientist, Computer Vision" -> research; "Research Engineer, 3D
-  Vision" -> ml), data science and quant research are ml, any vision / robotics
-  / autonomy / graphics word is cv, any ML / AI / LLM / inference / MLOps word is
-  ml (ML infrastructure included), and a specific software word (backend,
-  embedded, data engineer, ...) keeps sde.
+  ("Research Scientist, Computer Vision" -> research), data science and quant
+  research are ml, any vision / robotics / autonomy / graphics word is cv, any
+  ML / AI / LLM / inference / MLOps word is ml (ML infrastructure included), and
+  a specific software word (backend, embedded, data engineer, ...) keeps sde.
+  Two of them were changed on 2026-12-02, against 72 titles I labelled by hand,
+  because a title can mislead: **"research engineer"** is no longer ml by title -
+  it is research when the description reads like research (`research_mentions`),
+  else the other title words and the description decide (`chooser.py`); and a
+  vision word in a title that also says **software** ("Software Engineer,
+  Perception", "C++ Engineer (Computer Vision ...)") is sde unless the
+  description is strongly vision work (`has_software_role`).
 - **Description keywords**, grouped. A group counts once however often it
   appears, so a company blurb that says "AI" twenty times is still one group.
   A *strong* group is the work itself - a tool or technique (PyTorch, model
@@ -45,9 +51,10 @@ class Tier(IntEnum):
     SOFTWARE = 1  # backend, embedded, data engineer, SRE ... -> sde
     ML_TOPIC = 2  # machine learning, AI, LLM, inference, MLOps -> ml
     CV_TOPIC = 3  # vision, perception, imaging, robotics, autonomy, graphics -> cv
-    ML_ROLE = 4  # research engineer, applied scientist, robot learning -> ml
-    RESEARCH_ROLE = 5  # research scientist, researcher, research intern -> research
-    DATA_SCIENCE = 6  # data scientist, quant research -> ml
+    ML_ROLE = 4  # applied scientist, robot learning -> ml
+    RESEARCH_ENGINEER = 5  # research engineer -> research, if the description agrees
+    RESEARCH_ROLE = 6  # research scientist, researcher, research intern -> research
+    DATA_SCIENCE = 7  # data scientist, quant research -> ml
 
 
 @dataclass(frozen=True)
@@ -89,8 +96,9 @@ TITLE_RULES: tuple[_Rule, ...] = (
         "research",
         Tier.RESEARCH_ROLE,
         "scientist",
-        # not "applied / data / ML / AI scientist" - those are ml
-        r"(?<!applied\s)(?<!data\s)(?<!learning\s)(?<!\bml\s)(?<!\bai\s)\bscientists?\b",
+        # not "applied / data / ML / AI scientist" - those are ml - nor "engineering scientist"
+        r"(?<!applied\s)(?<!data\s)(?<!learning\s)(?<!\bml\s)(?<!\bai\s)(?<!engineering\s)"
+        r"\bscientists?\b",
     ),
     _title(
         "research",
@@ -99,8 +107,14 @@ TITLE_RULES: tuple[_Rule, ...] = (
         r"\bresearch\b(?!\s+(?:engineer|software|(?:and|&)\s+development))",
     ),
     _title("research", Tier.RESEARCH_ROLE, "postdoc", r"\bpost-?doc"),
-    # applied ML roles -> ml (decided: research engineer and applied scientist are ml)
-    _title("ml", Tier.ML_ROLE, "research engineer", r"\bresearch\s+engineer(?:ing|s)?\b"),
+    # a research engineer is research when the description is research-like (2026-12-02)
+    _title(
+        "research",
+        Tier.RESEARCH_ENGINEER,
+        "research engineer",
+        r"\bresearch\s+engineer(?:ing|s)?\b",
+    ),
+    # applied ML roles -> ml (decided: applied scientist is ml)
     _title("ml", Tier.ML_ROLE, "applied scientist", r"\bapplied\s+scientists?\b"),
     _title("ml", Tier.ML_ROLE, "ML scientist", r"\b(?:machine\s+learning|ml|ai)\s+scientists?\b"),
     _title(
@@ -324,6 +338,23 @@ def _find(rules: tuple[_Rule, ...], text: str, where: Where) -> list[Signal]:
                 Signal(rule.track, rule.name, where, match.group(0), rule.tier, rule.strong)
             )
     return found
+
+
+# Title words for the role itself being software, as opposed to a topic: "Software Engineer,
+# Perception", "C++ Engineer (Computer Vision ...)", "Embedded Software Developer".
+_SOFTWARE_ROLE = re.compile(r"\bsoftware\b|\bc\+\+|\bdevelopers?\b", re.IGNORECASE)
+_RESEARCH_WORD = re.compile(r"\bresearch(?:ers?)?\b", re.IGNORECASE)
+
+
+def has_software_role(title: str) -> bool:
+    return bool(_SOFTWARE_ROLE.search(title))
+
+
+def research_mentions(description: str | None) -> int:
+    """How many times the description says "research" / "researcher(s)" - a posting that
+    reads like research says it often (3 to 24 on the postings I labelled research; 0 to 2
+    on the software roles)."""
+    return len(_RESEARCH_WORD.findall(description)) if description else 0
 
 
 def title_signals(title: str) -> list[Signal]:

@@ -4,8 +4,13 @@
 
 1. **The title names an area** -> the highest-tier title word wins
    (`signals.Tier`): "Machine Learning Engineer, 3D Perception" -> cv,
-   "Research Engineer, Robot Learning" -> ml, "Software Engineer, Backend" -> sde.
-   The description is not consulted.
+   "Research Scientist, Robot Learning" -> research, "Software Engineer, Backend" ->
+   sde. The description is not consulted - except for two titles it can mislead
+   (changed 2026-12-02 against 72 titles I labelled by hand): "research engineer"
+   means research only if the description says "research" at least `RESEARCH_MIN`
+   times (else the other title words and the description decide), and a vision word
+   in a title that also says "software" ("Software Engineer, Perception") gives sde
+   unless the description has `VISION_STRONG_MIN` strong vision groups.
 2. **The title is generic** ("Software Engineer", "Member of Technical
    Staff", "Software Engineering Intern") -> the description decides, but only
    when one area is clearly the work: at least `DESCRIPTION_MIN` keyword groups
@@ -32,10 +37,20 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.profile.model import RESUME_KEYS, ResumeKey
-from app.resume_choice.signals import Signal, Tier, Where, description_signals, title_signals
+from app.resume_choice.signals import (
+    Signal,
+    Tier,
+    Where,
+    description_signals,
+    has_software_role,
+    research_mentions,
+    title_signals,
+)
 
 # Bump when a signal or the decision changes; stored next to every result.
-RULES_VERSION = "2026-11-27.a"
+RULES_VERSION = (
+    "2026-12-02.a"  # .a: a research engineer and a "software ... vision" title go by the JD
+)
 
 DEFAULT: ResumeKey = "sde"
 # Keyword groups an ml / cv / research description needs to switch a generic title.
@@ -43,12 +58,27 @@ DESCRIPTION_MIN = 3
 # Groups that put a resume on the shortlist when the title doesn't name it.
 SHORTLIST_MIN = 2
 SHORTLIST_SIZE = 3
+# A "research engineer" title means research only if the description says "research" this often.
+RESEARCH_MIN = 3
+# A vision word in a title that also says "software" gives sde unless at least this many
+# *strong* vision groups (techniques, calibration) are in the description.
+VISION_STRONG_MIN = 2
+# The title rules that are about seeing (not robotics / autonomy / graphics).
+_VISION_NAMES = {
+    "vision",
+    "perception",
+    "imaging",
+    "3D / mapping",
+    "sensors",
+    "video understanding",
+}
 
 
 class Basis(StrEnum):
     TITLE = "title"  # the title names the area
     DESCRIPTION = "description"  # generic title; the description is clearly one area
     DEFAULT = "default"  # nothing decisive -> sde
+    SOFTWARE_ROLE = "software role"  # a vision word in a software-titled role -> sde
 
 
 @dataclass(frozen=True)
@@ -58,6 +88,7 @@ class Choice:
     signals: tuple[Signal, ...]
     shortlist: tuple[ResumeKey, ...]  # the pick first, then the runners-up
     rules_version: str = RULES_VERSION
+    note: str = ""  # why the description overrode or confirmed the title, when it did
 
     def matched(self, where: Where) -> tuple[Signal, ...]:
         return tuple(s for s in self.signals if s.where is where)
@@ -68,6 +99,10 @@ class Choice:
     @property
     def reason(self) -> str:
         """One line a person can check, e.g. `title "Perception" (perception) -> cv`."""
+        text = self._reason()
+        return f"{text}; {self.note}" if self.note else text
+
+    def _reason(self) -> str:
         groups = self.description_groups()
         if self.basis is Basis.TITLE:
             winner = next(s for s in self.matched(Where.TITLE) if s.track == self.resume)
@@ -84,6 +119,9 @@ class Choice:
                 f"generic title; description: {names} "
                 f"({groups[self.resume]} {self.resume} vs {groups['sde']} sde) -> {self.resume}"
             )
+        if self.basis is Basis.SOFTWARE_ROLE:
+            topic = ", ".join(f'"{s.quote}"' for s in self.matched(Where.TITLE))
+            return f"title is a software role with a vision topic ({topic}) -> {self.resume}"
         counts = ", ".join(f"{key} {groups[key]}" for key in RESUME_KEYS)
         return f"generic title; description not decisive ({counts}) -> {DEFAULT} (default)"
 
@@ -116,6 +154,20 @@ def choose(title: str, description: str | None) -> Choice:
     found_description = description_signals(description)
     tiers = _title_tiers(found_title)
     groups = Counter(s.track for s in found_description)
+    mentions = research_mentions(description)
+    note = ""
+
+    # A "research engineer" title is research only when the description reads like research;
+    # otherwise the title is a weak hint and the other title words and the description decide.
+    if tiers.get("research") == Tier.RESEARCH_ENGINEER:
+        if mentions >= RESEARCH_MIN:
+            note = f'"research" appears {mentions} times in the description'
+        else:
+            del tiers["research"]
+            note = (
+                f'"research engineer" in the title but "research" appears only {mentions} '
+                "time(s) in the description"
+            )
 
     resume: ResumeKey
     if tiers:
@@ -130,9 +182,24 @@ def choose(title: str, description: str | None) -> Choice:
         else:
             resume, basis = DEFAULT, Basis.DEFAULT
 
+    # A vision word in a title that also says "software" ("Software Engineer, Perception") is a
+    # software role unless the description is strongly vision work.
+    if basis is Basis.TITLE and resume == "cv" and max(tiers.values()) == Tier.CV_TOPIC:
+        seeing = all(s.name in _VISION_NAMES for s in found_title if s.track == "cv")
+        strong_cv = sum(1 for s in found_description if s.track == "cv" and s.strong)
+        if seeing and has_software_role(title) and strong_cv < VISION_STRONG_MIN:
+            resume, basis = DEFAULT, Basis.SOFTWARE_ROLE
+            note = (
+                f"{strong_cv} strong vision group(s) in the description, {VISION_STRONG_MIN} needed"
+            )
+
+    evidence = Counter(groups)
+    if mentions >= RESEARCH_MIN:  # a research-like description puts research on the shortlist
+        evidence["research"] = max(evidence["research"], SHORTLIST_MIN)
     return Choice(
         resume=resume,
         basis=basis,
         signals=(*found_title, *found_description),
-        shortlist=_shortlist(resume, tiers, groups),
+        shortlist=_shortlist(resume, tiers, evidence),
+        note=note,
     )

@@ -164,3 +164,22 @@ def test_description_groups(text: str, name: str, strong: bool) -> None:
 )
 def test_description_near_misses(text: str, absent: str) -> None:
     assert absent not in {s.name for s in description_signals(text)}
+
+
+def test_a_software_role_and_research_mentions() -> None:
+    from app.resume_choice.signals import has_software_role, research_mentions
+
+    assert has_software_role("Engineer II, Software - Perception")
+    assert has_software_role("C++ Engineer (Computer Vision)")
+    assert has_software_role("Embedded Developer")
+    assert not has_software_role("Perception Engineer")
+    assert research_mentions("Research, researchers and Researcher. Research!") == 4
+    assert research_mentions("researching, researched") == 0  # other words
+    assert research_mentions(None) == 0 and research_mentions("") == 0
+
+
+def test_an_engineering_scientist_is_not_a_scientist_title() -> None:
+    from app.resume_choice import title_signals
+
+    assert title_signals("Engineering Scientist Associate") == []
+    assert [s.name for s in title_signals("Research Scientist")] == ["scientist", "research"]
