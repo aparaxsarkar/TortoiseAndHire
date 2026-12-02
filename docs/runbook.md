@@ -274,7 +274,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `app/llm/pricing.py` with their date; update both when Anthropic's change.
 - **Judge the resumes** (roadmap 2.5b) — **OFF since 2026-12-01 (2.8): on 72
   postings you labelled, it agreed with you less often than the rules' own pick
-  (Haiku 55 %, Sonnet 48 %, rules 87 %), so the resume to use is the rules'
+  (Haiku 55 %, Sonnet 48 %, rules 84 %), so the resume to use is the rules'
   pick and nothing uses the judge's answer; `make judge` needs `--force`.**
   When on, `make judge` lets Claude Haiku 5.5 pick the best of each packet's
   shortlisted resumes, in the queue's order, 50 packets a run

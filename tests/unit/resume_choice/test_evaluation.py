@@ -84,7 +84,9 @@ def test_a_pick_the_shortlist_left_out_is_no_models_miss() -> None:
     assert shortlist_recall(cases) == (2, 3)  # 'either' has no pick to find
     assert misses(cases) == [left_out]
     assert disagreements(cases, "m") == []  # the model couldn't have got it right
-    assert rules_agreement(cases) == 0.5  # in_list is wrong (sde vs cv), waiting is right
+    # the rules are scored where the models were run: in_list (sde vs cv) is wrong; the
+    # waiting posting (no model call) must not flatter them
+    assert rules_agreement(cases) == 0.0
 
 
 @pytest.mark.parametrize(

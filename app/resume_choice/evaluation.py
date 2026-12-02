@@ -175,8 +175,10 @@ def score(cases: Sequence[Case], model: str, margins: Sequence[int] = MARGINS) -
 
 
 def rules_agreement(cases: Sequence[Case]) -> float:
-    """The rules' pick against mine, on the cases the judge could have got right too."""
-    counted = [c for c in cases if c.answerable]
+    """The rules' pick against mine, on exactly the cases the models are scored on:
+    ones where the judge could have got it right and was actually run (so a posting
+    whose shortlist is one file today, `sde` + `ml`, can't flatter the rules)."""
+    counted = [c for c in cases if c.answerable and any(c.runs.values())]
     return _share(sum(1 for c in counted if c.rules_pick == c.choice), len(counted))
 
 

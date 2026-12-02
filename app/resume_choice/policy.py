@@ -2,7 +2,7 @@
 
 The judge (`judge.py`, `make judge`) was tested against 72 postings I labelled
 by hand: Haiku agreed with me 55 % of the time, Sonnet 48 %, and the rules'
-own pick 87 %. The judge scores keyword overlap and leans to whichever resume
+own pick 84 %. The judge scores keyword overlap and leans to whichever resume
 covers a few more skills; I choose by the kind of role. So `USE_JUDGE` is off:
 the review page and drafting use `application_packets.resume_key`, drafting no
 longer waits for a judgement, and `make judge` needs `--force`. The code stays,

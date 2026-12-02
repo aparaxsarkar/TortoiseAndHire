@@ -36,13 +36,16 @@
   judged, 47 where my pick was a resume that exists and was on the shortlist;
   Haiku and Sonnet 3 runs each, cache off, $1.34): **Haiku agrees with me 55 %
   (consistent on 52 %), Sonnet 48 % (consistent on 86 %); the rules' own pick
-  agrees 87 %.** Neither passes (Haiku needs ≥ 90 % consistency), and Sonnet is
+  agrees 84 % on the same postings.** Neither passes (Haiku needs ≥ 90 % consistency), and Sonnet is
   worse than the rules, so "move to Sonnet" is no fix. Cause: the judge scores
   keyword overlap — its two scores on a software role were 62 and 65 — and
   leans to the resume that covers a few more skills (`cv`: it picked `cv` for 49
   of the 54 Sonnet runs where I'd send `sde`), while I choose by the kind of
   role. Keeping the rules' pick unless the judge leads by ≥ 10 points scores 86–87 %
-  — the same as the rules, i.e. the judge adds nothing. The shortlist held my
+  vs the rules' 84 %: it changes the pick in only 8–10 of 132 runs, fixing 6 and breaking
+  2–4 — a hint, on a handful of postings, that a high-confidence override might help,
+  too few to act on. Counting "Either" as always right moves all three up together
+  (Haiku 65 %, Sonnet 60 %, rules 88 %): it doesn't explain the gap. The shortlist held my
   pick on 52 of 56 (93 %). **Decided 2026-12-01: use the rules' pick; the judge is
   off** (`app/resume_choice/policy.py`, `USE_JUDGE = False`) — the review page and
   drafting use the rules' pick (it had differed on 90 judged packets), drafting
@@ -172,7 +175,7 @@ with what was sent, so callback rates can be measured per resume / source.
 | ~~Citizens-only / clearance postings?~~ **Block** US-citizens-only, US-person-only and "clearance must already be held" when the profile doesn't meet them; **apply** when the clearance is to be obtained after hiring (2026-11-27) | 2.1 ✓ |
 | ~~AI provider + monthly budget~~ **Anthropic: Claude Sonnet 5.5 drafts and fact-checks, Claude Haiku 5.5 judges; $50 a month cap** (2026-11-27, docs/reference/llm-provider-roi-2026-11.md) | 2.5 ✓ |
 | The 8 resume areas: their names and a resume for each (today 4: sde / ml / cv / research). Each new area needs a key in `app/profile/model.py` and title / description signals in `app/resume_choice/signals.py`. **Wanted, not made yet (2026-12-01): `data_science`, `quant` and probably `robotics`** — those postings are sent to them; until they exist the test set labels them "no resume yet" (`data_science` / `quant` / `robotics` / `other`), which also counts how many postings need each | 2.8 (the judge's test needs resumes that differ) |
-| ~~What to do with the resume judge~~ (2.8: Haiku 55 % / Sonnet 48 % agreement with me vs the rules' 87 %) **Use the rules' pick; the judge is off** (2026-12-01). A rewritten judge (choose by the kind of role, not keyword coverage) may come back if it beats the rules on the same 72 labels (≈ $0.07 a run with Haiku) | 2.8 ✓ |
+| ~~What to do with the resume judge~~ (2.8: Haiku 55 % / Sonnet 48 % agreement with me vs the rules' 84 %) **Use the rules' pick; the judge is off** (2026-12-01). A rewritten judge (choose by the kind of role, not keyword coverage) may come back if it beats the rules on the same 72 labels (≈ $0.07 a run with Haiku) | 2.8 ✓ |
 | Daily application cap to start with | 3.6 |
 | Connect Gmail for confirmation codes, or pause for me? | 3.4 |
 | Optional cover letters: draft them? 96 of the 150 best-fit Greenhouse forms have an optional one (2 required). ≈ $0.06 each, ≈ $50 for the Greenhouse backlog, then a few a day; recruiters often skip them. **Not now** (2026-12-01): decide once the pipeline is fully built — by then applying starts from freshly fetched jobs, not this week-old backlog, so it'd cost a few a day, not $50 | 3.6 (with the pipeline built) |
@@ -184,8 +187,8 @@ with what was sent, so callback rates can be measured per resume / source.
 |---|---|
 | `sde` and `ml` resumes are the same file | `check-profile` warns about it. The judge treats them as one resume (`single`, no call), so for ML postings the rules' pick stands — 5,140 of the 6,601 ready packets need no call largely because of this. A distinct ML resume makes the judge useful there, and is needed for 2.8 |
 | `prepare` isn't scheduled | New jobs get packets only when `make prepare` runs. Adding it after `run_ingestion` in `scripts/scheduled_ingest.sh` hits the same macOS privacy block as 3.7 (launchd can't read `~/Documents/TortoiseAndHire-private`); solve it there, then schedule both |
-| ~~The judge flips close calls~~ | Measured in 2.8: it does, and a margin of ≥ 10 points just gives back the rules' pick (86–87 %). See the judge decision |
-| The rules' resume pick (2.2) — fix after 2.8 | Where the shortlist held my pick the rules are right 87 % (7 wrong of 52): 5 `research engineer` / `research scientist` titles went to `sde` / `cv` and three software roles with "computer vision" in the title went to `cv` (I'd send `sde`). Plus 4 of 56 where the shortlist left my pick out — all `research` for "Research Engineer" / "Deep Learning" / "Inference" titles. My 2026-12-01 labels say **research engineer → research** (the 2026-11-27 decision put it under `ml`). Re-tune `app/resume_choice/signals.py` against the 72 labels (`~/Documents/TortoiseAndHire-private/evals/`) |
+| ~~The judge flips close calls~~ | Measured in 2.8: it does, and a margin of ≥ 10 points nearly gives back the rules' pick (86–87 % vs 84 %; it changes 8–10 of 132 runs). See the judge decision |
+| The rules' resume pick (2.2) — fix after 2.8 | Where the shortlist held my pick the rules are right 84 % (7 wrong of 44 judged): 5 `research engineer` / `research scientist` titles went to `sde` / `cv` and three software roles with "computer vision" in the title went to `cv` (I'd send `sde`). Plus 4 of 56 where the shortlist left my pick out — all `research` for "Research Engineer" / "Deep Learning" / "Inference" titles. My 2026-12-01 labels say **research engineer → research** (the 2026-11-27 decision put it under `ml`). Re-tune `app/resume_choice/signals.py` against the 72 labels (`~/Documents/TortoiseAndHire-private/evals/`) |
 | `judge` isn't scheduled | Same as `prepare` (below): run `make judge` by hand after `make prepare` until the launchd privacy block (3.7) is solved |
 | Packets aren't rebuilt when a posting's text changes | A re-ingested posting with a new description keeps its packet; `--refresh` only reacts to rule versions. Rebuild on `source_postings.content_hash` change if it matters |
 | A stored form isn't re-read | `application_forms` is read once per posting; an employer editing the form later isn't noticed. Phase 3 reads the live form before filling anyway — compare there and redraft changed questions |
