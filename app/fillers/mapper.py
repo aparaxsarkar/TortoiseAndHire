@@ -1,0 +1,697 @@
+"""One decision per question of an application form (roadmap 3.3b). Pure.
+
+`decide(question, context)` returns a `Decision`: `FILL` with the value(s) and where they
+came from, `BLANK` (nothing to say, and the form doesn't insist) or `REVIEW` (the form
+requires an answer and neither the profile nor a drafted answer gives one). Values come from
+exactly three places, in this order: a **standing answer** I wrote in the profile, the
+**profile's** structured fields, a **drafted answer** (essays, cover letters). Nothing is
+inferred (ADR-0014 §4): work authorization, sponsorship, clearance, export and
+self-identification answers are the profile's, verbatim; a question that doesn't map clearly
+is blank if optional, review if required. An attestation ("I acknowledge...", "I consent...")
+is only ever answered by a standing answer.
+
+A `Decision` names the question's key and source - field names, never values - and keeps its
+value out of `repr`, like `PlanField`.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from app.drafting.questions import DRAFTED, Kind
+from app.fillers.options import (
+    choose,
+    choose_containing,
+    date_option,
+    decline_option,
+    month_name,
+    norm,
+    year_month,
+    yes_no,
+)
+from app.profile.model import Profile
+
+
+class Outcome(StrEnum):
+    FILL = "fill"
+    BLANK = "blank"
+    REVIEW = "review"
+
+
+@dataclass(frozen=True)
+class Question:
+    """A stored form question (`application_forms.questions`), as the mapper reads it."""
+
+    key: str
+    label: str
+    kind: Kind
+    required: bool = False
+    field_types: tuple[str, ...] = ()
+    options: tuple[str, ...] = ()
+    description: str | None = None
+
+    @property
+    def multi(self) -> bool:
+        return "multi_value_multi_select" in self.field_types
+
+    @property
+    def is_file(self) -> bool:
+        return "input_file" in self.field_types and len(self.field_types) == 1
+
+
+def question_from_stored(stored: Mapping[str, Any]) -> Question:
+    return Question(
+        key=str(stored["key"]),
+        label=str(stored.get("label") or ""),
+        kind=Kind(stored.get("kind") or Kind.OTHER),
+        required=bool(stored.get("required")),
+        field_types=tuple(stored.get("field_types") or ()),
+        options=tuple(stored.get("options") or ()),
+        description=stored.get("description"),
+    )
+
+
+@dataclass(frozen=True)
+class FillContext:
+    profile: Profile = field(repr=False)
+    company: str
+    title: str
+    resume_path: str  # the file to attach: the resume chosen for this job
+    drafted: Mapping[str, str] = field(default_factory=dict, repr=False)  # key -> answer to write
+
+    @property
+    def internship(self) -> bool:
+        return "intern" in self.title.lower()
+
+
+@dataclass(frozen=True)
+class Decision:
+    key: str
+    outcome: Outcome
+    source: str  # "profile:work_authorization.authorized_us" | "standing:3" | "drafted" | "-"
+    values: tuple[str, ...] = field(default=(), repr=False)
+    reason: str | None = None  # why blank / review: a short phrase, no values
+
+    @property
+    def value(self) -> str:
+        return "\n".join(self.values)
+
+
+def _fill(q: Question, source: str, *values: str) -> Decision:
+    return Decision(q.key, Outcome.FILL, source, tuple(values))
+
+
+def _nothing(q: Question, reason: str) -> Decision:
+    """No answer: blank when the form doesn't insist, otherwise review."""
+    outcome = Outcome.REVIEW if q.required else Outcome.BLANK
+    return Decision(q.key, outcome, "-", (), reason)
+
+
+def _review(q: Question, reason: str) -> Decision:
+    return Decision(q.key, Outcome.REVIEW, "-", (), reason)
+
+
+# --- picking a value into the question's shape -----------------------------------------
+
+
+def _pick(q: Question, source: str, wanted: Sequence[str]) -> Decision | None:
+    """`wanted` (best first) as this question wants it: an option of a choice, or the text."""
+    wanted = [w for w in wanted if w]
+    if not wanted:
+        return None
+    if q.options:
+        hit = choose(q.options, wanted)
+        return _fill(q, source, hit) if hit else None
+    return _fill(q, source, wanted[0])
+
+
+def _yn(q: Question, source: str, truth: bool | None) -> Decision | None:
+    value = yes_no(q.options, truth)
+    return _fill(q, source, value) if value else None
+
+
+# --- the rules ----------------------------------------------------------------------------
+
+Rule = Callable[[Question, FillContext, str], Decision | None]
+_RULES: list[tuple[re.Pattern[str], Rule]] = []
+
+
+def rule(pattern: str) -> Callable[[Rule], Rule]:
+    def register(fn: Rule) -> Rule:
+        _RULES.append((re.compile(pattern), fn))
+        return fn
+
+    return register
+
+
+_OTHER_COUNTRIES = re.compile(
+    r"\b(canada|united kingdom|uk|india|germany|france|ireland|australia|israel|singapore|"
+    r"mexico|netherlands|poland|spain|japan|china|brazil|switzerland)\b"
+)
+
+
+@rule(
+    r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
+    r"|\bconsent\b|privacy (notice|policy)|terms (of|and)|ai notetaker|data protection"
+)
+def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
+    if not q.required:  # an optional consent stays unchecked: I never agree to anything unasked
+        return Decision(q.key, Outcome.BLANK, "-", (), "an optional consent: left unchecked")
+    return _review(q, "an attestation or consent: add a standing answer in the profile")
+
+
+@rule(r"sponsor|visa|h ?1b|work permit|petition|immigration")
+def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
+    wa = c.profile.work_authorization
+    if "without" in label.split():
+        # "Eligible to work ... without sponsorship?": yes = no sponsorship needed
+        need = wa.require_sponsorship_now_or_future
+        return _yn(
+            q,
+            "profile:work_authorization.require_sponsorship_now_or_future",
+            None if need is None else not need,
+        )
+    if re.search(r"in the future|future|now or|ever", label):
+        pairs = [
+            ("require_sponsorship_now_or_future", wa.require_sponsorship_now_or_future),
+            ("require_sponsorship_future", wa.require_sponsorship_future),
+        ]
+    elif re.search(r"currently|right now|at this time|presently|\bnow\b", label):
+        pairs = [
+            ("require_sponsorship_now", wa.require_sponsorship_now),
+            ("require_sponsorship_now_or_future", wa.require_sponsorship_now_or_future),
+        ]
+    else:
+        pairs = [("require_sponsorship_now_or_future", wa.require_sponsorship_now_or_future)]
+    for name, value in pairs:
+        if value is not None:
+            return _yn(q, f"profile:work_authorization.{name}", value)
+    return None
+
+
+@rule(r"cuba|north korea|syria|crimea|embargo|sanctioned (country|countr)")
+def _embargo(q: Question, c: FillContext, label: str) -> Decision | None:
+    ties = c.profile.work_authorization.embargoed_country_ties
+    return _yn(q, "profile:work_authorization.embargoed_country_ties", ties)
+
+
+@rule(r"u s person|itar|export (control|licen|law|regulation|administration)")
+def _us_person(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(
+        q, "profile:work_authorization.us_person_itar", c.profile.work_authorization.us_person_itar
+    )
+
+
+@rule(r"clearance")
+def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
+    wa = c.profile.work_authorization
+    if re.search(r"obtain|eligible|able to|willing|maintain|apply for|qualify", label):
+        return _yn(q, "profile:work_authorization.can_obtain_clearance", wa.can_obtain_clearance)
+    held = wa.hold_clearance
+    if held is None:
+        return None
+    if isinstance(held, str) and norm(held) in ("no", "none", "n a"):
+        held = False
+    elif isinstance(held, str):
+        return None  # a clearance level: the form's own wording must match - review
+    return _yn(q, "profile:work_authorization.hold_clearance", bool(held))
+
+
+@rule(r"citizen|permanent resident|green card|\blpr\b|national of")
+def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
+    wa = c.profile.work_authorization
+    if re.search(
+        r"citizen or (a )?(lawful )?permanent resident|citizen or lpr|citizen/lpr|lawful permanent",
+        label,
+    ):
+        if wa.us_citizen_or_lpr is not None:
+            return _yn(q, "profile:work_authorization.us_citizen_or_lpr", wa.us_citizen_or_lpr)
+        if wa.us_citizen:
+            return _yn(q, "profile:work_authorization.us_citizen", True)
+        return None
+    if re.search(r"\bu s\b|united states|american|us citizen", label):
+        return _yn(q, "profile:work_authorization.us_citizen", wa.us_citizen)
+    return None
+
+
+@rule(
+    r"authori[sz]ed to work|eligible to work|right to work|legally (able|allowed|authori)"
+    r"|work authori[sz]ation|permitted to work|legal right|authori[sz]ed to be employed"
+)
+def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
+    if _OTHER_COUNTRIES.search(label):
+        return None
+    return _yn(
+        q, "profile:work_authorization.authorized_us", c.profile.work_authorization.authorized_us
+    )
+
+
+@rule(r"relocat")
+def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(q, "profile:logistics.willing_to_relocate", c.profile.logistics.willing_to_relocate)
+
+
+@rule(r"(in|at) (the|our|an) (office|on ?site)|on ?site|in ?person|hybrid|days (a|per) week")
+def _onsite(q: Question, c: FillContext, label: str) -> Decision | None:
+    ok = c.profile.logistics.onsite_ok
+    if ok is None or not q.options and "?" not in q.label:
+        return None
+    n = norm(ok)
+    if n in ("yes", "ok", "okay", "any", "anywhere", "onsite", "on site", "hybrid", "flexible"):
+        return _yn(q, "profile:logistics.onsite_ok", True)
+    if n in ("no", "remote", "remote only"):
+        return _yn(q, "profile:logistics.onsite_ok", False)
+    return None
+
+
+@rule(r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect")
+def _salary(q: Question, c: FillContext, label: str) -> Decision | None:
+    pay = c.profile.compensation.salary_expectation
+    return _pick(q, "profile:compensation.salary_expectation", [pay] if pay else [])
+
+
+@rule(
+    r"available (for|to work) .*(entire|full|whole|duration|summer|internship)"
+    r"|(entire|full) (duration|length|period) of"
+)
+def _available_throughout(q: Question, c: FillContext, label: str) -> Decision | None:
+    # Availability promises are mine to make (decided 2026-12-01): yes.
+    return _yn(q, "constant:availability", True) if q.options or "?" in q.label else None
+
+
+@rule(
+    r"start date|when (can|could|would) you (start|begin|join)|available to start|earliest"
+    r"|notice period|start working|date available|when are you available|availability"
+)
+def _start(q: Question, c: FillContext, label: str) -> Decision | None:
+    lg = c.profile.logistics
+    first, second = (
+        (lg.earliest_start_internship, lg.earliest_start_date)
+        if c.internship
+        else (lg.earliest_start_date, lg.earliest_start_internship)
+    )
+    when = first or second
+    if not when:
+        return None
+    parsed = year_month(when)
+    if q.options:
+        hit = date_option(q.options, parsed) if parsed else None
+        return _fill(q, "profile:logistics.earliest_start", hit) if hit else None
+    return _fill(q, "profile:logistics.earliest_start", when)
+
+
+def _education(c: FillContext) -> Any:
+    return c.profile.education[0] if c.profile.education else None
+
+
+@rule(
+    r"level of education|education level|highest (level|education)"
+    r"|(what|which) degree|degree (are you|do you|you are)"
+)
+def _degree(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None:
+        return None
+    first = norm(edu.degree).split(" ")[0] if edu.degree else ""
+    stems = [first, first + "s", first + "'s"] if first else []
+    wanted = [*edu.degree_dropdown_labels, edu.degree, *stems]
+    return _pick(q, "profile:education.degree", wanted)
+
+
+@rule(r"graduat|completion date|expected (end|completion)|degree (date|completion)")
+def _graduation(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None or "high school" in label:
+        return None
+    when = year_month(edu.end)
+    if when is None:
+        return None
+    year, month = when
+    if q.options:
+        hit = date_option(q.options, when)
+        return _fill(q, "profile:education.end", hit) if hit else None
+    if re.search(r"\byear\b", label) and not re.search(r"month|date|when", label):
+        return _fill(q, "profile:education.end", str(year))
+    if month is not None:
+        return _fill(q, "profile:education.end", f"{month_name(month)} {year}")
+    return _fill(q, "profile:education.end", str(year))
+
+
+@rule(
+    r"^(are|is|do) you .*(currently (enrolled|a student|attending|studying)"
+    r"|enrolled in (a |an )?(college|university|degree))"
+)
+def _enrolled(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None or not edu.end_is_expected:
+        return None
+    return _yn(q, "profile:education.end_is_expected", True)
+
+
+@rule(r"school|university|college|institution|alma mater")
+def _school(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None or re.search(r"high school|secondary|^(are|do|have|is|will|did) you", label):
+        return None
+    wanted = [*edu.school_dropdown_labels, edu.school]
+    if q.options:
+        hit = choose(q.options, wanted)
+        if hit is None and edu.school_if_none:
+            hit = choose(q.options, [edu.school_if_none])
+        return _fill(q, "profile:education.school", hit) if hit else None
+    return _fill(q, "profile:education.school", edu.school)
+
+
+@rule(r"\bmajor\b|field of study|discipline|area of study|course of study")
+def _major(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None:
+        return None
+    got = _pick(q, "profile:education.major", [*edu.major_dropdown_labels, edu.major])
+    if got is None and q.options:  # broad categories: "Engineering - Computer Science & Tech"
+        hit = choose_containing(q.options, [*edu.major_dropdown_labels, edu.major])
+        got = _fill(q, "profile:education.major", hit) if hit else None
+    return got
+
+
+@rule(r"\bgpa\b|grade point|overall average|cumulative (average|gpa)")
+def _gpa(q: Question, c: FillContext, label: str) -> Decision | None:
+    edu = _education(c)
+    if edu is None:
+        return None
+    four = edu.gpa_4_scale if re.search(r"4\.0|4 0|four", label) else None
+    value = four or edu.gpa
+    return _pick(q, "profile:education.gpa", [value] if value else [])
+
+
+_HEARD_CANDIDATES = (
+    "Job board",
+    "Online job board",
+    "Job site",
+    "Company website",
+    "Company careers page",
+    "Careers page",
+    "Career site",
+    "Website",
+    "Internet",
+    "Online",
+    "Other",
+)
+
+
+@rule(
+    r"hear about|heard about|how did you (find|learn|come)|where did you (find|see|learn)"
+    r"|source of (your )?application"
+)
+def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
+    said = c.profile.logistics.how_heard
+    wanted = [said] if said else list(_HEARD_CANDIDATES)
+    source = "profile:logistics.how_heard" if said else "constant:how_heard"
+    if not q.options:
+        return _fill(q, source, said or "Job board")
+    hit = choose(q.options, wanted)
+    if hit is None and not said:  # "Zoox Careers Page", "Company Career Site", "Indeed Job Board"
+        hit = choose_containing(q.options, ("careers page", "career site", "career page",
+            "company website", "job board", "job site", "website", "online"))  # fmt: skip
+    return _fill(q, source, hit) if hit else None
+
+
+@rule(r"referred by|referral|employee referral|know anyone")
+def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
+    if q.options or "?" in q.label:
+        return _yn(q, "constant:no_referral", False)
+    return None
+
+
+@rule(
+    r"(previously|ever|before) (worked|employed|been employed)|former employee|worked (here|for|at)"
+)
+def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
+    p = c.profile
+    mine = norm(c.company)
+    for employer in p.previous_employers:
+        if any(norm(n) == mine or (mine and mine in norm(n)) for n in employer.names):
+            return _yn(q, "profile:previous_employers", employer.worked_here_before)
+    return _yn(q, "profile:worked_here_before_default", p.worked_here_before_default)
+
+
+_STATES = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
+    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "florida": "FL", "georgia": "GA",
+    "hawaii": "HI", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
+    "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+    "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV", "new hampshire": "NH",
+    "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "north carolina": "NC",
+    "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR", "pennsylvania": "PA",
+    "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", "tennessee": "TN",
+    "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
+    "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+}  # fmt: skip
+
+
+@rule(r"(are you )?a resident of (the state of )?[a-z ]+\??$|reside in (the state of )?[a-z ]+")
+def _resident(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Are you a resident of California?" against the address state in the profile."""
+    states = c.profile.personal.address.state
+    if not states:
+        return None
+    asked = next((abbr for name, abbr in _STATES.items() if re.search(rf"\b{name}\b", label)), None)
+    if asked is None:
+        return None
+    mine = {norm(s) for s in states}
+    lives = asked.lower() in mine or any(n in mine for n, a in _STATES.items() if a == asked)
+    return _yn(q, "profile:personal.address.state", lives)
+
+
+@rule(r"preferred name|what would you like us to call you|go by")
+def _preferred(q: Question, c: FillContext, label: str) -> Decision | None:
+    who = c.profile.personal
+    return _pick(q, "profile:personal.preferred_name", [who.preferred_name or who.first_name])
+
+
+@rule(r"pronunciation")
+def _pronunciation(q: Question, c: FillContext, label: str) -> Decision | None:
+    return None
+
+
+@rule(r"pronouns")
+def _pronouns(q: Question, c: FillContext, label: str) -> Decision | None:
+    said = c.profile.personal.pronouns or c.profile.eeo.pronouns
+    return _pick(q, "profile:personal.pronouns", [said] if said else [])
+
+
+def _link(q: Question, source: str, url: str | None) -> Decision | None:
+    return _pick(q, source, [url] if url else [])
+
+
+@rule(r"linkedin")
+def _linkedin(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _link(q, "profile:links.linkedin", c.profile.links.linkedin)
+
+
+@rule(r"github")
+def _github(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _link(q, "profile:links.github", c.profile.links.github)
+
+
+@rule(r"portfolio|personal (site|website)|\bwebsite\b|\bblog\b")
+def _portfolio(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _link(q, "profile:links.portfolio", c.profile.links.portfolio)
+
+
+@rule(r"scholar")
+def _scholar(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _link(q, "profile:links.google_scholar", c.profile.links.google_scholar)
+
+
+@rule(r"street address|mailing address|home address|^address")
+def _street(q: Question, c: FillContext, label: str) -> Decision | None:
+    a = c.profile.personal.address
+    state = a.state[0] if a.state else None
+    if not (a.street and a.city and state and a.postal_code):
+        return None
+    return _fill(q, "profile:personal.address", f"{a.street}, {a.city}, {state} {a.postal_code}")
+
+
+@rule(r"zip|postal")
+def _zip(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _pick(
+        q, "profile:personal.address.postal_code", [c.profile.personal.address.postal_code or ""]
+    )
+
+
+@rule(r"which state|what state|\bstate\b.*(located|reside|live)|(located|reside|live).*\bstate\b")
+def _state(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _pick(q, "profile:personal.address.state", list(c.profile.personal.address.state or []))
+
+
+@rule(r"\bcity\b|where are you (located|based)|current location|location \(city")
+def _city(q: Question, c: FillContext, label: str) -> Decision | None:
+    a = c.profile.personal.address
+    state = a.state[0] if a.state else None
+    if not a.city:
+        return None
+    where = f"{a.city}, {state}" if state and not re.search(r"\bcity\b", label) else a.city
+    return _pick(q, "profile:personal.address", [where, a.city])
+
+
+@rule(r"current (company|employer)|most recent (company|employer)")
+def _employer(q: Question, c: FillContext, label: str) -> Decision | None:
+    current = [e for e in c.profile.experience if e.current]
+    return _pick(q, "profile:experience.current", [current[0].company] if current else [])
+
+
+@rule(r"current (title|position|role)|job title")
+def _job_title(q: Question, c: FillContext, label: str) -> Decision | None:
+    current = [e for e in c.profile.experience if e.current]
+    return _pick(q, "profile:experience.current", [current[0].title] if current else [])
+
+
+# Voluntary self-identification (EEO): the profile's answer, never inferred.
+def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
+    e = c.profile.eeo
+    src = "profile:eeo."
+
+    def tri(truth: bool | str | None, yes: str, no: str, name: str) -> Decision | None:
+        if truth is None:
+            return None
+        if truth == "decline":
+            hit = decline_option(q.options)
+            return _fill(q, src + name, hit) if hit else None
+        pattern = yes if truth else no
+        for option in q.options:
+            if re.search(pattern, norm(option)):
+                return _fill(q, src + name, option)
+        return _yn(q, src + name, bool(truth))
+
+    if "veteran" in label:
+        return tri(
+            e.veteran_status,
+            r"identify as one or more|am a (protected )?veteran|^yes",
+            r"not a (protected )?veteran|^no\b",
+            "veteran_status",
+        )
+    if "disabilit" in label:
+        return tri(
+            e.disability_status,
+            r"^yes|i have a disability",
+            r"^no\b|do not have a disability",
+            "disability_status",
+        )
+    if re.search(r"hispanic|latin", label):
+        return tri(e.hispanic_latino, r"^yes", r"^no\b", "hispanic_latino")
+    if re.search(r"lgbt|sexual orientation|orientation", label):
+        if e.sexual_orientation:
+            return _pick(q, src + "sexual_orientation", list(e.sexual_orientation))
+        return tri(e.lgbtq, r"^yes", r"^no\b", "lgbtq")
+    if re.search(r"gender|\bsex\b", label):
+        return _pick(q, src + "gender", [e.gender] if e.gender else [])
+    if re.search(r"\brace\b|ethnic", label):
+        wanted = [*e.race_dropdown_labels, *([e.race_ethnicity] if e.race_ethnicity else [])]
+        return _pick(q, src + "race_ethnicity", wanted)
+    return None
+
+
+_ACK_OPTION = re.compile(r"^i (have read|acknowledge|accept|agree|understand|consent)")
+_SELF_ID_KEYS = re.compile(r"^eeo\[")
+_SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
+
+# --- the decision ------------------------------------------------------------------------
+
+
+def _fixed(q: Question, c: FillContext) -> Decision | None:
+    """Lever's fixed fields, by the input's own name."""
+    who = c.profile.personal
+    key = q.key
+    if key == "resume":
+        return _fill(q, "resume:chosen", c.resume_path)
+    if key == "name":
+        return _fill(
+            q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
+        )
+    if key == "email":
+        return _fill(q, "profile:personal.email", who.email)
+    if key == "phone":
+        return _fill(q, "profile:personal.phone", who.phone)
+    if key == "comments":
+        return Decision(key, Outcome.BLANK, "-", (), "optional: left empty")
+    if key.startswith("urls["):
+        site = key[5:-1].lower()
+        link = {
+            "linkedin": ("links.linkedin", c.profile.links.linkedin),
+            "github": ("links.github", c.profile.links.github),
+            "portfolio": ("links.portfolio", c.profile.links.portfolio),
+            "website": ("links.portfolio", c.profile.links.portfolio),
+            "google scholar": ("links.google_scholar", c.profile.links.google_scholar),
+            "scholar": ("links.google_scholar", c.profile.links.google_scholar),
+        }.get(site)
+        if link and link[1]:
+            return _fill(q, f"profile:{link[0]}", link[1])
+        return _nothing(q, f"no {site} link in the profile")
+    return None
+
+
+def _standing(q: Question, c: FillContext) -> Decision | None:
+    label = q.label.lower()
+    for i, s in enumerate(c.profile.standing_answers):
+        if s.matches.lower() in label:
+            if q.options and q.multi:  # several answers, separated by ";" or "|" or a new line
+                parts = [p.strip() for p in re.split(r"[;|\n]", s.answer) if p.strip()]
+                hits = [choose(q.options, [p]) for p in parts]
+                if parts and all(hits):
+                    return _fill(q, f"standing:{i}", *[h for h in hits if h])
+                return _review(q, "a standing answer matches but no option fits it")
+            if q.options:
+                hit = choose(q.options, [s.answer])
+                if hit:
+                    return _fill(q, f"standing:{i}", hit)
+                return _review(q, "a standing answer matches but no option fits it")
+            return _fill(q, f"standing:{i}", s.answer)
+    return None
+
+
+def decide(q: Question, c: FillContext) -> Decision:
+    fixed = _fixed(q, c)
+    if fixed is not None:
+        return fixed
+    standing = _standing(q, c)
+    if standing is not None:
+        return standing
+    if q.kind is Kind.HUMAN_CHECK:
+        return _review(q, "a human-check question: always mine")
+    label = norm(q.label)
+    if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):
+        return _attestation(q, c, label) or _review(q, "an acknowledgement")
+    if _SELF_ID_KEYS.match(q.key) and _SIGNATURE.search(q.label):
+        return Decision(q.key, Outcome.BLANK, "-", (), "self-identification signature: left empty")
+    if q.kind in DRAFTED:
+        text = c.drafted.get(q.key)
+        if text:
+            return _fill(q, "drafted", text)
+        return _nothing(q, "no usable drafted answer")
+    if q.kind is Kind.NOTE:
+        return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
+    if q.is_file:
+        return _nothing(q, "an upload other than the resume")
+    if q.kind is Kind.ELIGIBILITY or _SELF_ID_KEYS.match(q.key):
+        got = _eeo(q, c, label)
+        if got is not None:
+            return got
+    for pattern, fn in _RULES:
+        if pattern.search(label):
+            got = fn(q, c, label)
+            if got is not None:
+                return got
+            break  # the first rule that names the topic owns it: no looser rule may guess
+    if q.kind is Kind.FOLLOW_UP and not q.required:
+        return Decision(q.key, Outcome.BLANK, "-", (), "a follow-up: left empty")
+    return _nothing(q, "nothing in the profile answers it")
+
+
+def decide_all(questions: Sequence[Question], c: FillContext) -> list[Decision]:
+    return [decide(q, c) for q in questions]

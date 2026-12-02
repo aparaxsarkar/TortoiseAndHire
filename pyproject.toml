@@ -217,6 +217,17 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "fillers/ is pure: it decides what goes into each question from the profile and drafted answers - no DB, no services, no browser, no model (roadmap 3.3b)"
+type = "forbidden"
+source_modules = ["app.fillers"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.discovery", "app.core", "app.eligibility",
+  "app.resume_choice", "app.fit", "app.packets", "app.llm", "app.review", "app.browser",
+  "app.applying", "playwright", "httpx", "sqlalchemy",
+]
+
+[[tool.importlinter.contracts]]
 name = "browser/ only talks to Chrome: no DB, no business rules, no services (roadmap 3.1)"
 type = "forbidden"
 source_modules = ["app.browser"]

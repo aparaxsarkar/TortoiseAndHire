@@ -119,6 +119,9 @@ class WorkAuthorization(_Section):
     can_obtain_clearance: Answer = None
     can_provide_i9_docs: Answer = None
     other_countries: Choices = Field(default_factory=list)
+    # "Are you a national, citizen or permanent resident of Cuba, Iran, North Korea, Syria ...?"
+    # (export-control screening). Asked of everyone, so it's a stored answer, never inferred.
+    embargoed_country_ties: Answer = _optional()
 
 
 class Logistics(_Section):
@@ -128,6 +131,9 @@ class Logistics(_Section):
     # Never used to filter a job out - only to answer "when can you start?".
     earliest_start_date: Text | None = None
     earliest_start_internship: Text | None = None
+    # How to answer "How did you hear about this job?" - the wording to use. Left out, the
+    # filler says "Job board" (or the nearest neutral option); it never claims a referral.
+    how_heard: Text | None = _optional()
 
 
 class Compensation(_Section):
@@ -213,6 +219,17 @@ class LongAnswers(_Section):
         return value if value and value.strip() else None
 
 
+class StandingAnswer(_Section):
+    """One recurring question and my answer to it, in my own words - for the ones the
+    structured fields above don't cover (an AI-notetaker consent, a "have you read the
+    privacy notice" tick box). `matches` is matched case-insensitively as a *substring* of
+    the question's label; `answer` is written as is - for a choice, it is matched against
+    the options (the option that equals it, else the one that starts with it)."""
+
+    matches: Text = Field(min_length=3)
+    answer: Text
+
+
 class Profile(_Section):
     version: int
     personal: Personal
@@ -229,3 +246,4 @@ class Profile(_Section):
     eeo: Eeo = Field(default_factory=Eeo)
     resumes: Resumes
     long_answers: LongAnswers = Field(default_factory=LongAnswers)
+    standing_answers: list[StandingAnswer] = Field(default_factory=list)

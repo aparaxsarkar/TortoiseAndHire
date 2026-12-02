@@ -1,0 +1,123 @@
+"""Choosing among a form's options by what the profile says (roadmap 3.3b). Pure helpers."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Sequence
+
+_MONTHS = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+]  # fmt: skip
+
+
+def norm(text: str) -> str:
+    """Lower case, punctuation and runs of space gone: the form to compare in."""
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9+#]+", " ", text.lower())).strip()
+
+
+def choose(options: Sequence[str], wanted: Iterable[str]) -> str | None:
+    """The option that equals one of `wanted` (best first) once normalised, else the first
+    that *starts with* it as whole words. None when nothing fits - never a guess."""
+    for want in wanted:
+        n = norm(want)
+        if not n:
+            continue
+        for option in options:
+            if norm(option) == n:
+                return option
+        for option in options:
+            if (norm(option) + " ").startswith(n + " "):
+                return option
+    return None
+
+
+def choose_containing(options: Sequence[str], phrases: Iterable[str]) -> str | None:
+    """The first option that contains one of `phrases` as whole words ("Zoox Careers Page"
+    contains "careers page"); phrases are tried best first. None when nothing fits."""
+    for phrase in phrases:
+        n = norm(phrase)
+        for option in options:
+            if n and f" {n} " in f" {norm(option)} ":
+                return option
+    return None
+
+
+def yes_no(options: Sequence[str], truth: bool | None) -> str | None:
+    """ "Yes" / "No" for a stored boolean, as the form spells it ("Yes, I consent" counts for
+    yes). With no options (a text box) the word itself. None when the profile doesn't know."""
+    if truth is None:
+        return None
+    word = "yes" if truth else "no"
+    if not options:
+        return word.capitalize()
+    for option in options:
+        n = norm(option)
+        if n == word or n.startswith(word + " "):
+            return option
+    return None
+
+
+_DECLINE = re.compile(
+    r"decline|prefer not|do not (?:want|wish)|don t (?:want|wish)|rather not|choose not"
+    r"|not to (?:answer|disclose|say|identify)|not wish",
+    re.I,
+)
+
+
+def decline_option(options: Sequence[str]) -> str | None:
+    for option in options:
+        if _DECLINE.search(norm(option)):
+            return option
+    return None
+
+
+def year_month(text: str | None) -> tuple[int, int | None] | None:
+    """(year, month) from "2027-05-15", "2027-05", "May 2027", "5/2027" or "2027"."""
+    if not text:
+        return None
+    t = text.strip()
+    if m := re.fullmatch(r"(\d{4})(?:-(\d{1,2})(?:-\d{1,2})?)?", t):
+        month = int(m.group(2)) if m.group(2) else None
+        return int(m.group(1)), month if month and 1 <= month <= 12 else None
+    if m := re.fullmatch(r"(\d{1,2})[/-](\d{4})", t):
+        return int(m.group(2)), int(m.group(1))
+    low = t.lower()
+    for i, name in enumerate(_MONTHS, start=1):
+        if (name in low or name[:3] in re.findall(r"[a-z]+", low)) and (
+            y := re.search(r"\d{4}", t)
+        ):
+            return int(y.group()), i
+    return None
+
+
+def month_name(month: int) -> str:
+    return _MONTHS[month - 1].capitalize()
+
+
+_SEASONS = {  # month -> the season a form may call it (graduation "Spring 2027", "Fall 2026")
+    1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring", 6: "summer",
+    7: "summer", 8: "summer", 9: "fall", 10: "fall", 11: "fall", 12: "winter",
+}  # fmt: skip
+
+
+def date_option(options: Sequence[str], when: tuple[int, int | None]) -> str | None:
+    """The option naming that year and month ("May 2027"), else its season ("Spring 2027"),
+    else - when the options only have years - the year. None when none is clear."""
+    year, month = when
+    with_year = [o for o in options if str(year) in o]
+    if month is None:
+        return with_year[0] if with_year else None
+    for option in with_year:
+        low = option.lower()
+        if _MONTHS[month - 1] in low or _MONTHS[month - 1][:3] in re.findall(r"[a-z]+", low):
+            return option
+    seasonal = [o for o in with_year if _SEASONS[month] in o.lower()]
+    if len(seasonal) == 1:
+        return seasonal[0]
+    plain = [
+        o
+        for o in with_year
+        if not re.search(r"[a-z]{3,}", re.sub(r"or (later|earlier)", "", o.lower()))
+    ]
+    return plain[0] if len(plain) == 1 else None

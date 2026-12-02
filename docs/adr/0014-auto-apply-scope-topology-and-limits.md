@@ -153,3 +153,16 @@ and anything unapproved would wait in the review queue. Settled by me on 2026-12
   Workday accounts (3.8) are proposed the same way and confirmed there.
 - Auto-submit still waits for each ATS's 20 clean fill-and-stop runs (§5): until then I press
   Submit, so an empty review queue and a few Submit clicks are not in conflict.
+
+## Addendum — 2026-12-02 (b): standing answers
+
+Recurring questions the structured profile can't hold — "I consent to AI notetakers", "I have
+read the selection criteria", "Language skills", "Will this be your final internship?" — would
+each send a job to review. Rather than inferring them (§4) or approving them one form at a
+time, `profile.yml` takes `standing_answers`: a phrase to find in the question and my answer
+in my own words, written by me once. A standing answer is the *only* way an attestation or
+consent is ever answered; where no option of a choice fits it, the question goes to review
+(never a different option). An *optional* consent with no standing answer stays unchecked.
+Everything else the mapper (`app/fillers`, roadmap 3.3b) writes comes verbatim from the
+profile or a drafted answer that passed the fact-check, and a question it can't answer is
+blank when optional and review when required.

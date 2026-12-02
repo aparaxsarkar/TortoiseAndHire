@@ -1,0 +1,117 @@
+"""What goes into each job's form, decided and ready to fill (roadmap 3.3b).
+
+`FillService.plans()` takes every job with a stored form that I may still apply to, in the
+queue's order, and runs `app.fillers.decide` on each question with the profile, the resume
+chosen for the job and the usable drafted answers (mine when I edited or approved one, else
+a drafted one that passed the fact-check). The result is a `JobPlan`: one `Decision` per
+question. Nothing is written anywhere and nothing is sent: a plan holds values only in
+memory (`Decision.values`, repr-hidden); `summary` and `reasons` report counts and the
+employer's own question text, never a value.
+"""
+
+from __future__ import annotations
+
+import collections
+import uuid
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from app.db.repositories.drafts import DraftRepository, DraftWork
+from app.db.session import session_scope
+from app.drafting.answers import with_name
+from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
+from app.profile import LoadedProfile
+from app.resume_choice.policy import USE_JUDGE
+
+SessionFactory = Callable[[], AbstractContextManager[Session]]
+
+
+@dataclass(frozen=True)
+class JobPlan:
+    job_id: uuid.UUID
+    company: str
+    title: str
+    ats: str
+    resume_key: str
+    questions: tuple[Question, ...]
+    decisions: tuple[Decision, ...]
+
+    def of(self, outcome: Outcome) -> list[tuple[Question, Decision]]:
+        return [
+            (q, d)
+            for q, d in zip(self.questions, self.decisions, strict=True)
+            if d.outcome is outcome
+        ]
+
+    @property
+    def review(self) -> list[tuple[Question, Decision]]:
+        return self.of(Outcome.REVIEW)
+
+
+class FillService:
+    def __init__(
+        self,
+        loaded: LoadedProfile,
+        *,
+        session_factory: SessionFactory = session_scope,
+        use_judge: bool = USE_JUDGE,
+    ) -> None:
+        self._loaded = loaded
+        self._session_factory = session_factory
+        self._use_judge = use_judge
+
+    def plans(self, *, ats: str | None = None, limit: int | None = None) -> list[JobPlan]:
+        with self._session_factory() as session:
+            repo = DraftRepository(session)
+            work = [w for w in repo.with_forms() if ats is None or w.ats == ats]
+            answers = repo.usable_answers()
+        if limit is not None:
+            work = work[:limit]
+        return [self._plan(w, answers.get(w.job_id, {})) for w in work]
+
+    def plan(self, job_id: uuid.UUID) -> JobPlan | None:
+        return next((p for p in self.plans() if p.job_id == job_id), None)
+
+    def _plan(self, work: DraftWork, answers: dict[str, str]) -> JobPlan:
+        key = (work.judged_resume if self._use_judge else None) or work.resume_key
+        who = self._loaded.profile.personal
+        name = who.full_name or f"{who.first_name} {who.last_name}"
+        ctx = FillContext(
+            self._loaded.profile,
+            work.company,
+            work.title,
+            str(self._loaded.resume_path(key)),
+            {k: with_name(v, name) for k, v in answers.items()},
+        )
+        questions = tuple(question_from_stored(q) for q in work.questions)
+        return JobPlan(
+            work.job_id, work.company, work.title, work.ats, key, questions,
+            tuple(decide_all(questions, ctx)),
+        )  # fmt: skip
+
+
+def summary(plans: Sequence[JobPlan]) -> dict[str, int]:
+    """Counts: forms, questions by outcome, forms with nothing left for me."""
+    counts: collections.Counter[str] = collections.Counter()
+    for p in plans:
+        counts["forms"] += 1
+        counts["forms_clean"] += not p.review
+        for d in p.decisions:
+            counts[d.outcome.value] += 1
+    return dict(counts)
+
+
+def reasons(plans: Sequence[JobPlan]) -> list[tuple[str, str, int, int]]:
+    """What sends forms to review: (the employer's question text, why, how many questions,
+    how many forms), most common first. Question text is the employer's, never mine."""
+    seen: collections.Counter[tuple[str, str]] = collections.Counter()
+    forms: dict[tuple[str, str], set[uuid.UUID]] = collections.defaultdict(set)
+    for p in plans:
+        for q, d in p.review:
+            k = (q.label.strip()[:90], d.reason or "")
+            seen[k] += 1
+            forms[k].add(p.job_id)
+    return [(label, why, n, len(forms[(label, why)])) for (label, why), n in seen.most_common()]

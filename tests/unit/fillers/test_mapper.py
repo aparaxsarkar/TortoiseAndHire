@@ -1,0 +1,491 @@
+"""What goes into each question (roadmap 3.3b): a made-up applicant, made-up questions.
+
+The rules that matter most: eligibility answers are the profile's, verbatim, and never
+inferred; an attestation is only ever a standing answer; a required question nothing can
+answer is review, an optional one is blank; no decision carries a value in its repr.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.drafting.questions import Kind
+from app.fillers import FillContext, Outcome, Question, decide, question_from_stored
+from app.profile.model import Profile
+
+ME: dict[str, Any] = {
+    "version": 2,
+    "personal": {
+        "first_name": "Ada",
+        "last_name": "Lovelace-Fixture",
+        "email": "ada.example@mail.test",
+        "phone": "555 010 7777",
+        "preferred_name": "Addie",
+        "pronouns": "she/her",
+        "address": {"street": "1 Test Way", "city": "Testville", "state": ["NJ"],
+                    "postal_code": "07000", "country": "USA"},
+    },  # fmt: skip
+    "links": {"linkedin": "https://linkedin.example/in/ada", "github": "https://github.example/ada"},
+    "work_authorization": {
+        "us_citizen": False,
+        "authorized_us": True,
+        "require_sponsorship_now_or_future": True,
+        "require_sponsorship_now": False,
+        "us_citizen_or_lpr": False,
+        "us_person_itar": False,
+        "hold_clearance": "none",
+        "can_obtain_clearance": False,
+        "embargoed_country_ties": False,
+    },
+    "logistics": {
+        "willing_to_relocate": True,
+        "onsite_ok": "yes",
+        "earliest_start_date": "2027-06-01",
+        "earliest_start_internship": "2027-05-17",
+    },
+    "compensation": {"salary_expectation": "$40/hour"},
+    "previous_employers": [{"names": ["Globex"], "worked_here_before": True}],
+    "worked_here_before_default": False,
+    "education": [
+        {
+            "school": "Example State University",
+            "school_dropdown_labels": ["Example State University - New Brunswick", "Example State"],
+            "degree": "Bachelor of Science",
+            "degree_dropdown_labels": ["Bachelor's", "Bachelors Degree"],
+            "major": "Computer Science",
+            "gpa": "3.7",
+            "gpa_4_scale": "3.7",
+            "start": "2024-09",
+            "end": "2027-05-15",
+            "end_is_expected": True,
+        }
+    ],
+    "experience": [
+        {"company": "Initech", "title": "Software Intern", "current": True},
+    ],
+    "eeo": {
+        "gender": "Female",
+        "race_ethnicity": "Asian",
+        "race_dropdown_labels": ["Asian", "Asian (Not Hispanic or Latino)"],
+        "hispanic_latino": False,
+        "veteran_status": False,
+        "disability_status": "decline",
+    },
+    "resumes": {"sde": "r/sde.pdf", "ml": "r/ml.pdf", "cv": "r/cv.pdf", "research": "r/re.pdf",
+                "master": "r/m.pdf"},
+    "standing_answers": [
+        {"matches": "ai notetaker", "answer": "Yes, I consent"},
+        {"matches": "high school name", "answer": "Fixture High School"},
+    ],
+}  # fmt: skip
+
+
+def _ctx(**over: Any) -> FillContext:
+    profile = Profile.model_validate({**ME, **over})
+    return FillContext(profile, "Acme", "Software Engineer Intern", "/p/sde.pdf",
+                       {"cards[c][field0]": "A drafted answer."})  # fmt: skip
+
+
+def _q(
+    label: str,
+    kind: Kind = Kind.OTHER,
+    *,
+    key: str = "cards[c][field9]",
+    required: bool = True,
+    options: tuple[str, ...] = (),
+    types: tuple[str, ...] | None = None,
+) -> Question:
+    default = ("multi_value_single_select",) if options else ("input_text",)
+    return Question(key, label, kind, required, types or default, options)
+
+
+YN = ("Yes", "No")
+
+
+def _fill(q: Question, ctx: FillContext | None = None) -> tuple[str, str]:
+    d = decide(q, ctx or _ctx())
+    assert d.outcome is Outcome.FILL, (d.outcome, d.reason)
+    return d.value, d.source
+
+
+# --- fixed fields -------------------------------------------------------------------------
+
+
+def test_the_fixed_fields_come_from_the_profile() -> None:
+    c = _ctx()
+    assert _fill(_q("Full name", key="name"), c)[0] == "Ada Lovelace-Fixture"
+    assert _fill(_q("Email", key="email"), c)[0] == "ada.example@mail.test"
+    assert _fill(_q("Phone", key="phone", required=False), c)[0] == "555 010 7777"
+    assert (
+        _fill(_q("Resume/CV", Kind.FILE, key="resume", types=("input_file",)), c)[0] == "/p/sde.pdf"
+    )
+    assert _fill(_q("LinkedIn URL", key="urls[LinkedIn]", required=False), c)[0].endswith("/in/ada")
+    assert _fill(_q("Current location", key="location"), c)[0] == "Testville, NJ"
+
+
+def test_a_missing_link_is_blank_when_optional_and_review_when_required() -> None:
+    d = decide(_q("Portfolio URL", key="urls[Portfolio]", required=False), _ctx())
+    assert d.outcome is Outcome.BLANK
+    d = decide(_q("Portfolio URL", key="urls[Portfolio]", required=True), _ctx())
+    assert d.outcome is Outcome.REVIEW
+
+
+def test_additional_information_is_left_empty() -> None:
+    d = decide(_q("Additional information", Kind.NOTE, key="comments", required=False), _ctx())
+    assert d.outcome is Outcome.BLANK
+
+
+def test_current_company_only_when_the_job_is_current() -> None:
+    assert _fill(_q("Current company", key="org", required=False))[0] == "Initech"
+    c = _ctx(experience=[{"company": "Initech", "title": "Intern", "current": False}])
+    assert decide(_q("Current company", key="org", required=False), c).outcome is Outcome.BLANK
+
+
+# --- eligibility: the profile's answers, verbatim ----------------------------------------
+
+
+def test_work_authorization_and_sponsorship_are_the_profiles_answers() -> None:
+    assert (
+        _fill(
+            _q(
+                "Are you legally authorized to work in the United States?",
+                Kind.ELIGIBILITY,
+                options=YN,
+            )
+        )[0]
+        == "Yes"
+    )
+    assert (
+        _fill(
+            _q(
+                "Will you now or in the future require sponsorship for employment visa status?",
+                Kind.ELIGIBILITY,
+                options=YN,
+            )
+        )[0]
+        == "Yes"
+    )
+    # "currently" only asks about now
+    assert (
+        _fill(_q("Do you currently require visa sponsorship?", Kind.ELIGIBILITY, options=YN))[0]
+        == "No"
+    )
+
+
+def test_without_sponsorship_flips_the_polarity() -> None:
+    q = _q(
+        "Are you eligible to work in the US without visa sponsorship?", Kind.ELIGIBILITY, options=YN
+    )
+    assert _fill(q)[0] == "No"  # the profile says sponsorship IS needed
+
+
+def test_a_question_the_profile_does_not_answer_is_review_never_a_guess() -> None:
+    c = _ctx(work_authorization={"authorized_us": None})
+    q = _q("Are you authorized to work in the United States?", Kind.ELIGIBILITY, options=YN)
+    d = decide(q, c)
+    assert d.outcome is Outcome.REVIEW and d.values == ()
+    # another country's authorization is not the US answer
+    q = _q("Are you legally authorized to work in Canada?", Kind.ELIGIBILITY, options=YN)
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_citizenship_clearance_export_and_embargo() -> None:
+    assert _fill(_q("Are you a U.S. citizen?", Kind.ELIGIBILITY, options=YN))[0] == "No"
+    assert (
+        _fill(
+            _q(
+                "Are you a U.S. citizen or a lawful permanent resident?",
+                Kind.ELIGIBILITY,
+                options=YN,
+            )
+        )[0]
+        == "No"
+    )
+    assert (
+        _fill(
+            _q(
+                "Do you currently hold an active US security clearance?",
+                Kind.ELIGIBILITY,
+                options=YN,
+            )
+        )[0]
+        == "No"
+    )
+    assert (
+        _fill(
+            _q("Are you eligible to obtain the security clearance?", Kind.ELIGIBILITY, options=YN)
+        )[0]
+        == "No"
+    )
+    assert (
+        _fill(
+            _q("Are you a US person under ITAR / export regulations?", Kind.ELIGIBILITY, options=YN)
+        )[0]
+        == "No"
+    )
+    q = _q(
+        "Are you a national, citizen or permanent resident of Cuba, Iran, North Korea or Syria?",
+        Kind.ELIGIBILITY,
+        options=YN,
+    )
+    assert _fill(q)[0] == "No"
+    # not stored -> review, even though "No" is the likely answer
+    c = _ctx(work_authorization={"authorized_us": True})
+    assert decide(q, c).outcome is Outcome.REVIEW
+
+
+def test_self_identification_comes_from_the_eeo_section() -> None:
+    gender = _q("Gender", Kind.ELIGIBILITY, key="eeo[gender]", required=False,
+                options=("Female", "Male", "Decline to self-identify"))  # fmt: skip
+    assert _fill(gender)[0] == "Female"
+    vet = _q("Veteran status", Kind.ELIGIBILITY, key="eeo[veteran]", required=False,
+             options=("I identify as one or more of the classifications of protected veteran",
+                      "I am not a protected veteran", "I decline to self-identify"))  # fmt: skip
+    assert _fill(vet)[0] == "I am not a protected veteran"
+    dis = _q("Disability status", Kind.ELIGIBILITY, key="eeo[disability]", required=False,
+             options=("Yes, I have a disability", "No, I do not have a disability",
+                      "I do not want to answer"))  # fmt: skip
+    assert _fill(dis)[0] == "I do not want to answer"  # "decline" in the profile
+    sig = _q("Disability self-identification signature", Kind.ELIGIBILITY,
+             key="eeo[disabilitySignature]", required=False)  # fmt: skip
+    assert decide(sig, _ctx()).outcome is Outcome.BLANK
+
+
+# --- attestations and standing answers ----------------------------------------------------
+
+
+def test_an_attestation_is_review_unless_a_standing_answer_covers_it() -> None:
+    q = _q("I acknowledge that I have read and accept the privacy notice", options=("Yes",))
+    d = decide(q, _ctx())
+    assert d.outcome is Outcome.REVIEW and "standing answer" in (d.reason or "")
+
+
+def test_a_standing_answer_is_written_as_the_option_it_matches() -> None:
+    q = _q("As part of our interview process we may use AI notetakers ...", Kind.ELIGIBILITY,
+           options=("Yes, I consent", "No, I do not consent"))  # fmt: skip
+    value, source = _fill(q)
+    assert (value, source) == ("Yes, I consent", "standing:0")
+    # a standing answer no option fits is review, not a different option
+    q = _q("AI notetaker consent", options=("Agree", "Disagree"))
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_a_standing_answer_fills_a_text_question() -> None:
+    assert _fill(_q("High School Name", Kind.PROFILE))[0] == "Fixture High School"
+
+
+# --- profile facts ------------------------------------------------------------------------
+
+
+def test_school_degree_major_gpa_and_graduation() -> None:
+    schools = ("Other", "Example State University - New Brunswick", "Elsewhere U")
+    assert (
+        _fill(
+            _q(
+                "Which university are you currently attending or did you last attend?",
+                options=schools,
+            )
+        )[0]
+        == schools[1]
+    )
+    assert (
+        _fill(
+            _q(
+                "What degree are you currently enrolled in?",
+                options=("Associate", "Bachelor's", "Master's"),
+            )
+        )[0]
+        == "Bachelor's"
+    )
+    assert _fill(_q("Major / field of study"))[0] == "Computer Science"
+    assert _fill(_q("What is your GPA?", Kind.PROFILE, required=False))[0] == "3.7"
+    years = ("2026", "2027", "2028")
+    assert _fill(_q("Please include your intended graduation year", options=years))[0] == "2027"
+    assert (
+        _fill(
+            _q("When are you graduating? Please list the full month and year (e.g. December 2026)")
+        )[0]
+        == "May 2027"
+    )
+    assert (
+        _fill(_q("Are you currently enrolled in a college or university?", options=YN))[0] == "Yes"
+    )
+
+
+def test_start_date_follows_the_job_and_availability_is_a_yes() -> None:
+    assert _fill(_q("What is your earliest start date?", Kind.PROFILE))[0] == "2027-05-17"
+    c = _ctx()
+    senior = FillContext(c.profile, "Acme", "Software Engineer", "/p/sde.pdf")
+    assert _fill(_q("What is your earliest start date?", Kind.PROFILE), senior)[0] == "2027-06-01"
+    q = _q(
+        "Are you available for the entire duration of the internship (June 1 - Aug 15)?", options=YN
+    )
+    assert _fill(q)[0] == "Yes"
+
+
+def test_how_you_heard_never_claims_a_referral() -> None:
+    q = _q(
+        "How did you hear about this internship?",
+        options=("LinkedIn", "Referral", "Job board", "Other"),
+    )
+    assert _fill(q)[0] == "Job board"
+    assert _fill(_q("Where did you hear about us?", Kind.PROFILE))[0] == "Job board"
+    only_referral = _q("How did you hear about us?", options=("Referral", "Event", "Social"))
+    assert decide(only_referral, _ctx()).outcome is Outcome.REVIEW
+    assert _fill(_q("Were you referred by an employee?", options=YN))[0] == "No"
+    c = _ctx(logistics={"how_heard": "LinkedIn"})
+    assert (
+        _fill(_q("How did you hear about us?", options=("LinkedIn", "Job board")), c)[0]
+        == "LinkedIn"
+    )
+
+
+def test_salary_relocation_and_previous_employment() -> None:
+    assert (
+        _fill(_q("What are your salary expectations (hourly rate)?", Kind.PROFILE))[0] == "$40/hour"
+    )
+    assert _fill(_q("Are you open to relocating?", options=YN))[0] == "Yes"
+    assert _fill(_q("Have you previously worked for Acme?", options=YN))[0] == "No"
+    globex = FillContext(_ctx().profile, "Globex", "Intern", "/p/sde.pdf")
+    assert _fill(_q("Have you previously worked for Globex?", options=YN), globex)[0] == "Yes"
+
+
+# --- drafted answers, blanks and review ---------------------------------------------------
+
+
+def test_an_essay_uses_the_drafted_answer_and_never_invents_one() -> None:
+    essay = _q("What is the hardest technical challenge you've faced?", Kind.ESSAY,
+               key="cards[c][field0]", types=("textarea",))  # fmt: skip
+    assert _fill(essay) == ("A drafted answer.", "drafted")
+    missing = _q("Why Acme?", Kind.ESSAY, key="cards[c][field5]", types=("textarea",))
+    assert decide(missing, _ctx()).outcome is Outcome.REVIEW
+    optional = _q("Why Acme?", Kind.ESSAY, key="cards[c][field5]", required=False)
+    assert decide(optional, _ctx()).outcome is Outcome.BLANK
+
+
+def test_a_required_question_nothing_answers_is_review_an_optional_one_blank() -> None:
+    q = _q("What is your seniority level for this role?")
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+    assert decide(_q("Anything else?", required=False), _ctx()).outcome is Outcome.BLANK
+    follow = _q("If yes, please describe", Kind.FOLLOW_UP, required=False)
+    assert decide(follow, _ctx()).outcome is Outcome.BLANK
+
+
+def test_a_human_check_question_is_always_review() -> None:
+    q = _q("To prevent automated applications, solve for X: 1 + X = 3", Kind.HUMAN_CHECK)
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_a_decision_never_shows_its_value() -> None:
+    d = decide(_q("Full name", key="name"), _ctx())
+    assert "Lovelace-Fixture" not in repr(d) and "Lovelace-Fixture" not in repr(_ctx())
+
+
+def test_stored_questions_round_trip() -> None:
+    stored = {"key": "k", "label": "L", "required": True, "field_types": ["textarea"],
+              "options": ["a"], "description": None, "kind": "essay", "max_words": 50,
+              "max_chars": None}  # fmt: skip
+    q = question_from_stored(stored)
+    assert (q.key, q.kind, q.required, q.options) == ("k", Kind.ESSAY, True, ("a",))
+
+
+# --- shapes seen on real Lever forms (the questions are the employers'; the applicant is made up)
+
+
+def test_degree_matches_the_forms_own_spelling_of_the_profiles_degree() -> None:
+    c = _ctx(education=[{**ME["education"][0], "degree_dropdown_labels": []}])
+    assert (
+        _fill(
+            _q(
+                "What degree are you currently enrolled in?",
+                options=("PhD", "Master's", "Bachelor's", "Other"),
+            ),
+            c,
+        )[0]
+        == "Bachelor's"
+    )
+    assert (
+        _fill(
+            _q(
+                "Level of education completed once you've graduated?",
+                options=("GED or High School", "Bachelor", "Masters", "MBA"),
+            ),
+            c,
+        )[0]
+        == "Bachelor"
+    )
+
+
+def test_a_degree_question_does_not_swallow_the_gpa_or_graduation_questions() -> None:
+    assert (
+        _fill(
+            _q(
+                "Please specify the overall average grade (GPA) for your last/current degree:",
+                Kind.FOLLOW_UP,
+            )
+        )[0]
+        == "3.7"
+    )
+    years = ("2026", "2027")
+    assert (
+        _fill(
+            _q(
+                "Please include your intended graduation year for the degree or relevant program",
+                options=years,
+            )
+        )[0]
+        == "2027"
+    )
+
+
+def test_graduation_date_options_may_name_a_season() -> None:
+    opts = ("December 2027 or later", "Spring 2027", "December 2026", "Spring 2026")
+    assert _fill(_q("What is your expected graduation date?", options=opts))[0] == "Spring 2027"
+
+
+def test_field_of_study_may_be_a_broad_category_containing_the_major() -> None:
+    opts = ("Business & Management", "Engineering - Computer Science & Technology", "Humanities")
+    assert _fill(_q("Please select your field of study:", options=opts))[0] == opts[1]
+
+
+def test_how_you_heard_may_be_a_careers_page_with_the_companys_name() -> None:
+    opts = ("Acme Careers Page", "Employee Referral", "Indeed / Glassdoor", "LinkedIn")
+    assert _fill(_q("How did you hear about us?", options=opts))[0] == "Acme Careers Page"
+
+
+def test_residency_is_compared_with_the_address_state() -> None:
+    assert _fill(_q("Are you a resident of California?", options=YN))[0] == "No"
+    assert _fill(_q("Are you a resident of New Jersey?", options=YN))[0] == "Yes"
+
+
+def test_an_optional_consent_stays_unchecked_but_a_required_one_waits_for_a_standing_answer() -> (
+    None
+):
+    optional = _q("consent[marketing]", key="consent[marketing]", required=False, options=("1",))
+    assert decide(optional, _ctx()).outcome is Outcome.BLANK
+    required = _q("I consent to the handling of my personal data", options=("Agree",))
+    assert decide(required, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_a_lone_acknowledgement_option_is_an_attestation() -> None:
+    q = _q("Selection criteria and export control notice ...", Kind.ELIGIBILITY,
+           options=("I have read and understand the selection criteria.",))  # fmt: skip
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+    c = _ctx(standing_answers=[{"matches": "selection criteria", "answer": "I have read"}])
+    assert _fill(q, c)[0] == "I have read and understand the selection criteria."
+
+
+def test_a_standing_answer_may_tick_several_options() -> None:
+    langs = ("English (ENG)", "Spanish (SPA)", "Hindi (HIN)")
+    q = _q(
+        "Language Skill(s) (Check all that apply)",
+        options=langs,
+        types=("multi_value_multi_select",),
+    )
+    c = _ctx(
+        standing_answers=[{"matches": "language skill", "answer": "English (ENG); Hindi (HIN)"}]
+    )
+    d = decide(q, c)
+    assert d.outcome is Outcome.FILL and d.values == ("English (ENG)", "Hindi (HIN)")
+    bad = _ctx(standing_answers=[{"matches": "language skill", "answer": "English (ENG); Klingon"}])
+    assert decide(q, bad).outcome is Outcome.REVIEW  # one that fits none: not a partial answer

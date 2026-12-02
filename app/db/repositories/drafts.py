@@ -49,6 +49,7 @@ class DraftWork:
     judge_status: str | None
     questions: list[dict[str, Any]]
     drafted: dict[str, str]  # question key -> status of the stored draft
+    ats: str = ""  # which ATS the form is from
     versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
     kept: frozenset[str] = frozenset()  # question keys I edited or approved: never redrafted
 
@@ -138,6 +139,7 @@ class DraftRepository:
                 ApplicationPacket.judged_resume,
                 ApplicationPacket.judge_status,
                 ApplicationForm.questions,
+                ApplicationForm.ats,
             )
             .join(Company, Company.id == Job.company_id)
             .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
@@ -171,12 +173,31 @@ class DraftRepository:
                 judged_resume=row[5],
                 judge_status=row[6],
                 questions=row[7],
+                ats=row[8],
                 drafted=drafted.get(row[0], {}),
                 versions=versions.get(row[0], {}),
                 kept=frozenset(kept.get(row[0], ())),
             )
             for row in rows
         ]
+
+    def usable_answers(self) -> dict[uuid.UUID, dict[str, str]]:
+        """job -> question key -> the answer to write: mine when I edited or approved it, else
+        the drafted one when it passed the fact-check (`ok`). Anything else is not usable."""
+        out: dict[uuid.UUID, dict[str, str]] = {}
+        for job_id, key, mine, answer, status in self.session.execute(
+            select(
+                AnswerDraft.job_id,
+                AnswerDraft.question_key,
+                AnswerDraft.final_answer,
+                AnswerDraft.answer,
+                AnswerDraft.status,
+            )
+        ).all():
+            text = mine or (answer if status == "ok" else None)
+            if text:
+                out.setdefault(job_id, {})[key] = text
+        return out
 
     def save(self, job_id: uuid.UUID, rows: Sequence[DraftRow]) -> None:
         """Insert or replace each question's draft - never one I edited or approved."""

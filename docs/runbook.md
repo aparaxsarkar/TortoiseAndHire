@@ -374,6 +374,17 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   by hand: `make apply a="--fixture --challenge"` (a made-up check; press the button on
   the page; `--wait-minutes N`). Notifications need *System Settings → Notifications →
   Script Editor* to be allowed, or no banner appears.
+- **What the filler would do with the forms already read** (roadmap 3.3b) — `make
+  fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
+  form of a job you may still apply to and prints how many questions it would fill, leave
+  blank, or can't answer, plus the *employer's question text* behind each "can't answer".
+  Nothing is written or sent. Two ways to clear a reason: fill the profile field it names,
+  or add a `standing_answers` entry to `profile.yml` — a recurring question and your answer
+  in your own words, e.g. `- {matches: "ai notetaker", answer: "Yes, I consent"}` (matched
+  as a substring of the question; for a choice the answer must equal or start an option;
+  for "check all that apply" separate several with `;`). Attestations and consents are
+  only ever answered this way, never guessed. `embargoed_country_ties` answers the
+  "national, citizen or permanent resident of Cuba, Iran, North Korea, Syria ..." question.
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

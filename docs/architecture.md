@@ -119,6 +119,7 @@ TortoiseAndHire/
 │   ├── packets/                 pure (roadmap 2.4): one packet's contents and its status
 │   │   └── build.py             build_packet(title, description, PacketProfile) → PacketDraft · skip_reasons()
 │   ├── applying/                pure (roadmap 3.1, 3.2): attempt statuses, fill plan, value-free audit, fill_form, human-check detector + Driver, browser ports
+│   ├── fillers/                 pure (roadmap 3.3b): what goes into each form question - profile fact, standing answer, drafted answer, blank or review
 │   ├── browser/                 the dedicated Chrome over CDP: ChromeLauncher + PlaywrightBrowser (3.1), MacNotifier + FixtureServer (3.2)
 │   ├── drafting/                pure (roadmap 2.6): application questions and their drafted answers
 │   │   ├── questions.py         classify(FormQuestion) → Kind (essay / cover letter / profile / eligibility / human check …); to_draft()
@@ -174,6 +175,7 @@ TortoiseAndHire/
 | `drafting/` | Application questions: what each one is, which a model drafts; the drafting, fact-check and revision requests; the grounding test | `llm/` (request types, routes), `schemas/forms`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `applying/` | The apply worker's pure parts (3.1, 3.2): attempt statuses and their moves, the fill plan, the value-free audit, `fill_form`, the human-check detector and the `Driver` that pauses a job at one, the `Browser` / `FormPage` / `Notifier` ports | stdlib | everything else in `app/` and the browser library (`playwright`) |
 | `browser/` | The dedicated Chrome over CDP: the launcher and the Playwright implementation of the ports (3.1), the macOS notifier and the loopback fixture server (3.2) | `applying/`, `httpx`, `playwright` | `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `review/`, `drafting/`, `packets/`, `llm/` |
+| `fillers/` | What goes into each question of a stored form (3.3b): `decide` → fill / blank / review, from standing answers, the profile and drafted answers; option matching (`options.py`). Pure | stdlib, `drafting.questions`, `profile.model`, `schemas.forms` | the DB, `services/`, `api/`, `sources/`, `browser/`, `applying/`, `llm/`, `httpx`, `sqlalchemy`, `playwright` |
 | `llm/` | The AI port: request / response types, prices, the guarded `LLMClient` (response cache, spend caps, cost ledger), the Anthropic adapter | stdlib, the `anthropic` SDK | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/`, `profile/`, `eligibility/`, `resume_choice/`, `fit/`, `packets/` |
 | `packets/` | One application packet: runs eligibility, resume choice and fit, and decides the status (ready / review / blocked / skipped) with reasons | `profile/` (types only), `eligibility/`, `resume_choice/`, `fit/`, stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `discovery/rules` · `ruleset` |
 | `fit/` | The fit score: skills overlap, level and function → 0–100 with a reason per dimension; a stable ranking | `profile/` (types only), `resume_choice/`, `discovery/experience` (years parser), stdlib | `core/`, `db/`, `models/`, `services/`, `api/`, `sources/`, `ingestion/`, `exports/`, `deduplication/`, `eligibility/`, `discovery/rules` · `ruleset` |
@@ -182,7 +184,7 @@ TortoiseAndHire/
 
 **Enforcement** — not aspirational, checked in CI (`make imports`, wired into `.github/workflows/ci.yml`'s `lint` job):
 
-- `import-linter` — 18 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
+- `import-linter` — 19 contracts declared in `pyproject.toml` under `[tool.importlinter]`, mirroring the table above. `lint-imports` fails the build on a violation. Two are Day-5/6 boundary walls: *"sources/ have no DB access and no business logic"* and *"ingestion/ is ORM-free: it persists only through its ports"* (`app.ingestion` may not import `app.db` / `app.models` / `app.services` / `app.api`).
 - `mypy --strict` on `app/` — the `Protocol` seams (`JobSource`, `SourcePostingSink`, `FilteredPostingSink`, `RunStore`) are only meaningful if types are checked.
 - **Write-ownership** (ADR-0011) — the ORM-free-`ingestion/` contract above is what makes the seam physical: the runner literally cannot reach `applications`. A schema test (DB layer) also asserts `pg_trigger` is empty and `applications → jobs` is `ON DELETE RESTRICT`, and an integration test double-runs ingestion over a job that has an `applications` row and asserts that row is byte-identical afterwards.
 
@@ -366,6 +368,20 @@ The apply worker's browser harness: a dedicated, visible Chrome driven over CDP,
 | `browser.notify.MacNotifier` | one `osascript` call, the title and message passed as *arguments* to an AppleScript handler (never spliced into the script, so a job title can't inject). `browser.fixture_server.FixtureServer` — a 127.0.0.1-only static server for `tests/fixtures/forms/` (the human-check fixture embeds a frame that needs a URL). |
 
 `scripts/apply.py` (`make apply`; `a=--chrome` / `--fixture` / `--fixture --challenge` / `--record --job ID` / `--status` / `--headless`): `--chrome` starts the dedicated Chrome (profile `~/Library/Application Support/TortoiseAndHire/chrome-profile`, port 9333); `--fixture` fills `tests/fixtures/forms/greenhouse_like.html` with my details and prints the audit and a screenshot path (a dry run, no database, unless `--record`). Import contracts: `applying/` is pure (not even Playwright); `browser/` has no DB and no services.
+
+### `fillers/` + `services/filling` (roadmap 3.3b)
+
+For every question of a stored form: a value, or nothing, and why. Pure (`app/fillers/`); `services/filling.py` supplies the stored forms, the resume chosen for the job and the usable drafted answers.
+
+| Piece | Interface |
+|---|---|
+| `fillers.decide(question, context)` | → `Decision(key, outcome, source, values, reason)`. **Order**: the form's fixed fields by input name (`name`, `email`, `phone`, `resume`, `urls[...]`, `comments`) → **standing answers** (my own `profile.yml` entries, matched as a substring of the question's label; a choice must have an option that fits, several answers separated by `;` tick a multi-select) → human-check questions (always review) → drafted answers for essays and cover letters → self-identification from `profile.eeo` → the label rules → otherwise *blank* if optional, *review* if required. The first label rule that names the topic owns the question: no looser rule may guess after it. |
+| Label rules | attestation / consent (review unless a standing answer; an *optional* consent stays unchecked) · sponsorship (with "without" flipping polarity) · embargoed-country ties · US person / export · clearance · citizenship · work authorization (another country's → review) · relocation · on-site · salary · availability for the whole internship (yes) · start date (internship vs full-time) · degree · graduation (month / season / year options) · "currently enrolled" · school (the profile's dropdown labels) · major · GPA · how you heard (the profile's `how_heard`, else the nearest neutral option, never a referral) · referral (no) · previous employer · state residency (against the address) · preferred name · pronouns · links · address · current company / title. |
+| `fillers.options` | `choose` (equal, then starts-with whole words, normalised), `choose_containing`, `yes_no`, `decline_option`, `year_month`, `date_option`. Never a guess: no fit → `None`. |
+| `services.filling.FillService` | `plans(ats, limit)` / `plan(job_id)` → `JobPlan` per job with a stored form I may still apply to, in the queue's order; `summary`, `reasons` (the employer's question text behind each review, never a value). A cover letter's `[name]` is filled in here. |
+| `db.repositories.drafts.usable_answers` | job → question → the answer to write: **mine** when I edited or approved it, else the drafted one that passed the fact-check (`ok`). |
+
+Profile additions (all optional): `standing_answers: [{matches, answer}]`, `work_authorization.embargoed_country_ties`, `logistics.how_heard`. `make fill-report` (`a="--ats lever --top 40"`) prints the counts and the review reasons without writing anything.
 
 ### `services/judge_eval` + `resume_choice/evaluation` (roadmap 2.8)
 
