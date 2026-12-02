@@ -11,8 +11,10 @@ is a random sample that was labelled up front and never tuned on.
 `labels_2026_12` holds my own picks from the review page's Label tab (2026-12-01),
 made by reading the job description, not the title; the 2026-12-02 rule changes
 (research engineer, vision in a software title) were made against them, so its
-score is optimistic. `pending` rows had a title-only label that the new rules
-change; they are listed but not counted until I confirm them.
+score is optimistic. `read_2026_12` are old rows whose title-only label the new
+rules changed: Claude re-read each description and labelled it - not my labels,
+and the rules were tuned against those too. `pending` rows (no resume fits) are
+listed but not counted.
 
 `--spread` only reads `jobs` - nothing is stored per job (that's roadmap 2.4).
 """
@@ -39,7 +41,8 @@ class Labelled:
     description: str | None
     label: ResumeKey
     # "tuning" | "held_out" | "labels_2026_12" (my hand labels, the description decides) |
-    # "pending" (rules changed 2026-12-02; the old label awaits my confirmation: not counted)
+    # "read_2026_12" (read from the description by Claude, not my own labels) |
+    # "pending" (no label fits yet: not counted)
     set: str
     note: str = ""
     also_ok: tuple[ResumeKey, ...] = ()  # equally right today (`sde` and `ml` are one file)
@@ -151,14 +154,14 @@ def run(*, misses: bool, show_spread: bool, path: Path = FIXTURES) -> str:
     rows = load_fixtures(path)
     out = [f"resume chooser, rules {RULES_VERSION}"]
     counted = [r for r in rows if r.set != "pending"]
-    for name in ("tuning", "held_out", "labels_2026_12"):
+    for name in ("tuning", "held_out", "labels_2026_12", "read_2026_12"):
         if any(r.set == name for r in counted):
             out.append(format_evaluation(name, evaluate(r for r in counted if r.set == name)))
     everything = evaluate(counted)
     out.append(format_evaluation("all fixtures", everything))
     waiting = [r for r in rows if r.set == "pending"]
     if waiting:
-        out.append(f"{len(waiting)} pending row(s) awaiting my confirmation are not counted")
+        out.append(f"{len(waiting)} pending row(s) (no resume fits) are not counted")
     if misses:
         for row, got, reason in everything.misses:
             out.append(

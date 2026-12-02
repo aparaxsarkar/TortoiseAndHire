@@ -350,6 +350,29 @@ def has_software_role(title: str) -> bool:
     return bool(_SOFTWARE_ROLE.search(title))
 
 
+_RESEARCHERS = re.compile(r"\bresearchers\b", re.IGNORECASE)
+_SHIPS = re.compile(
+    r"\bships?\b|\bshipping\b|\bshipped\b"
+    r"|\bproduction[- ](?:grade|ready|services?|systems?|features?|code|environment)\b"
+    r"|\bto production\b|\bin production\b|\bcustomer[- ]facing\b|\bproduct(?:ion)?[- ]minded\b",
+    re.IGNORECASE,
+)
+
+
+def researcher_mentions(description: str | None) -> int:
+    """How many times the description says "researchers" (plural). A role that *serves*
+    researchers - RL infrastructure, security for the training stack - says it a lot (4 to 5
+    on the Anthropic ones); a research role itself says it 0 to 2 times."""
+    return len(_RESEARCHERS.findall(description)) if description else 0
+
+
+def ship_mentions(description: str | None) -> int:
+    """How many times it talks about shipping / production work ("ships to production",
+    "production-grade features"). 4 to 7 on the engineering-flavoured research engineers,
+    at most 3 on the ones I labelled research."""
+    return len(_SHIPS.findall(description)) if description else 0
+
+
 def research_mentions(description: str | None) -> int:
     """How many times the description says "research" / "researcher(s)" - a posting that
     reads like research says it often (3 to 24 on the postings I labelled research; 0 to 2

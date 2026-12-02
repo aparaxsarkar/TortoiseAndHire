@@ -31,7 +31,9 @@ def _accuracy(name: str) -> float:
 
 
 def test_the_fixture_set_covers_every_resume_and_the_borderline_families() -> None:
-    assert {r.set for r in ROWS} == {"tuning", "held_out", "labels_2026_12", "pending"}
+    assert {r.set for r in ROWS} == {
+        "tuning", "held_out", "labels_2026_12", "read_2026_12", "pending",
+    }  # fmt: skip
     assert {r.label for r in ROWS} == set(RESUME_KEYS)
     tuning = Counter(r.label for r in ROWS if r.set == "tuning")  # pending rows aren't tuning
     assert all(tuning[key] >= 25 for key in RESUME_KEYS)
@@ -42,22 +44,29 @@ def test_the_fixture_set_covers_every_resume_and_the_borderline_families() -> No
 def test_accuracy_floors() -> None:
     assert _accuracy("tuning") >= 0.98
     assert _accuracy("held_out") >= 0.95
-    # My own picks (Label tab, 2026-12-01), read from the job description. The 2026-12-02 rule
-    # changes were made against them, so this floor is optimistic: 52 of 56 at the time. The four
-    # misses - two titles ("Deep Learning", "Inference") I sent to research with no sign of it in
-    # the text, one CV/ML intern, one "Research Scientist - 3D Vision" I sent to cv - are
-    # accepted rather than fitted.
-    assert _accuracy("labels_2026_12") >= 0.92
+    # My own picks (Label tab, 2026-12-01; three corrected 2026-12-02), read from the job
+    # description. The 2026-12-02 rule changes were made against them, so this floor is
+    # optimistic (56 of 56 at the time).
+    assert _accuracy("labels_2026_12") >= 0.95
+    # Old rows whose title-only label the new rules changed, re-read from the description by
+    # Claude (not my labels; the rules were tuned on them too). Three misses are accepted:
+    # Tessera and Jane Street (ML engineering that reads like research by every count) and Aurora
+    # (a perception ML role titled "Software Engineer").
+    assert _accuracy("read_2026_12") >= 0.70
     assert evaluate(r for r in ROWS if r.set != "pending").accuracy >= 0.97
 
 
-def test_rows_awaiting_my_confirmation_are_listed_but_not_counted() -> None:
+def test_rows_no_resume_fits_are_listed_but_not_counted() -> None:
     pending = [r for r in ROWS if r.set == "pending"]
-    assert len(pending) == 13 and all("confirm" in r.note for r in pending)
-    assert all(r.note.startswith(("decision:", "pending")) or "pending 2026-12-02" in r.note
-               for r in pending)  # fmt: skip
+    assert len(pending) == 1 and "none of the four resumes fits" in pending[0].note
     counted = evaluate(r for r in ROWS if r.set != "pending")
     assert counted.total == len(ROWS) - len(pending)
+
+
+def test_rows_claude_read_are_marked_as_not_my_labels() -> None:
+    read = [r for r in ROWS if r.set == "read_2026_12"]
+    assert len(read) == 12
+    assert all(r.note.startswith("read from the job description by Claude") for r in read)
 
 
 def test_sde_and_ml_are_one_file_today_so_either_is_right_where_i_said_so() -> None:

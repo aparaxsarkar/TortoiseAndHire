@@ -239,3 +239,45 @@ def test_a_vision_word_in_a_software_title_is_a_software_role() -> None:
 def test_a_research_like_description_puts_research_on_the_shortlist() -> None:
     assert "research" in choose("Member of Technical Staff", RESEARCH_TEXT).shortlist
     assert "research" not in choose("Software Engineer, Backend", SDE_WORK).shortlist
+
+
+def test_a_research_engineer_for_researchers_or_shipping_work_is_engineering() -> None:
+    served = "Research tooling for our research team. Researchers depend on it. " * 4
+    served += "Researchers iterate; researchers train; researchers evaluate. Python."
+    infra = choose("Research Engineer, Machine Learning (RL Velocity)", served)
+    assert (infra.resume, infra.basis) == ("ml", Basis.TITLE)  # the ML in the title decides
+    assert '"researchers" 7 times - they are the customers' in infra.reason
+    security = choose("Security Engineer / Research Engineer, RL Security", served)
+    assert security.resume == "sde"  # security is a software word
+    shipping = (
+        "Research on agents. More research. Even more research here. "
+        "Your work ships to production. Production-grade features. Shipping every week."
+    )
+    product = choose("Member of Technical Staff, Research Engineer", shipping)
+    assert product.resume == "sde" and "mentions of shipping / production work" in product.reason
+    assert "research" in product.shortlist  # still a candidate, for a person to weigh
+    papers = "Our research publishes papers. Research directions are yours. Novel research."
+    assert choose("Research Engineer", papers).resume == "research"
+
+
+def test_a_research_role_in_vision_is_the_cv_research_resume() -> None:
+    work = "Research on 3D reconstruction and depth estimation from multi-view cameras."
+    for title in (
+        "Research Scientist - 3D Vision and Generation, Self-Driving",
+        "Research Engineer - 3D Vision and Generation",
+    ):
+        choice = choose(title, work + " " + RESEARCH_TEXT)
+        assert choice.resume == "cv", title
+        assert "the CV Research resume" in choice.reason
+    # no vision techniques in the description: the general research resume
+    assert choose("Research Scientist - Vision Language Model", RESEARCH_TEXT).resume == "research"
+    # no vision word in the title: research stays research, whatever the description says
+    assert (
+        choose("Research Scientist, Robot Learning", work + " " + RESEARCH_TEXT).resume
+        == "research"
+    )
+    # "perception" alone isn't a vision word here
+    assert (
+        choose("Research Intern - Multimodal Perception", work + " " + RESEARCH_TEXT).resume
+        == "research"
+    )
