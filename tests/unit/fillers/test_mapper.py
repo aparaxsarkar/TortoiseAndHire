@@ -36,6 +36,7 @@ ME: dict[str, Any] = {
         "hold_clearance": "none",
         "can_obtain_clearance": False,
         "embargoed_country_ties": False,
+        "citizenship": "Testland",
     },
     "logistics": {
         "willing_to_relocate": True,
@@ -189,6 +190,14 @@ def test_a_question_the_profile_does_not_answer_is_review_never_a_guess() -> Non
     assert decide(q, _ctx()).outcome is Outcome.REVIEW
 
 
+def test_the_embargo_question_is_no_unless_it_names_my_own_country() -> None:
+    q = _q("Are you a national, citizen or permanent resident of Cuba, Iran, Syria?",
+           Kind.ELIGIBILITY, options=YN)  # fmt: skip
+    assert _fill(q)[0] == "No"
+    q = _q("Are you a citizen of Cuba, Iran, Syria or Testland?", Kind.ELIGIBILITY, options=YN)
+    assert _fill(q)[0] == "Yes"
+
+
 def test_citizenship_clearance_export_and_embargo() -> None:
     assert _fill(_q("Are you a U.S. citizen?", Kind.ELIGIBILITY, options=YN))[0] == "No"
     assert (
@@ -254,10 +263,43 @@ def test_self_identification_comes_from_the_eeo_section() -> None:
 # --- attestations and standing answers ----------------------------------------------------
 
 
-def test_an_attestation_is_review_unless_a_standing_answer_covers_it() -> None:
-    q = _q("I acknowledge that I have read and accept the privacy notice", options=("Yes",))
+def test_an_attestation_nobody_told_it_how_to_answer_is_review() -> None:
+    q = _q("I certify that all my answers are true and complete", options=("I agree",))
     d = decide(q, _ctx())
     assert d.outcome is Outcome.REVIEW and "standing answer" in (d.reason or "")
+    q = _q("I consent to my interview being recorded", options=YN)
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_letting_the_employer_process_my_application_data_is_a_yes() -> None:
+    for label, options, wanted in [
+        ("I acknowledge that I have read and accept the privacy notice", ("Yes",), "Yes"),
+        ("By submitting your application you agree to the handling of your personal data as "
+         "described in the applicant privacy notice", ("I acknowledge",), "I acknowledge"),
+        ("Do you agree to the following personal data protection regulation?",
+         ("Confirm", "Deny"), "Confirm"),
+        ("I accept that the information provided is collected by Acme and processed for the "
+         "purpose of managing my application.", YN, "Yes"),
+    ]:  # fmt: skip
+        assert _fill(_q(label, options=options))[0] == wanted
+
+
+def test_selling_or_sharing_my_data_or_phone_and_text_contact_is_a_no() -> None:
+    for label in [
+        "Please share my resume and contact information with external Acme partners.",
+        "Do you consent to Acme sharing your application with Sun Co, an affiliated subsidiary?",
+        "I consent to have my personal data disclosed to other Acme Group entities.",
+        "Do you consent to receiving follow up communication via text message (or SMS)?",
+    ]:
+        assert _fill(_q(label, options=YN))[0] == "No", label
+    # a consent to decline that the form gives no way to decline goes to review
+    q = _q("I consent to sharing my data with partners.", options=("I consent",))
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_an_optional_consent_is_blank_whatever_it_is_about() -> None:
+    q = _q("I agree to the privacy notice", required=False, options=("I agree",))
+    assert decide(q, _ctx()).outcome is Outcome.BLANK
 
 
 def test_a_standing_answer_is_written_as_the_option_it_matches() -> None:
@@ -463,7 +505,7 @@ def test_an_optional_consent_stays_unchecked_but_a_required_one_waits_for_a_stan
 ):
     optional = _q("consent[marketing]", key="consent[marketing]", required=False, options=("1",))
     assert decide(optional, _ctx()).outcome is Outcome.BLANK
-    required = _q("I consent to the handling of my personal data", options=("Agree",))
+    required = _q("I consent to the terms of the arbitration agreement", options=("Agree",))
     assert decide(required, _ctx()).outcome is Outcome.REVIEW
 
 

@@ -166,3 +166,18 @@ consent is ever answered; where no option of a choice fits it, the question goes
 Everything else the mapper (`app/fillers`, roadmap 3.3b) writes comes verbatim from the
 profile or a drafted answer that passed the fact-check, and a question it can't answer is
 blank when optional and review when required.
+
+## Addendum — 2026-12-03: consents by topic; the embargo question
+
+A standing answer is no longer the only way a consent is answered. Settled by me:
+a consent that lets the employer **use my data to handle my application** (privacy notice,
+"your personal data is processed to manage your application") is a **yes**; one that lets it
+**sell or share my data onward** (with partners, affiliates, other group entities) or
+**contact me by phone or text** is a **no** (a form that offers no "no" goes to review); an
+optional consent is left unchecked. Everything else - truthfulness certifications, interview
+recording / AI notetakers, arbitration, export-control reads - still waits for a standing answer
+or my say. The export-screening question ("national, citizen or permanent resident of Cuba,
+Iran, North Korea, Syria ...") is a stored profile answer (`embargoed_country_ties`, no); the
+filler answers yes only when the question names my own country of citizenship. When the human
+check pauses a job the dedicated Chrome's window is also raised above other apps (macOS asks
+once to let the terminal control System Events); nothing in the page is touched.

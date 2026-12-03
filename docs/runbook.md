@@ -366,7 +366,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   using it. Needs migration 0009 (`make migrate`) for `--record`. Screenshots show
   your details: they stay in the private folder, never in the repo.
   **Human checks** (3.2): when a form shows a CAPTCHA or "verify you are human", that
-  job pauses - its tab comes to the front and macOS notifies you (banner + sound) -
+  job pauses - its tab comes to the front, the dedicated Chrome's window is raised above
+  your other apps (macOS asks once whether the terminal may control System Events: say
+  yes), and macOS notifies you (banner + sound; the banner opens Script Editor if
+  clicked, which is a macOS limit - use the raised window) -
   while other jobs carry on. Solve it in the tab; the job re-fills the form (a check can
   reload the page) and continues. Unanswered for 20 minutes it ends `needs_review`
   ("human_check: recaptcha") with its tab left open; `make apply a=--status` lists
@@ -392,9 +395,11 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   or add a `standing_answers` entry to `profile.yml` — a recurring question and your answer
   in your own words, e.g. `- {matches: "ai notetaker", answer: "Yes, I consent"}` (matched
   as a substring of the question; for a choice the answer must equal or start an option;
-  for "check all that apply" separate several with `;`). Attestations and consents are
-  only ever answered this way, never guessed. `embargoed_country_ties` answers the
-  "national, citizen or permanent resident of Cuba, Iran, North Korea, Syria ..." question.
+  for "check all that apply" separate several with `;`). Consents are answered by rule
+  where you've said how (processing your application data = yes; selling/sharing it or
+  phone/text contact = no; optional = left unchecked) and otherwise only this way, never
+  guessed. `embargoed_country_ties` answers the "national, citizen or permanent resident
+  of Cuba, Iran, North Korea, Syria ..." question (yes only if it names your own country).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,
   per-dimension spread, the top / bottom titles and a ranking-stability check.

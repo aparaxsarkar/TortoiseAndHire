@@ -58,6 +58,29 @@ def yes_no(options: Sequence[str], truth: bool | None) -> str | None:
     return None
 
 
+_AFFIRM = re.compile(
+    r"^(yes|i (accept|acknowledge|agree|consent|understand|confirm|have read)|accept|acknowledge"
+    r"|agree|confirm|consent|ok)\b"
+)
+_NEGATE = re.compile(r"^(no|deny|decline|disagree|i (do not|don t|decline|disagree))\b")
+
+
+def affirm_option(options: Sequence[str]) -> str | None:
+    """The option that says yes / I accept / I acknowledge. A lone option (a tick box) is it."""
+    for option in options:
+        if _AFFIRM.search(norm(option)):
+            return option
+    return options[0] if len(options) == 1 else None
+
+
+def negate_option(options: Sequence[str]) -> str | None:
+    """The option that says no / I do not consent / deny; None when the form offers none."""
+    for option in options:
+        if _NEGATE.search(norm(option)):
+            return option
+    return None
+
+
 _DECLINE = re.compile(
     r"decline|prefer not|do not (?:want|wish)|don t (?:want|wish)|rather not|choose not"
     r"|not to (?:answer|disclose|say|identify)|not wish",

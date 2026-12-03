@@ -24,11 +24,13 @@ from typing import Any
 
 from app.drafting.questions import DRAFTED, Kind
 from app.fillers.options import (
+    affirm_option,
     choose,
     choose_containing,
     date_option,
     decline_option,
     month_name,
+    negate_option,
     norm,
     year_month,
     yes_no,
@@ -154,13 +156,40 @@ _OTHER_COUNTRIES = re.compile(
 )
 
 
+# Consents, by what they are about (what I told it, 2026-12-03): letting an employer use my
+# data to handle my application is a yes; letting it sell or share my data onward, or contact me
+# by phone or text, is a no; an optional one is left alone. Anything else is not mine to guess.
+_CONTACT = re.compile(r"text message|\bsms\b|phone call|call(ing)? (me|my)|whatsapp|text me")
+_SHARING = re.compile(
+    r"\b(shar(e|es|ed|ing)|disclos\w*|sell|sold|sale)\b"
+    r"|\bwith\b[^.]{0,80}\b(partners?|affiliat\w*|subsidiar\w*|third[ -]part\w*|"
+    r"external|other [\w ]{0,25}entit\w*)"
+)
+_PROCESSING = re.compile(
+    r"privacy|personal (data|information)|data protection|processed for the purpose of|"
+    r"managing my application|process(es|ed|ing)? (my|your) (data|information|application)"
+)
+
+
 @rule(
     r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
     r"|\bconsent\b|privacy (notice|policy)|terms (of|and)|ai notetaker|data protection"
+    r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.required:  # an optional consent stays unchecked: I never agree to anything unasked
         return Decision(q.key, Outcome.BLANK, "-", (), "an optional consent: left unchecked")
+    if not q.options:  # a typed signature or free text: not a choice I can make
+        return _review(q, "a consent asked as text: add a standing answer in the profile")
+    if _CONTACT.search(label) or _SHARING.search(label):
+        no = negate_option(q.options)
+        if no:
+            return _fill(q, "rule:consent-declined", no)
+        return _review(q, "a consent to decline, but the form has no way to say no")
+    if _PROCESSING.search(label):
+        yes = affirm_option(q.options)
+        if yes:
+            return _fill(q, "rule:consent-processing", yes)
     return _review(q, "an attestation or consent: add a standing answer in the profile")
 
 
@@ -195,7 +224,12 @@ def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
 
 @rule(r"cuba|north korea|syria|crimea|embargo|sanctioned (country|countr)")
 def _embargo(q: Question, c: FillContext, label: str) -> Decision | None:
-    ties = c.profile.work_authorization.embargoed_country_ties
+    wa = c.profile.work_authorization
+    ties = wa.embargoed_country_ties
+    # my own country in the list is a yes whatever the stored "no" says
+    home = [norm(x) for x in (wa.citizenship, *wa.other_countries) if x]
+    if ties is False and any(re.search(rf"\b{re.escape(h)}\b", label) for h in home):
+        ties = True
     return _yn(q, "profile:work_authorization.embargoed_country_ties", ties)
 
 

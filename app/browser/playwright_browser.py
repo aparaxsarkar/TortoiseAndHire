@@ -12,12 +12,14 @@ from __future__ import annotations
 from pathlib import Path
 from types import TracebackType
 from typing import Self
+from urllib.parse import urlparse
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
 from playwright.sync_api import Frame, Locator, Page, Playwright, sync_playwright
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.types import PlanField
+from app.browser.window import raise_chrome
 
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
@@ -58,8 +60,9 @@ def _on_screen(frame: Frame) -> bool:
 
 
 class PlaywrightFormPage:
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, port: int | None = None) -> None:
         self._page = page
+        self._port = port  # the debugging port of the Chrome this tab lives in
         page.set_default_timeout(TIMEOUT_MS)
 
     def goto(self, url: str) -> None:
@@ -165,7 +168,10 @@ class PlaywrightFormPage:
         return PageSignals(self._page.url, self._page.title(), str(text), frames)
 
     def bring_to_front(self) -> None:
+        """Select this tab and lift Chrome's window above whatever else is open."""
         self._page.bring_to_front()
+        if self._port is not None:
+            raise_chrome(self._port)
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -176,15 +182,25 @@ class PlaywrightFormPage:
 
 
 class PlaywrightBrowser:
-    def __init__(self, playwright: Playwright, browser: PlaywrightBrowserHandle) -> None:
+    def __init__(
+        self,
+        playwright: Playwright,
+        browser: PlaywrightBrowserHandle,
+        port: int | None = None,
+    ) -> None:
         self._playwright = playwright
         self._browser = browser
+        self._port = port
 
     @classmethod
     def connect(cls, endpoint: str) -> Self:
         playwright = sync_playwright().start()
         try:
-            return cls(playwright, playwright.chromium.connect_over_cdp(endpoint))
+            return cls(
+                playwright,
+                playwright.chromium.connect_over_cdp(endpoint),
+                urlparse(endpoint).port,
+            )
         except Exception:
             playwright.stop()
             raise
@@ -193,7 +209,7 @@ class PlaywrightBrowser:
         context = (
             self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
         )
-        return PlaywrightFormPage(context.new_page())
+        return PlaywrightFormPage(context.new_page(), self._port)
 
     def close(self) -> None:
         """Detach; Chrome itself keeps running."""
