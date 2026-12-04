@@ -13,7 +13,8 @@ Pure: profile in, fields out. A field with nothing in the profile to say is left
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.fillers.mapper import _STATES  # state name -> abbreviation
@@ -64,6 +65,9 @@ class Extra:
     value: str = field(repr=False)
     alternatives: tuple[str, ...] = field(default=(), repr=False)
     search: str = ""
+    reveal: str = ""  # the "add another" button that makes this field's entry (not the first)
+    base: str = ""  # the same field in the first entry: a form without it doesn't ask for this
+    fallback: str = ""  # what to search for when the first search found nothing ("Other")
 
 
 def _state_name(profile: Profile) -> str | None:
@@ -96,42 +100,59 @@ def _dated(month_id: str, year_id: str, label: str, when: str | None, source: st
     return out
 
 
+JOBS = 3  # how many jobs go on a form: all of mine
+SCHOOLS = 2  # how many schools: the two most recent (master's and bachelor's)
+ADD_JOB = ".employment--container .add-another-button"
+ADD_SCHOOL = ".education--container .add-another-button"
+
+
+def _entry(extra: Extra, add_button: str, n: int) -> Extra:
+    """A field of entry `n`: past the first, it needs the section's "add another" - and only
+    where the form asks for it at all (it has the same field in its first entry)."""
+    if n == 0:
+        return extra
+    first = re.sub(r"(?<=-)\d+", "0", extra.key, count=1)
+    return replace(extra, reveal=add_button, base=first)
+
+
 def employment_and_education(profile: Profile) -> list[Extra]:
-    """The page's first Employment and first Education entries, from the profile: the most
-    recent job and the current degree. (More entries need "add another"; one is what's asked.)
-    Ids are Greenhouse's own, `-0` / `--0` for the first entry; a form leaves out what it
-    doesn't ask for."""
+    """The page's Employment and Education entries, from the profile: the jobs and the two
+    most recent degrees, most recent first. Entry 0 is on the page; each further one is made
+    by the section's "add another" button (`reveal`). Ids are Greenhouse's own: `-N` for a
+    job, `--N` for a school. A form leaves out what it doesn't ask for."""
     out: list[Extra] = []
-    if profile.experience:
-        job = profile.experience[0]
-        src = "profile:experience[0]"
-        out += [
-            Extra("company-name-0", "Company name", "text", src, job.company),
-            Extra("title-0", "Title", "text", src, job.title),
-            *_dated("start-date-month-0", "start-date-year-0", "Start date", job.start, src),
+    for n, job in enumerate(profile.experience[:JOBS]):
+        src = f"profile:experience[{n}]"
+        entry = [
+            Extra(f"company-name-{n}", "Company name", "text", src, job.company),
+            Extra(f"title-{n}", "Title", "text", src, job.title),
+            *_dated(f"start-date-month-{n}", f"start-date-year-{n}", "Start date", job.start, src),
         ]
         if job.current or not job.end:
-            out.append(Extra("current-role-0_1", "Current role", "checkbox", src, "true"))
+            entry.append(Extra(f"current-role-{n}_1", "Current role", "checkbox", src, "true"))
         else:
-            out += _dated("end-date-month-0", "end-date-year-0", "End date", job.end, src)
-    if profile.education:
-        edu = profile.education[0]
-        src = "profile:education[0]"
+            entry += _dated(f"end-date-month-{n}", f"end-date-year-{n}", "End date", job.end, src)
+        out += [_entry(e, ADD_JOB, n) for e in entry]
+    for n, edu in enumerate(profile.education[:SCHOOLS]):
+        src = f"profile:education[{n}]"
         schools = [*edu.school_dropdown_labels, edu.school]
-        out.append(
-            Extra(
-                "school--0", "School", "combobox", src, schools[0], tuple(schools[1:]),
-                search=schools[0].split(",")[0].split(" - ")[0],
-            )
-        )  # fmt: skip
+        # a school the list doesn't have is the list's "Other" (or the profile's own wording)
+        other = edu.school_if_none or "Other"
+        schools.append(other)
         degrees = [*edu.degree_dropdown_labels, edu.degree]
-        out.append(Extra("degree--0", "Degree", "combobox", src, degrees[0], tuple(degrees[1:])))
         majors = [*edu.major_dropdown_labels, edu.major]
-        out.append(
-            Extra("discipline--0", "Discipline", "combobox", src, majors[0], tuple(majors[1:]))
-        )
-        out += _dated("start-month--0", "start-year--0", "Start", edu.start, src)
-        out += _dated("end-month--0", "end-year--0", "End", edu.end, src)
+        entry = [
+            Extra(
+                f"school--{n}", "School", "combobox", src, schools[0], tuple(schools[1:]),
+                search=schools[0].split(",")[0].split(" - ")[0],
+                fallback=other,
+            ),
+            Extra(f"degree--{n}", "Degree", "combobox", src, degrees[0], tuple(degrees[1:])),
+            Extra(f"discipline--{n}", "Discipline", "combobox", src, majors[0], tuple(majors[1:])),
+        ]  # fmt: skip
+        entry += _dated(f"start-month--{n}", f"start-year--{n}", "Start", edu.start, src)
+        entry += _dated(f"end-month--{n}", f"end-year--{n}", "End", edu.end, src)
+        out += [_entry(e, ADD_SCHOOL, n) for e in entry]
     return out
 
 

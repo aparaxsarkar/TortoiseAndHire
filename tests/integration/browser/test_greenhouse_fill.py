@@ -106,6 +106,29 @@ def _loaded(tmp_path: Path) -> LoadedProfile:
     me = {
         **ME,
         "standing_answers": [{"matches": "languages have you used", "answer": "Python; Go"}],
+        "experience": [
+            *ME["experience"],
+            {
+                "company": "Hooli",
+                "title": "Research Assistant",
+                "start": "2023-01",
+                "end": "2023-12",
+            },
+            {"company": "Pied Piper", "title": "Analyst", "start": "2021-06", "end": "2022-08-31"},
+        ],
+        "education": [
+            *ME["education"],
+            {
+                "school": "Far Away Institute",
+                "school_dropdown_labels": ["Far Away Institute"],
+                "school_if_none": "Other",
+                "degree": "Bachelor of Technology",
+                "degree_dropdown_labels": ["Bachelor's Degree"],
+                "major": "Mathematics",
+                "start": "2018-08",
+                "end": "2022-05",
+            },
+        ],
     }
     return LoadedProfile(Profile.model_validate(me), tmp_path, (), ())
 
@@ -203,6 +226,26 @@ def test_a_greenhouse_form_is_filled_through_its_custom_widgets_and_read_back(
                 "2024",
             )
             assert _shown(page, "#end-month--0") == "May"
+            # the other jobs and the second school are added with "add another", in order
+            assert page.input_value("#company-name-1") == "Hooli"
+            assert (_shown(page, "#start-date-month-1"), _shown(page, "#end-date-month-1")) == (
+                "January",
+                "December",
+            )
+            assert page.input_value("#end-date-year-1") == "2023"
+            assert not page.locator("#current-role-1_1").is_checked()
+            assert page.input_value("#company-name-2") == "Pied Piper"
+            assert page.input_value("#start-date-year-2") == "2021"
+            assert page.locator("#company-name-3").count() == 0  # only the three I have
+            # a school the list doesn't have is the list's "Other"
+            assert _shown(page, "#school--1") == "Other"
+            assert _shown(page, "#degree--1") == "Bachelor's Degree"
+            assert _shown(page, "#discipline--1") == "Mathematics"
+            assert (_shown(page, "#start-month--1"), page.input_value("#end-year--1")) == (
+                "August",
+                "2022",
+            )
+            assert page.locator("#school--2").count() == 0  # the two most recent only
             # the resume input was replaced by a chip with the file's name once attached
             assert page.locator(".file-upload__filename p").inner_text() == "sde.pdf"
             page.close()

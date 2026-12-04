@@ -188,11 +188,9 @@ filler answers yes only when the question names my own country of citizenship. W
 check pauses a job the dedicated Chrome's window is also raised above other apps (macOS asks
 once to let the terminal control System Events); nothing in the page is touched.
 
-## Addendum — 2026-12-04: test scores, enumerated statuses, "can you perform the essential functions"
+## Addendum — 2026-12-04: enumerated statuses, "can you perform the essential functions"
 
-`profile.yml` gains `exam_scores` (SAT / ACT / GRE: the score, or "none" for a test never
-taken), written by me and used verbatim - a test the profile doesn't mention is a review, never a
-guess. Enumerated statuses are picked from the profile's own facts, nothing inferred:
+Enumerated statuses are picked from the profile's own facts, nothing inferred:
 "Citizenship Status" ((a) citizen ... (f) Other) is "Other" when the profile says I'm neither a
 citizen nor a permanent resident; a work-authorization list ("authorized for any employer /
 require sponsorship / not authorized") is "require sponsorship" when the profile says I'm
@@ -203,5 +201,8 @@ essential functions ... with or without accommodation" is a yes, and "SpaceX Emp
 History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
 US-person jobs stay in: I answer truthfully and may simply be declined.
 
-Also (2026-12-04, later): "Are you currently enrolled as a student at *Some University*?" is answered
+Also (2026-12-04, later): a text box that asks me to explain or describe my work authorization
+or sponsorship need gets `work_authorization.status_note` from the profile, verbatim. The
+Greenhouse Employment and Education sections take all three jobs and the two most recent
+schools (a school the list lacks is its "Other"). "Are you currently enrolled as a student at *Some University*?" is answered
 for that school only - yes when it is one of the profile's schools, otherwise no.

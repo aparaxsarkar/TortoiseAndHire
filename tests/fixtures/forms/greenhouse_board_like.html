@@ -10,14 +10,10 @@
   <div id="candidate-location-box"></div>
   <div><button type="button" class="btn btn--pill">Attach</button>
     <label class="visually-hidden" for="resume">Attach</label><input id="resume" class="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"><span id="resume-name"></span></div>
-  <input type="text" id="company-name-0" class="input input__single-line">
-  <input type="text" id="title-0" class="input input__single-line">
-  <div id="start-date-month-0-box"></div><input type="number" id="start-date-year-0" class="input">
-  <div id="end-date-month-0-box"></div><input type="number" id="end-date-year-0" class="input">
-  <input type="checkbox" id="current-role-0_1" name="current-role-0">
-  <div id="school--0-box"></div><div id="degree--0-box"></div><div id="discipline--0-box"></div>
-  <div id="start-month--0-box"></div><input type="number" id="start-year--0" class="input">
-  <div id="end-month--0-box"></div><input type="number" id="end-year--0" class="input">
+  <div class="employment--container"><div class="entries"></div>
+    <button type="button" class="add-another-button">Add another</button></div>
+  <div class="education--container"><div class="entries"></div>
+    <button type="button" class="add-another-button">Add another</button></div>
   <div id="question_1-box"></div>
   <textarea id="question_2" class="input"></textarea>
   <div id="question_3-box"></div>
@@ -56,6 +52,7 @@ function makeSelect(box, id, options, opts) {
   var chosen = [];
   function render(list) {
     menu.innerHTML = '';
+    if (!list.length) menu.innerHTML = '<div class="select__menu-notice select__menu-notice--no-options">No options</div>';
     list.filter(function (o) { return chosen.indexOf(o) < 0; }).forEach(function (o) {
       var item = document.createElement('div'); item.className = 'select__option'; item.textContent = o;
       item.addEventListener('mousedown', function (e) { e.preventDefault(); pick(o); });
@@ -78,7 +75,10 @@ function makeSelect(box, id, options, opts) {
   }
   if (opts.search) {
     var timer = null;
-    input.addEventListener('keydown', function () {
+    // like react-select, the menu goes when the box is left or Escape is pressed
+    input.addEventListener('blur', function () { clearTimeout(timer); menu.innerHTML = ''; });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { clearTimeout(timer); menu.innerHTML = ''; return; }
       clearTimeout(timer);
       timer = setTimeout(function () { render(opts.search(input.value)); }, 300);
     });
@@ -94,14 +94,45 @@ makeSelect(document.getElementById('candidate-location-box'), 'candidate-locatio
   }
 });
 var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-['start-date-month-0', 'end-date-month-0', 'start-month--0', 'end-month--0'].forEach(function (id) {
-  makeSelect(document.getElementById(id + '-box'), id, MONTHS);
-});
-makeSelect(document.getElementById('school--0-box'), 'school--0', [], {
-  search: function (text) { return [text + ' - New Brunswick', text + ' - Newark']; }
-});
-makeSelect(document.getElementById('degree--0-box'), 'degree--0', ["Associate's Degree", "Bachelor's Degree", "Master's Degree"]);
-makeSelect(document.getElementById('discipline--0-box'), 'discipline--0', ['Computer Science', 'Mathematics']);
+var SCHOOL_OTHER = ['Other', 'Some Other College'];
+// "Add another" appends a numbered entry, like Greenhouse's: -N for jobs, --N for schools
+function addJob() {
+  var n = document.querySelectorAll('.employment--container .entry').length;
+  var d = document.createElement('div'); d.className = 'entry';
+  d.innerHTML = '<input type="text" id="company-name-' + n + '" class="input">' +
+    '<input type="text" id="title-' + n + '" class="input">' +
+    '<div id="start-date-month-' + n + '-box"></div><input type="number" id="start-date-year-' + n + '" class="input">' +
+    '<div id="end-date-month-' + n + '-box"></div><input type="number" id="end-date-year-' + n + '" class="input">' +
+    '<input type="checkbox" id="current-role-' + n + '_1" name="current-role-' + n + '">';
+  document.querySelector('.employment--container .entries').appendChild(d);
+  ['start-date-month-', 'end-date-month-'].forEach(function (k) {
+    makeSelect(document.getElementById(k + n + '-box'), k + n, MONTHS);
+  });
+}
+function addSchool() {
+  var n = document.querySelectorAll('.education--container .entry').length;
+  var d = document.createElement('div'); d.className = 'entry';
+  d.innerHTML = '<div id="school--' + n + '-box"></div><div id="degree--' + n + '-box"></div><div id="discipline--' + n + '-box"></div>' +
+    '<div id="start-month--' + n + '-box"></div><input type="number" id="start-year--' + n + '" class="input">' +
+    '<div id="end-month--' + n + '-box"></div><input type="number" id="end-year--' + n + '" class="input">';
+  document.querySelector('.education--container .entries').appendChild(d);
+  ['start-month--', 'end-month--'].forEach(function (k) {
+    makeSelect(document.getElementById(k + n + '-box'), k + n, MONTHS);
+  });
+  // a school list that is searched: a name that is on it, or - for any other text - nothing
+  // but the "Other" at the foot of the full list
+  makeSelect(document.getElementById('school--' + n + '-box'), 'school--' + n, [], {
+    search: function (text) {
+      return /^(Example State University|Other)/.test(text)
+        ? (text === 'Other' ? SCHOOL_OTHER : [text + ' - New Brunswick', text + ' - Newark']) : [];
+    }
+  });
+  makeSelect(document.getElementById('degree--' + n + '-box'), 'degree--' + n, ["Associate's Degree", "Bachelor's Degree", "Master's Degree"]);
+  makeSelect(document.getElementById('discipline--' + n + '-box'), 'discipline--' + n, ['Computer Science', 'Mathematics']);
+}
+document.querySelector('.employment--container .add-another-button').addEventListener('click', addJob);
+document.querySelector('.education--container .add-another-button').addEventListener('click', addSchool);
+addJob(); addSchool();
 makeSelect(document.getElementById('question_1-box'), 'question_1', ['Yes', 'No']);
 makeSelect(document.getElementById('question_3-box'), 'question_3', ['Python', 'Rust', 'Go'], {multi: true});
 makeSelect(document.getElementById('gender-box'), 'gender', ['Male', 'Female', 'Decline To Self Identify']);

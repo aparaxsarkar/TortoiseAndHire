@@ -85,3 +85,46 @@ def test_employment_and_education_come_from_the_profiles_first_entries() -> None
     assert extras["discipline--0"].value == "Computer Science"
     assert (extras["start-month--0"].value, extras["start-year--0"].value) == ("September", "2024")
     assert (extras["end-month--0"].value, extras["end-year--0"].value) == ("May", "2027")
+
+
+def test_every_job_and_the_two_latest_schools_are_added_by_add_another() -> None:
+    me = {
+        **ME,
+        "experience": [
+            *ME["experience"],
+            {"company": "Hooli", "title": "RA", "start": "2023-01", "end": "2023-12"},
+            {"company": "Pied Piper", "title": "Analyst", "start": "2021-06", "end": "2022-08"},
+            {"company": "Fourth", "title": "Ignored", "start": "2019-01", "end": "2019-06"},
+        ],
+        "education": [
+            *ME["education"],
+            {
+                "school": "Far Away Institute",
+                "school_if_none": "Other",
+                "degree": "BTech",
+                "major": "Maths",
+                "start": "2018-08",
+                "end": "2022-05",
+            },
+            {"school": "Third", "degree": "Diploma", "major": "Art"},
+        ],
+    }
+    extras = {e.key: e for e in standard_extras(Profile.model_validate(me))}
+    assert [extras[f"company-name-{n}"].value for n in range(3)] == [
+        "Initech",
+        "Hooli",
+        "Pied Piper",
+    ]
+    assert "company-name-3" not in extras  # three jobs: all of mine
+    assert extras["company-name-0"].reveal == ""  # the first entry is on the page
+    assert extras["company-name-1"].reveal == extras["end-date-year-2"].reveal != ""
+    assert "end-date-year-1" in extras and "current-role-0_1" in extras
+    assert "current-role-1_1" not in extras  # an ended job has an end date
+    assert extras["school--0"].reveal == "" and extras["school--1"].reveal != ""
+    assert "school--2" not in extras  # the two most recent schools
+    far = extras["school--1"]
+    assert far.fallback == "Other" and "Other" in far.alternatives and far.base == "school--0"
+    assert extras["school--0"].fallback == "Other"  # a school the list lacks: "Other"
+    assert extras["company-name-1"].base == "company-name-0"
+    assert extras["current-role-0_1"].base == "" and extras["end-year--1"].base == "end-year--0"
+    assert extras["end-year--1"].reveal == far.reveal

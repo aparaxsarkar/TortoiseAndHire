@@ -226,8 +226,21 @@ def _final_internship(q: Question, c: FillContext, label: str) -> Decision | Non
     return _yn(q, "rule:final-internship", True) if c.internship else None
 
 
+_EXPLAIN = re.compile(r"explain|describe|details|specify|elaborate|please provide|comments?\b")
+
+
+def _status_note(q: Question, c: FillContext, label: str) -> Decision | None:
+    """A text box that asks me to explain my work authorization / sponsorship: my own note."""
+    note = c.profile.work_authorization.status_note
+    if note and not q.options and _EXPLAIN.search(label):
+        return _fill(q, "profile:work_authorization.status_note", note)
+    return None
+
+
 @rule(r"sponsor|visa|h ?1b|work permit|petition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
+    if (note := _status_note(q, c, label)) is not None:
+        return note
     wa = c.profile.work_authorization
     if "without" in label.split():
         # "Eligible to work ... without sponsorship?": yes = no sponsorship needed
@@ -327,6 +340,8 @@ def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
 def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
     if _OTHER_COUNTRIES.search(label):
         return None
+    if (note := _status_note(q, c, label)) is not None:
+        return note
     wa = c.profile.work_authorization
     if len(q.options) >= 3 and any("sponsorship" in norm(o) for o in q.options):
         # "I am authorized for any employer / present employer only / I require sponsorship /

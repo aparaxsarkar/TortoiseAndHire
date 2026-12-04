@@ -108,6 +108,9 @@ class WorkAuthorization(_Section):
     status: Text | None = None
     status_dropdown_labels: Choices = Field(default_factory=list)
     status_if_none: Literal["review"] = "review"
+    # free text for a box that asks to explain / describe the work authorization or the
+    # sponsorship need (e.g. when it starts); written by me, used verbatim
+    status_note: Text | None = _optional()
     ead_start: Text | None = None
     ead_end: Text | None = None
     stem_opt_eligible: Answer = None

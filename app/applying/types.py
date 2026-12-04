@@ -97,6 +97,14 @@ class PlanField:
     alternatives: tuple[str, ...] = field(default=(), repr=False)  # other wordings, best first
     search: str = ""  # a "combobox" whose options are searched for: what to type first
     optional: bool = False  # not on every form: skipped, not failed, when the page lacks it
+    # a field in a repeatable entry (a second job, a second school): the selector of the
+    # "add another" button that makes the entry, pressed until the field is on the page; and
+    # `base`, the same field in the first entry - a page without that doesn't ask for this one
+    reveal: str = ""
+    base: str = ""
+    # a "combobox" with a search: what to search for instead when nothing matched the first
+    # time (a school that isn't on the list: "Other")
+    fallback: str = ""
 
 
 @dataclass(frozen=True)

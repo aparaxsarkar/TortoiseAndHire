@@ -395,7 +395,9 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   the same as Lever's: the top-ranked forms Greenhouse hosts itself (`job-boards.greenhouse.io`)
   whose every question is answered, one tab each, every field read back, tabs left open, you
   press Submit. The page's own city and self-identification boxes are filled from the profile
-  when the form has them. `--job ID [--redo]` and `--include-incomplete` work as for Lever.
+  when the form has them, and so are its Employment and Education sections: all three jobs
+  and the two most recent schools (more entries are made with the page's "add another").
+  `--job ID [--redo]` and `--include-incomplete` work as for Lever.
   Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
@@ -409,7 +411,8 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   where you've said how (processing your application data = yes; selling/sharing it or
   phone/text contact = no, or yes where the form has no "no"; "I certify my answers are
   true", "are you 18+" and "final internship?" (internships) = yes; optional = left unchecked) and otherwise only this way, never
-  guessed. `exam_scores` (SAT / ACT / GRE: the score, or "none") answers the test-score questions. `embargoed_country_ties` answers the "national, citizen or permanent resident
+  guessed. `work_authorization.status_note` is the sentence written into a box that asks you to
+  explain your work authorization or sponsorship need. `embargoed_country_ties` answers the "national, citizen or permanent resident
   of Cuba, Iran, North Korea, Syria ..." question (yes only if it names your own country).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every
   stored job against the private profile (~2.5 min, read-only) and prints bands,

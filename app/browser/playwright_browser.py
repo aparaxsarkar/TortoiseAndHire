@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
 from playwright.sync_api import Frame, Locator, Page, Playwright, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.types import PlanField
@@ -54,6 +55,9 @@ _COMBO_MULTI = (
     " ?? [])].map(n => n.innerText)"
 )
 OPTION = ".select__option"
+NO_OPTIONS = ".select__menu-notice"  # "No options": what a search that found nothing shows
+SEARCH_GRACE_MS = 1_500  # how long a search that shows "No options" may still be loading
+MAX_ENTRIES = 5  # most "add another" presses for one field
 FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, shown after upload
 
 
@@ -154,16 +158,35 @@ class PlaywrightFormPage:
     def _open_combobox(self, plan: PlanField) -> Locator:
         box = self._page.locator(plan.selector).first
         box.click()
-        if plan.search:  # options that come from a search: type like a person, then wait
-            box.press_sequentially(plan.search, delay=60)
-        self._page.locator(OPTION).first.wait_for(state="visible", timeout=TIMEOUT_MS)
+        typed = plan.search
+        if typed:  # options that come from a search: type like a person, then wait
+            box.press_sequentially(typed, delay=60)
+        # a plain dropdown shows "No options" until its list arrives, so only a search - whose
+        # answer can truly be "nothing" - may end on the notice
+        self._page.locator(f"{OPTION}, {NO_OPTIONS}" if typed else OPTION).first.wait_for(
+            state="visible", timeout=TIMEOUT_MS
+        )
+        if typed and self._page.locator(OPTION).count() == 0:
+            self._page.wait_for_timeout(SEARCH_GRACE_MS)  # results may still be on their way
         return box
 
     def _combobox(self, plan: PlanField) -> None:
-        """Open the dropdown, pick the option that says the answer, never a near miss."""
+        """Open the dropdown, pick the option that says the answer, never a near miss. A search
+        that turns up nothing is tried once more with the plan's `fallback` ("Other")."""
+        wanted = [plan.value, *plan.alternatives]
         box = self._open_combobox(plan)
         items = self._page.locator(OPTION)
-        found = pick_option(items.all_inner_texts(), [plan.value, *plan.alternatives])
+        found = pick_option(items.all_inner_texts(), wanted)
+        if found is None and plan.fallback:
+            box.press("ControlOrMeta+a")
+            box.press("Backspace")
+            box.press_sequentially(plan.fallback, delay=60)
+            try:  # the notice of the first search may still be up: wait for real options
+                items.first.wait_for(state="visible", timeout=TIMEOUT_MS)
+            except PlaywrightTimeoutError:
+                box.press("Escape")
+                raise LookupError("no such option") from None
+            found = pick_option(items.all_inner_texts(), [plan.fallback, *wanted])
         if found is None:
             box.press("Escape")
             raise LookupError("no such option")
@@ -182,9 +205,26 @@ class PlaywrightFormPage:
         self._page.locator(plan.selector).first.press("Escape")
 
     def present(self, plan: PlanField) -> bool:
-        return self._page.locator(plan.selector).count() > 0
+        """On the page - or, for a repeatable entry, one "add another" can make."""
+        if self._page.locator(plan.selector).count() > 0:
+            return True
+        if not plan.reveal or self._page.locator(plan.reveal).count() == 0:
+            return False
+        return not plan.base or self._page.locator(plan.base).count() > 0
+
+    def _reveal(self, plan: PlanField) -> None:
+        """Press the section's "add another" until this entry exists (one press per entry)."""
+        field = self._page.locator(plan.selector)
+        for _ in range(MAX_ENTRIES):
+            if not plan.reveal or field.count() > 0:
+                return
+            self._page.locator(plan.reveal).first.click()
+            self._page.wait_for_timeout(300)
+        if field.count() == 0:
+            raise LookupError("no such entry")
 
     def fill(self, plan: PlanField) -> None:
+        self._reveal(plan)
         if plan.kind == "combobox":
             return self._combobox(plan)
         if plan.kind == "comboboxes":

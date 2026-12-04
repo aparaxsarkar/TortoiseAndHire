@@ -650,3 +650,17 @@ def test_a_standing_answer_may_tick_several_options() -> None:
     assert d.outcome is Outcome.FILL and d.values == ("English (ENG)", "Hindi (HIN)")
     bad = _ctx(standing_answers=[{"matches": "language skill", "answer": "English (ENG); Klingon"}])
     assert decide(q, bad).outcome is Outcome.REVIEW  # one that fits none: not a partial answer
+
+
+def test_a_box_asking_to_explain_my_work_authorization_gets_my_own_note() -> None:
+    me = {**ME["work_authorization"], "status_note": "I will be on OPT from next spring."}
+    c = _ctx(work_authorization=me)
+    for label in (
+        "Please describe your current work authorization status",
+        "Will you require sponsorship? If yes, please explain",
+    ):
+        d = decide(_q(label), c)
+        assert d.outcome is Outcome.FILL and d.value == "I will be on OPT from next spring."
+        assert d.source == "profile:work_authorization.status_note"
+    # a yes/no question is still answered yes/no
+    assert decide(_q("Will you require sponsorship?", options=("Yes", "No")), c).value == "Yes"
