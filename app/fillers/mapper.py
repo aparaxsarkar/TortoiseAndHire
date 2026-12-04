@@ -375,6 +375,18 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:work_authorization.authorized_us", wa.authorized_us)
 
 
+@rule(r"^\W*if \(?[a-f]\)? ?other|\(f\) other")
+def _citizenship_other(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "If (f) Other, please explain": the follow-up to a citizenship list whose answer was
+    "Other" - my own country of citizenship and the authorization note from the profile."""
+    wa = c.profile.work_authorization
+    if q.options or wa.us_citizen is not False or wa.us_citizen_or_lpr is True:
+        return None
+    parts = [f"Citizen of {wa.citizenship}." if wa.citizenship else "", wa.status_note or ""]
+    text = " ".join(p for p in parts if p)
+    return _fill(q, "profile:work_authorization.citizenship", text) if text else None
+
+
 @rule(r"relocat")
 def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:logistics.willing_to_relocate", c.profile.logistics.willing_to_relocate)
@@ -513,6 +525,8 @@ def _enrolled(q: Question, c: FillContext, label: str) -> Decision | None:
 
 @rule(r"school|university|college|institution|alma mater")
 def _school(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"\bgpa\b|grade point", label):
+        return _gpa(q, c, label)  # "High school GPA" is about the GPA, not the school
     edu = _education(c)
     if edu is None or re.search(r"high school|secondary|^(are|do|have|is|will|did) you", label):
         return None
@@ -541,7 +555,11 @@ def _degree_entry(c: FillContext, label: str) -> Any:
     """The education entry a "GPA (Undergraduate)" / "GPA (Graduate)" question is about."""
     entries = c.profile.education
     want = None
-    if "undergrad" in label:
+    if re.search(r"doctor|ph\.? ?d\b", label):
+        want = r"ph\.? ?d|doctor"  # (none in the profile: the form's "not applicable")
+    elif re.search(r"high school|secondary school|associate", label):
+        want = r"high school|associate"
+    elif "undergrad" in label:
         want = r"bachelor|b\.? ?(tech|s|e|a)\b|undergrad"
     elif "graduate" in label or "master" in label:
         want = r"master|m\.? ?(tech|s|e|a)\b|ph\.? ?d|doctor"

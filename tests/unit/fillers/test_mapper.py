@@ -730,3 +730,23 @@ def test_based_in_the_us_and_have_you_worked_here_and_over_18_and_ai_policy() ->
     assert decide(_aq("u", "Are you over the age of 18?", "Yes", "No"), c).value == "Yes"
     ack = _aq("u", "Do you acknowledge and agree to comply with Acme's AI policy?", "Yes", "No")
     assert decide(ack, c).value == "Yes"
+
+
+def test_a_gpa_for_a_degree_i_do_not_have_is_the_forms_not_applicable() -> None:
+    options = ("Not applicable/Do not recall", "3.7 out of 4.0", "3.0 out of 4.0")
+    for label in ("GPA (Doctorate)", "GPA (PhD)", "High school GPA"):
+        assert decide(_q(label, options=options), _ctx()).value == "Not applicable/Do not recall"
+    # a degree I do have is answered from its own entry
+    assert decide(_q("GPA (Undergraduate)", options=options), _ctx()).value == "3.7 out of 4.0"
+
+
+def test_the_citizenship_follow_up_explains_with_the_profiles_own_facts() -> None:
+    wa = {**ME["work_authorization"], "citizenship": "Testland", "status_note": "On OPT from May."}
+    c = _ctx(work_authorization=wa)
+    d = decide(_q("If (f) Other, please explain:", required=False), c)
+    assert d.value == "Citizen of Testland. On OPT from May."
+    # a citizen has nothing to explain
+    citizen = _ctx(work_authorization={**wa, "us_citizen": True})
+    assert decide(_q("If (f) Other, please explain:", required=False), citizen).outcome is not (
+        Outcome.FILL
+    )

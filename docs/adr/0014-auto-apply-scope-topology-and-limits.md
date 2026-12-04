@@ -207,7 +207,9 @@ any other posting: the OPT option, never "STEM OPT" (not yet on it). Offered sta
 earliest on or after my date, else the latest - availability is never a reason to leave a
 question empty.
 
-Also (2026-12-04, later): a text box that asks me to explain or describe my work authorization
+Also (2026-12-04, later): a GPA asked for a degree I don't hold (doctorate, high school) is the
+form's "not applicable"; the "If (f) Other, please explain" that follows a citizenship list
+answered "Other" is my country of citizenship plus `status_note`. A text box that asks me to explain or describe my work authorization
 or sponsorship need gets `work_authorization.status_note` from the profile, verbatim. The
 Greenhouse Employment and Education sections take all three jobs and the two most recent
 schools (a school the list lacks is its "Other"). "Are you currently enrolled as a student at *Some University*?" is answered
