@@ -187,3 +187,18 @@ Iran, North Korea, Syria ...") is a stored profile answer (`embargoed_country_ti
 filler answers yes only when the question names my own country of citizenship. When the human
 check pauses a job the dedicated Chrome's window is also raised above other apps (macOS asks
 once to let the terminal control System Events); nothing in the page is touched.
+
+## Addendum — 2026-12-04: test scores, enumerated statuses, "can you perform the essential functions"
+
+`profile.yml` gains `exam_scores` (SAT / ACT / GRE: the score, or "none" for a test never
+taken), written by me and used verbatim - a test the profile doesn't mention is a review, never a
+guess. Enumerated statuses are picked from the profile's own facts, nothing inferred:
+"Citizenship Status" ((a) citizen ... (f) Other) is "Other" when the profile says I'm neither a
+citizen nor a permanent resident; a work-authorization list ("authorized for any employer /
+require sponsorship / not authorized") is "require sponsorship" when the profile says I'm
+authorized and need sponsorship now or later; "Active security clearance(s)" is the "never held /
+not applicable" option when the profile says none. A GPA is matched on the 4.0 scale from the
+right degree (undergraduate = the bachelor's, graduate = the master's). "Can you perform the
+essential functions ... with or without accommodation" is a yes, and "SpaceX Employment
+History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
+US-person jobs stay in: I answer truthfully and may simply be declined.

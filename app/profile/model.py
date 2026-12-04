@@ -219,6 +219,15 @@ class LongAnswers(_Section):
         return value if value and value.strip() else None
 
 
+class ExamScores(_Section):
+    """Standardised-test scores forms ask for. Each is the score as I'd write it (a number) or
+    "none" for a test I never took; one left out is a question I haven't answered (review)."""
+
+    sat: Text | None = None
+    act: Text | None = None
+    gre: Text | None = None
+
+
 class StandingAnswer(_Section):
     """One recurring question and my answer to it, in my own words - for the ones the
     structured fields above don't cover (an AI-notetaker consent, a "have you read the
@@ -247,3 +256,4 @@ class Profile(_Section):
     resumes: Resumes
     long_answers: LongAnswers = Field(default_factory=LongAnswers)
     standing_answers: list[StandingAnswer] = Field(default_factory=list)
+    exam_scores: ExamScores = Field(default_factory=ExamScores)

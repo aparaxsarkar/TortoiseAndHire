@@ -132,6 +132,12 @@ def _pick(q: Question, source: str, wanted: Sequence[str]) -> Decision | None:
     return _fill(q, source, wanted[0])
 
 
+def _pick_re(q: Question, source: str, pattern: str) -> Decision | None:
+    """The first option that matches `pattern` (compared normalised), as this question's answer."""
+    hit = next((o for o in q.options if re.search(pattern, norm(o))), None)
+    return _fill(q, source, hit) if hit else None
+
+
 def _yn(q: Question, source: str, truth: bool | None) -> Decision | None:
     value = yes_no(q.options, truth)
     return _fill(q, source, value) if value else None
@@ -275,6 +281,13 @@ def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
     held = wa.hold_clearance
     if held is None:
         return None
+    none_held = held is False or (isinstance(held, str) and norm(held) in ("no", "none", "n a"))
+    if none_held and q.options and not yes_no(q.options, False):
+        return _pick_re(
+            q,
+            "profile:work_authorization.hold_clearance",
+            r"never held|not applicable|^none|no clearance",
+        )
     if isinstance(held, str) and norm(held) in ("no", "none", "n a"):
         held = False
     elif isinstance(held, str):
@@ -285,6 +298,14 @@ def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
 @rule(r"citizen|permanent resident|green card|\blpr\b|national of")
 def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
     wa = c.profile.work_authorization
+    if len(q.options) >= 3 and any("citizen" in norm(o) for o in q.options):
+        # "Citizenship Status": (a) U.S. citizen, (b) permanent resident, ... (f) Other (please
+        # explain) - the profile says which of the first two I am, else it is "Other"
+        if wa.us_citizen:
+            return _pick_re(q, "profile:work_authorization.us_citizen", r"citizen or national")
+        if wa.us_citizen is False and wa.us_citizen_or_lpr is not True:
+            return _pick_re(q, "profile:work_authorization.us_citizen", r"\bother\b")
+        return None
     if re.search(
         r"citizen or (a )?(lawful )?permanent resident|citizen or lpr|citizen/lpr|lawful permanent",
         label,
@@ -306,9 +327,20 @@ def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
 def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
     if _OTHER_COUNTRIES.search(label):
         return None
-    return _yn(
-        q, "profile:work_authorization.authorized_us", c.profile.work_authorization.authorized_us
-    )
+    wa = c.profile.work_authorization
+    if len(q.options) >= 3 and any("sponsorship" in norm(o) for o in q.options):
+        # "I am authorized for any employer / present employer only / I require sponsorship /
+        # I am not authorized": the profile's own two facts pick the option, nothing is inferred
+        if wa.authorized_us and wa.require_sponsorship_now_or_future:
+            return _pick_re(
+                q,
+                "profile:work_authorization.require_sponsorship_now_or_future",
+                r"require sponsorship",
+            )
+        if wa.authorized_us and wa.require_sponsorship_now_or_future is False:
+            return _pick_re(q, "profile:work_authorization.authorized_us", r"for any employer")
+        return None
+    return _yn(q, "profile:work_authorization.authorized_us", wa.authorized_us)
 
 
 @rule(r"relocat")
@@ -383,7 +415,9 @@ def _degree(q: Question, c: FillContext, label: str) -> Decision | None:
     return _pick(q, "profile:education.degree", wanted)
 
 
-@rule(r"graduat|completion date|expected (end|completion)|degree (date|completion)")
+@rule(  # (a "GPA (Graduate)" question is about the GPA, which has its own rule)
+    r"^(?!.*\bgpa\b).*(graduat|completion date|expected (end|completion)|degree (date|completion))"
+)
 def _graduation(q: Question, c: FillContext, label: str) -> Decision | None:
     edu = _education(c)
     if edu is None or "high school" in label:
@@ -439,14 +473,83 @@ def _major(q: Question, c: FillContext, label: str) -> Decision | None:
     return got
 
 
+def _degree_entry(c: FillContext, label: str) -> Any:
+    """The education entry a "GPA (Undergraduate)" / "GPA (Graduate)" question is about."""
+    entries = c.profile.education
+    want = None
+    if "undergrad" in label:
+        want = r"bachelor|b\.? ?(tech|s|e|a)\b|undergrad"
+    elif "graduate" in label or "master" in label:
+        want = r"master|m\.? ?(tech|s|e|a)\b|ph\.? ?d|doctor"
+    if want is None:
+        return entries[0] if entries else None
+    return next((e for e in entries if re.search(want, e.degree.lower())), None)
+
+
 @rule(r"\bgpa\b|grade point|overall average|cumulative (average|gpa)")
 def _gpa(q: Question, c: FillContext, label: str) -> Decision | None:
-    edu = _education(c)
+    edu = _degree_entry(c, label)
     if edu is None:
-        return None
-    four = edu.gpa_4_scale if re.search(r"4\.0|4 0|four", label) else None
+        return (
+            _pick_re(q, "profile:education", r"not applicable|n a\b|other") if q.options else None
+        )
+    on_ten = any("out of 10" in norm(o) for o in q.options)
+    four = (
+        None
+        if on_ten
+        else (edu.gpa_4_scale or (edu.gpa if edu.gpa_scale in ("4", "4.0") else None))
+    )
     value = four or edu.gpa
-    return _pick(q, "profile:education.gpa", [value] if value else [])
+    if not value:
+        return None
+    if not q.options:
+        return _fill(q, "profile:education.gpa", value)
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return _pick(
+        q,
+        "profile:education.gpa",
+        [value, f"{number:.1f} out of 4.0", f"{number:.2f}", f"{number:.1f}"],
+    )
+
+
+_EXAMS = {"sat": "SAT", "act": "ACT", "gre": "GRE"}
+
+
+@rule(r"^(sat|act|gre)\b|\b(sat|act|gre) (score|composite|total|result)|score.*\b(sat|act|gre)\b")
+def _exam(q: Question, c: FillContext, label: str) -> Decision | None:
+    exam = next((e for e in _EXAMS if re.search(rf"\b{e}\b", label)), None)
+    score = getattr(c.profile.exam_scores, exam) if exam else None
+    if not score:
+        return None
+    source = f"profile:exam_scores.{exam}"
+    if norm(score) in ("none", "never took", "did not take", "n a"):
+        if not q.options:
+            return _fill(q, source, "Did not take")
+        return _pick_re(q, source, r"did not take|never took")
+    if not q.options:
+        return _fill(q, source, score)
+    return _pick_re(q, source, rf"^{re.escape(norm(score))} out of")
+
+
+@rule(r"essential functions")
+def _essential(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Can you perform the essential functions of the job, with or without accommodation?"
+    # - yes for anyone applying (2026-12-04: say yes to what the form needs, they can decline me)
+    return _yn(q, "rule:essential-functions", True)
+
+
+@rule(r"employment history|ever worked (for|at)")
+def _employment_history(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "I have never worked for SpaceX ... / I am a former employee ...": the profile's
+    previous employers say which; none of them named in the options means "never"."""
+    names = {norm(n) for e in c.profile.previous_employers for n in e.names}
+    asked = " ".join(norm(o) for o in q.options) + " " + label
+    if any(n and n in asked for n in names):
+        return None  # a company I did work for is in the question: mine to answer
+    return _pick_re(q, "profile:previous_employers", r"never worked|never been employed")
 
 
 _HEARD_CANDIDATES = (

@@ -75,6 +75,7 @@ ME: dict[str, Any] = {
     },
     "resumes": {"sde": "r/sde.pdf", "ml": "r/ml.pdf", "cv": "r/cv.pdf", "research": "r/re.pdf",
                 "master": "r/m.pdf"},
+    "exam_scores": {"sat": "none", "act": "none", "gre": "311"},
     "standing_answers": [
         {"matches": "ai notetaker", "answer": "Yes, I consent"},
         {"matches": "high school name", "answer": "Fixture High School"},
@@ -345,6 +346,56 @@ def test_a_qualifications_claim_is_yes() -> None:
     )
     assert _fill(q)[0] == "Yes, I meet all of the required qualifications."
     assert _fill(_q("Do you meet the minimum qualifications?", options=YN))[0] == "Yes"
+
+
+def test_test_scores_are_the_profiles_or_did_not_take() -> None:
+    sat = ("Did not take/Do not recall", "1600 out of 1600", "1590 out of 1600")
+    assert _fill(_q("SAT Score", options=sat))[0] == "Did not take/Do not recall"
+    assert _fill(_q("ACT Score", options=("Did not take", "36 out of 36")))[0] == "Did not take"
+    assert _fill(_q("SAT Score"))[0] == "Did not take"  # a text box
+    gre = ("Did not take", "312 out of 340", "311 out of 340", "310 out of 340")
+    assert _fill(_q("GRE Score", options=gre))[0] == "311 out of 340"
+    assert _fill(_q("GRE Score"))[0] == "311"
+    # a test the profile doesn't mention is not guessed
+    no_gre = _ctx(exam_scores={"sat": "none"})
+    assert decide(_q("GRE Score", options=gre), no_gre).outcome is Outcome.REVIEW
+
+
+def test_gpa_options_are_matched_on_the_four_point_scale() -> None:
+    options = ("Not applicable/Do not recall", "3.8 out of 4.0", "3.7 out of 4.0", "3.6 out of 4.0")
+    assert _fill(_q("GPA (Undergraduate)", options=options))[0] == "3.7 out of 4.0"
+    assert _fill(_q("GPA (Undergraduate)", options=("3.75", "3.70", "3.65")))[0] == "3.70"
+    # no master's degree in this profile: "not applicable"
+    assert _fill(_q("GPA (Graduate)", options=options))[0] == "Not applicable/Do not recall"
+
+
+def test_enumerated_citizenship_and_work_authorization_follow_the_profile_facts() -> None:
+    status = ("(a) U.S. citizen or national of the United States", "(b) U.S. lawful permanent "
+              "resident", "(c) Refugee", "(f) Other (please explain)")  # fmt: skip
+    assert _fill(_q("Citizenship Status", Kind.ELIGIBILITY, options=status))[0].endswith(
+        "(please explain)"
+    )
+    auth = ("I am authorized to work in the United States for any employer",
+            "I require sponsorship to work in the United States",
+            "I am not authorized to work in the United States")  # fmt: skip
+    q = _q(
+        "Are you legally authorized to work in the United States?", Kind.ELIGIBILITY, options=auth
+    )
+    assert _fill(q)[0] == "I require sponsorship to work in the United States"
+
+
+def test_clearance_none_and_the_other_new_yes_rules() -> None:
+    clearances = ("Top Secret", "Secret", "Never held a clearance", "Do not wish to disclose")
+    q = _q("Active Security Clearance(s)", options=clearances, types=("multi_value_multi_select",))
+    assert _fill(q)[0] == "Never held a clearance"
+    assert (
+        _fill(_q("Can you perform all of the essential functions of this role?", options=YN))[0]
+        == "Yes"
+    )
+    history = ("I have never worked for Acme", "I am a former Acme employee")
+    assert (
+        _fill(_q("Acme Employment History", options=history))[0] == "I have never worked for Acme"
+    )
 
 
 def test_final_internship_is_yes_for_an_internship_only() -> None:
