@@ -201,15 +201,21 @@ essential functions ... with or without accommodation" is a yes, and "SpaceX Emp
 History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
 US-person jobs stay in: I answer truthfully and may simply be declined.
 
-Ashby (2026-12-04, 3.5): a list of work-authorization statuses that names OPT / CPT is answered
-from the profile - an internship posting: the CPT option when the profile says CPT is needed;
-any other posting: the OPT option, never "STEM OPT" (not yet on it). Offered start days: the
-earliest on or after my date, else the latest - availability is never a reason to leave a
-question empty.
+Work authorization (2026-12-04, said by me): I will need the company's sponsorship, so any
+question whose options include my status (OPT / CPT) gets that option, whether it is a status
+list or a "do you require sponsorship?" with an "I currently have OPT/CPT" choice - a full-time
+job: OPT, a part-time one (an internship, a co-op, "part time"): CPT, "or equivalent"; never
+"STEM OPT" (not yet on it). A plain Yes / No is answered from the profile as before. Offered
+start days: the earliest on or after my date, else the latest - availability is never a reason
+to leave a question empty. "Where in the US will you be working from?" / "Preferred office
+location" is where the posting is. Boxes that ask me to explain my status get the profile's
+`work_authorization.status_note` and nothing more - never a country of citizenship nobody
+asked for. A standing answer can carry `choice`: the options that say it, best first, for a
+list the sentence can't be one of.
 
 Also (2026-12-04, later): a GPA asked for a degree I don't hold (doctorate, high school) is the
 form's "not applicable"; the "If (f) Other, please explain" that follows a citizenship list
-answered "Other" is my country of citizenship plus `status_note`. A text box that asks me to explain or describe my work authorization
+answered "Other" is `status_note`. A text box that asks me to explain or describe my work authorization
 or sponsorship need gets `work_authorization.status_note` from the profile, verbatim. The
 Greenhouse Employment and Education sections take all three jobs and the two most recent
 schools (a school the list lacks is its "Other"). "Are you currently enrolled as a student at *Some University*?" is answered

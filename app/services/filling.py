@@ -97,6 +97,8 @@ class FillService:
             str(self._loaded.resume_path(key)),
             {k: with_name(v, name) for k, v in answers.items()},
             work.ats,
+            work.location,
+            work.employment_type,
         )
         questions = tuple(question_from_stored(q) for q in work.questions)
         return JobPlan(

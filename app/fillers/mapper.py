@@ -86,10 +86,19 @@ class FillContext:
     resume_path: str  # the file to attach: the resume chosen for this job
     drafted: Mapping[str, str] = field(default_factory=dict, repr=False)  # key -> answer to write
     ats: str = ""  # "lever" | "greenhouse": a few fixed fields are written differently
+    location: str = ""  # where the posting is ("New York, NY"), for "where will you work?"
+    employment_type: str = ""  # the posting's own word: "Full time", "Part time", "Intern"
 
     @property
     def internship(self) -> bool:
         return "intern" in self.title.lower()
+
+    @property
+    def part_time(self) -> bool:
+        """Worked alongside studies (CPT): an internship, a co-op, a part-time role."""
+        return self.internship or bool(
+            re.search(r"part[ -]?time|co-?op", f"{self.title} {self.employment_type}", re.I)
+        )
 
 
 @dataclass(frozen=True)
@@ -229,6 +238,21 @@ def _final_internship(q: Question, c: FillContext, label: str) -> Decision | Non
     return _yn(q, "rule:final-internship", True) if c.internship else None
 
 
+def _visa_status_option(q: Question, c: FillContext) -> Decision | None:
+    """Any question whose options include my status (OPT / CPT): that option. A full-time job
+    is worked under OPT, a part-time one (an internship, a co-op) under CPT - "or equivalent";
+    never "STEM OPT" (I am not on it yet). I will need the company's sponsorship, so a list that
+    offers this beats a plain Yes / No."""
+    if len(q.options) < 2 or not any(re.search(r"\bopt\b|\bcpt\b", norm(o)) for o in q.options):
+        return None
+    order = ("cpt", "opt") if c.part_time else ("opt", "cpt")
+    for word in order:
+        got = _pick_re(q, "profile:work_authorization.status", rf"^(?!.*stem).*\b{word}\b")
+        if got is not None:
+            return got
+    return None
+
+
 _EXPLAIN = re.compile(r"explain|describe|details|specify|elaborate|please provide|comments?\b")
 
 
@@ -244,6 +268,8 @@ def _status_note(q: Question, c: FillContext, label: str) -> Decision | None:
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
     if (note := _status_note(q, c, label)) is not None:
         return note
+    if (status := _visa_status_option(q, c)) is not None:
+        return status
     wa = c.profile.work_authorization
     if "without" in label.split():
         # "Eligible to work ... without sponsorship?": yes = no sponsorship needed
@@ -347,19 +373,8 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
     if (note := _status_note(q, c, label)) is not None:
         return note
     wa = c.profile.work_authorization
-    if len(q.options) >= 3 and any(re.search(r"\bopt\b|\bcpt\b", norm(o)) for o in q.options):
-        # a list of visa statuses: an internship is worked under CPT, a job under OPT
-        # (never "STEM OPT": I am not on it yet)
-        wanted = [r"\bcpt\b"] if c.internship and wa.requires_cpt else []
-        wanted += [
-            r"^(i )?(currently )?(hold|am on|have) (f 1 )?opt\b(?!.*stem)",
-            r"^(?!.*stem).*\bopt\b",
-        ]
-        for pattern in wanted:
-            got = _pick_re(q, "profile:work_authorization.status", pattern)
-            if got is not None:
-                return got
-        return None
+    if (status := _visa_status_option(q, c)) is not None:
+        return status
     if len(q.options) >= 3 and any("sponsorship" in norm(o) for o in q.options):
         # "I am authorized for any employer / present employer only / I require sponsorship /
         # I am not authorized": the profile's own two facts pick the option, nothing is inferred
@@ -378,13 +393,40 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
 @rule(r"^\W*if \(?[a-f]\)? ?other|\(f\) other")
 def _citizenship_other(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "If (f) Other, please explain": the follow-up to a citizenship list whose answer was
-    "Other" - my own country of citizenship and the authorization note from the profile."""
+    "Other" - the authorization note from the profile, nothing more (never a country nobody
+    asked for)."""
     wa = c.profile.work_authorization
     if q.options or wa.us_citizen is not False or wa.us_citizen_or_lpr is True:
         return None
-    parts = [f"Citizen of {wa.citizenship}." if wa.citizenship else "", wa.status_note or ""]
-    text = " ".join(p for p in parts if p)
-    return _fill(q, "profile:work_authorization.citizenship", text) if text else None
+    note = wa.status_note
+    return _fill(q, "profile:work_authorization.status_note", note) if note else None
+
+
+@rule(
+    r"where in the (united states|u s|us|usa)\b.*(work|located|based|live)"
+    r"|preferred (office |work )?location|(which|what) (office|location)\b.*(prefer|work)"
+    r"|office (you )?(would )?(prefer|work)|work location"
+)
+def _posting_location(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Where in the US will you be working from?" / "Preferred office location": where the
+    posting is - New York for a New York posting, California for a California one."""
+    where = c.location.strip()
+    if not where or re.fullmatch(r"remote|anywhere|us|usa|united states", norm(where)):
+        return None
+    if not q.options:
+        return _fill(q, "posting:location", where)
+    if any(re.search(r"\b(live|living|reside)\b", norm(o)) for o in q.options):
+        # options that say where I live ("I do not currently live in New York or San
+        # Francisco - but I am willing to relocate"): the profile's willingness decides
+        if c.profile.logistics.willing_to_relocate:
+            return _pick_re(
+                q, "profile:logistics.willing_to_relocate", r"do not .*live.*willing to relocate"
+            )
+        return None
+    city = where.split(",")[0].strip()
+    region = where.split(",")[1].strip() if "," in where else ""
+    hit = choose_containing(q.options, [where, city, *([region] if region else [])])
+    return _fill(q, "posting:location", hit) if hit else None
 
 
 @rule(r"relocat")
@@ -1003,18 +1045,26 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
     label = q.label.lower()
     for i, s in enumerate(c.profile.standing_answers):
         if s.matches.lower() in label:
+            source = f"standing:{i}"
+            if q.options and s.choice:
+                # `choice`: the options that say it, best first ("AI / ML; Machine Learning"):
+                # a list takes the first that is there, a multi-select every one that is
+                alts = [a.strip() for a in s.choice.split(";") if a.strip()]
+                found = [h for a in alts if (h := choose(q.options, [a]))]
+                if found:
+                    return _fill(q, source, *(dict.fromkeys(found) if q.multi else found[:1]))
             if q.options and q.multi:  # several answers, separated by ";" or "|" or a new line
                 parts = [p.strip() for p in re.split(r"[;|\n]", s.answer) if p.strip()]
                 hits = [choose(q.options, [p]) for p in parts]
                 if parts and all(hits):
-                    return _fill(q, f"standing:{i}", *[h for h in hits if h])
+                    return _fill(q, source, *[h for h in hits if h])
                 return _review(q, "a standing answer matches but no option fits it")
             if q.options:
                 hit = choose(q.options, [s.answer])
                 if hit:
-                    return _fill(q, f"standing:{i}", hit)
+                    return _fill(q, source, hit)
                 return _review(q, "a standing answer matches but no option fits it")
-            return _fill(q, f"standing:{i}", s.answer)
+            return _fill(q, source, s.answer)
     return None
 
 

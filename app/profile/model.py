@@ -240,6 +240,9 @@ class StandingAnswer(_Section):
 
     matches: Text = Field(min_length=3)
     answer: Text
+    # what to pick when the question is a list of options and `answer` (a sentence) can't be
+    # one of them ("Sometimes, not regularly" -> "Yes")
+    choice: Text | None = _optional()
 
 
 class Profile(_Section):

@@ -740,13 +740,79 @@ def test_a_gpa_for_a_degree_i_do_not_have_is_the_forms_not_applicable() -> None:
     assert decide(_q("GPA (Undergraduate)", options=options), _ctx()).value == "3.7 out of 4.0"
 
 
-def test_the_citizenship_follow_up_explains_with_the_profiles_own_facts() -> None:
+def test_the_citizenship_follow_up_says_only_the_status_note_never_a_country_nobody_asked() -> None:
     wa = {**ME["work_authorization"], "citizenship": "Testland", "status_note": "On OPT from May."}
     c = _ctx(work_authorization=wa)
     d = decide(_q("If (f) Other, please explain:", required=False), c)
-    assert d.value == "Citizen of Testland. On OPT from May."
+    assert d.value == "On OPT from May." and "Testland" not in d.value
     # a citizen has nothing to explain
     citizen = _ctx(work_authorization={**wa, "us_citizen": True})
     assert decide(_q("If (f) Other, please explain:", required=False), citizen).outcome is not (
         Outcome.FILL
     )
+
+
+def test_any_options_list_with_my_status_gets_it_cpt_part_time_opt_full_time_never_stem() -> None:
+    options = ("Yes", "No - I will need sponsorship", "I currently have OPT/CPT")
+    q = _q(
+        "Are you legally authorized to work in the US without requiring sponsorship?",
+        options=options,
+    )
+    assert decide(q, _ctx()).value == "I currently have OPT/CPT"
+    split = ("I hold OPT", "I hold STEM OPT", "I am authorized under CPT", "None of these")
+    q2 = _q("What is your work authorization status?", options=split)
+    intern = _ctx()  # "Intern" title: part time
+    assert decide(q2, intern).value == "I am authorized under CPT"
+    job = FillContext(Profile.model_validate(ME), "A", "Software Engineer", "/r", {})
+    assert decide(q2, job).value == "I hold OPT"
+    part = FillContext(Profile.model_validate(ME), "A", "Engineer", "/r", {}, "", "", "Part time")
+    assert decide(q2, part).value == "I am authorized under CPT"
+
+
+def test_where_will_you_work_is_where_the_posting_is() -> None:
+    where = FillContext(Profile.model_validate(ME), "A", "Engineer", "/r", {}, "", "New York, NY")
+    assert decide(_q("Where in the US will you be working from?"), where).value == "New York, NY"
+    offices = ("Austin, TX", "New York, NY", "Remote")
+    pick = decide(_q("Preferred office location", options=offices), where)
+    assert pick.value == "New York, NY"
+    nowhere = FillContext(Profile.model_validate(ME), "A", "Engineer", "/r", {}, "", "Remote")
+    assert decide(_q("Preferred office location"), nowhere).outcome is Outcome.REVIEW
+    live = (
+        "I currently live in New York",
+        "I do not currently live in New York but am willing to relocate",
+    )
+    willing = Profile.model_validate(
+        {**ME, "logistics": {**ME["logistics"], "willing_to_relocate": True}}
+    )
+    there = FillContext(willing, "A", "Engineer", "/r", {}, "", "New York, NY")
+    lives = decide(_q("Where in the US will you be working from?", options=live), there)
+    assert "relocate" in lives.value  # never "I currently live in New York"
+    # not willing to relocate: nothing to pick - mine to answer
+    fixed = Profile.model_validate(
+        {**ME, "logistics": {**ME["logistics"], "willing_to_relocate": False}}
+    )
+    stay = FillContext(fixed, "A", "Engineer", "/r", {}, "", "New York, NY")
+    assert decide(_q("Where in the US will you be working from?", options=live), stay).outcome is (
+        Outcome.REVIEW
+    )
+
+
+def test_a_standing_answers_choice_lists_the_options_that_say_it() -> None:
+    standing = [
+        {
+            "matches": "technical domain",
+            "answer": "ML and software",
+            "choice": "AI / ML; Machine Learning; Backend",
+        }
+    ]
+    one = _q("Which technical domain do you prefer?", options=("Front End", "AI / ML", "Backend"))
+    assert decide(one, _ctx(standing_answers=standing)).values == ("AI / ML",)
+    many = Question(
+        "k",
+        "Which technical domains interest you?",
+        Kind.OTHER,
+        True,
+        ("multi_value_multi_select",),
+        ("Backend", "Machine Learning", "Mobile"),
+    )
+    assert decide(many, _ctx(standing_answers=standing)).values == ("Machine Learning", "Backend")

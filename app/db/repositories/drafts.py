@@ -31,6 +31,13 @@ BOARD_KEY = {
 }  # where a source keeps its board
 
 
+def _where(city: str | None, region: str | None, raw: str | None) -> str:
+    """Where a posting is, as one would write it: "New York, NY"; else the posting's own text."""
+    if city and region:
+        return f"{city}, {region}"
+    return (raw or city or "").strip()
+
+
 @dataclass(frozen=True, slots=True)
 class FormTarget:
     """A posting whose form hasn't been read yet."""
@@ -54,6 +61,8 @@ class DraftWork:
     questions: list[dict[str, Any]]
     drafted: dict[str, str]  # question key -> status of the stored draft
     ats: str = ""  # which ATS the form is from
+    location: str = ""  # where the posting is: "New York, NY" (or the posting's own text)
+    employment_type: str = ""
     versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
     kept: frozenset[str] = frozenset()  # question keys I edited or approved: never redrafted
 
@@ -153,6 +162,10 @@ class DraftRepository:
                 ApplicationPacket.judge_status,
                 ApplicationForm.questions,
                 ApplicationForm.ats,
+                Job.location_city,
+                Job.location_region,
+                Job.location_raw,
+                Job.employment_type,
             )
             .join(Company, Company.id == Job.company_id)
             .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
@@ -187,6 +200,8 @@ class DraftRepository:
                 judge_status=row[6],
                 questions=row[7],
                 ats=row[8],
+                location=_where(row[9], row[10], row[11]),
+                employment_type=row[12] or "",
                 drafted=drafted.get(row[0], {}),
                 versions=versions.get(row[0], {}),
                 kept=frozenset(kept.get(row[0], ())),
