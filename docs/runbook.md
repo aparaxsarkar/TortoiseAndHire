@@ -358,7 +358,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   to anything you need *in that window* (Gmail, for emailed codes) - the sign-ins persist in
   that profile, never in your everyday Chrome. The first start makes macOS ask once to let
   "Chromium" use the Keychain (it protects the saved sign-ins): choose Always Allow. The old
-  Google Chrome profile (`chrome-profile`) is no longer used and can be deleted.
+  Google Chrome profile (`chrome-profile`) was deleted on 2026-12-04.
   `make apply a=--fixture` fills a saved, made-up Greenhouse-style page with your
   name, email, phone and resume, reads every field back, saves a screenshot under
   `~/Documents/TortoiseAndHire-private/apply/` and prints the audit - field names,
