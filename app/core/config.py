@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # runaway loop; the monthly one is the budget.
     llm_monthly_cap_usd: float = Field(default=50.0, gt=0)
     llm_daily_cap_usd: float = Field(default=5.0, gt=0)
+    # Auto-submit (roadmap 3.6, ADR-0014 §4-5): at most this many applications a day in total
+    # (and three per company, fixed), over the calendar day in `timezone`. Only matters once an
+    # ATS has earned auto-submit with its 20 clean runs.
+    autosubmit_daily_cap: int = Field(default=10, ge=1, le=100)
 
     @property
     def is_production(self) -> bool:

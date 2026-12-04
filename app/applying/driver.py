@@ -29,9 +29,13 @@ from pathlib import Path
 from app.applying.challenge import Challenge, detect
 from app.applying.fill import fill_form
 from app.applying.ports import Browser, FormPage, Notifier
+from app.applying.submission import detect_confirmation
 from app.applying.types import AttemptStatus, FieldAudit, PlanField
 
 MAX_REFILLS = 2  # after a check clears, fill again - but at most this many times per job
+SUBMIT_WAIT = 30.0  # seconds after Submit for the confirmation page (reset by each check cleared)
+SUBMIT_POLL = 1.0
+TAG_PREFIX = "tah:"  # a tab's name: "tah:<attempt key>", so a later run can find its attempt
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,9 @@ class AttemptSpec:
     # questions the plan couldn't answer (audited as not written, with the reason): the job
     # is filled as far as it can be and ends `needs_review`
     unanswered: tuple[FieldAudit, ...] = ()
+    # auto-submit (3.6): press Submit once the form is filled and every field verified - only
+    # ever set for an ATS whose auto-submit is earned and within the day's caps
+    submit: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,7 @@ class DriveResult:
     screenshots: tuple[Path, ...]
     error: str | None = None
     human_checks: int = 0  # how many times it paused for a check
+    confirmation: Path | None = None  # the confirmation page's screenshot: the job is submitted
 
 
 @dataclass(frozen=True)
@@ -143,6 +151,7 @@ class Driver:
             return _failed(spec, exc)
         try:
             page.goto(spec.url)
+            _mark(page, spec)
             shots.append(_shot(page, spec.folder / "01-loaded.png"))
             for _ in range(1 + MAX_REFILLS):
                 stuck, paused = yield from self._clear(page)
@@ -158,6 +167,7 @@ class Driver:
                         checks,
                     )
                 audits = fill_form(page, spec.plan)
+                _mark(page, spec)  # (a check may have reloaded the page and cleared its name)
                 shots.append(_shot(page, spec.folder / "02-filled.png"))
                 if self._look(page) is None:
                     break
@@ -183,12 +193,51 @@ class Driver:
                     "empty required: " + ", ".join(empty[:5]) + ("..." if len(empty) > 5 else "")
                 )
             keep_open = self._leave_open
+            if spec.submit and ok:
+                confirmed, why, more = yield from self._submit(page)
+                checks += more
+                if confirmed:
+                    keep_open = False  # a captured confirmation leaves nothing to look at
+                    shots.append(_shot(page, spec.folder / "03-confirmation.png"))
+                    return DriveResult(
+                        spec.key, AttemptStatus.SUBMITTED, tuple(audits), tuple(shots),
+                        None, checks, shots[-1],
+                    )  # fmt: skip
+                keep_open = True  # pressed, but not confirmed: I look at the tab
+                return DriveResult(
+                    spec.key, AttemptStatus.NEEDS_REVIEW, tuple(audits), tuple(shots), why, checks
+                )
             return DriveResult(spec.key, status, tuple(audits), tuple(shots), error, checks)
         except Exception as exc:  # the page, a screenshot, the browser: this job failed
             return _failed(spec, exc, tuple(audits), tuple(shots), checks)
         finally:
             if not keep_open:
                 _close(page)
+
+    def _submit(
+        self, page: FormPage
+    ) -> Generator[Pause, bool | None, tuple[bool, str | None, int]]:
+        """Press Submit and wait for the confirmation page: (True, None, n) when it came, else
+        (False, why, n). A check or an emailed-code step on the way pauses the job for me, as
+        any check does; a page that confirms nothing is not a submission."""
+        page.submit()
+        paused = 0
+        waited = 0.0
+        while waited < SUBMIT_WAIT:
+            page.wait(SUBMIT_POLL)
+            waited += SUBMIT_POLL
+            try:
+                if detect_confirmation(page.signals()):
+                    return True, None, paused
+            except Exception:  # navigating: look again
+                continue
+            challenge = self._look(page)
+            if challenge is not None:
+                paused += 1
+                if not (yield Pause(page, challenge)):
+                    return False, f"human_check: {challenge.kind.value}", paused
+                waited = 0.0
+        return False, "no confirmation page after Submit", paused
 
     def _empty_required(self, page: FormPage) -> list[str]:
         try:
@@ -228,6 +277,11 @@ class Driver:
                 "TortoiseAndHire: a human check is waiting",
                 f"{spec.label} ({pause.challenge.kind.value}) - finish it in the Chrome window.",
             )
+
+
+def _mark(page: FormPage, spec: AttemptSpec) -> None:
+    with contextlib.suppress(Exception):
+        page.mark(f"{TAG_PREFIX}{spec.key}")
 
 
 def _shot(page: FormPage, path: Path) -> Path:

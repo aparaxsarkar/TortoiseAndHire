@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply - Acme Robotics (a made-up page for tests)</title></head>
+<body>
+<h1>Apply for this job</h1>
+<form id="application-form">
+  <label for="email">Email</label><input id="email" type="text" required>
+  <button type="button" id="apply-top">Apply</button>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+// pressing Submit swaps the page for a confirmation, like an ATS does
+document.getElementById('application-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  document.body.innerHTML = '<h1>Thank you for applying.</h1><p>We have received your application.</p>';
+});
+</script></body></html>

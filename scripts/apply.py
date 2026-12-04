@@ -7,7 +7,10 @@
     python -m scripts.apply --lever [--limit 3]   # fill Lever forms for real (fill-and-stop)
     python -m scripts.apply --greenhouse [--limit 3]   # ... and Greenhouse's (roadmap 3.4)
     python -m scripts.apply --ashby [--limit 3]        # ... and Ashby's (roadmap 3.5)
-    python -m scripts.apply --status        # attempts so far, by status
+    python -m scripts.apply --status        # attempts so far, by status; clean runs per ATS
+    python -m scripts.apply --confirm       # capture the confirmation pages of forms you submitted
+    python -m scripts.apply --flag JOB_ID   # a submitted job had a wrong field: not a clean run
+    python -m scripts.apply --lever --auto-submit   # (refused until Lever has 20 clean runs)
 
 The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
 chrome-profile`, outside the repo and any cloud sync) and a debugging port on 127.0.0.1 only;
@@ -51,6 +54,7 @@ from app.applying import (
     PlanField,
     fill_form,
 )
+from app.applying.submission import SubmitPolicy
 from app.browser import ChromeError, ChromeLauncher, MacNotifier, PlaywrightBrowser
 from app.browser.chrome import DEFAULT_PORT
 from app.browser.fixture_server import FixtureServer
@@ -140,7 +144,7 @@ def run_lever(
     args: argparse.Namespace, launcher: ChromeLauncher, private: Path, ats: str = "lever"
 ) -> int:
     """Fill the top forms of one ATS that are fully answered, leave their tabs open."""
-    from app.services.apply import ApplyService
+    from app.services.apply import ApplyService, SubmitRefused
     from app.services.autoapply import AutoApplyService
     from app.services.filling import FillService
 
@@ -158,14 +162,21 @@ def run_lever(
             notifier=MacNotifier(),
             human_check=policy,
             leave_open=True,
+            submit_policy=SubmitPolicy(daily_cap=settings.autosubmit_daily_cap),
+            timezone=settings.timezone,
         )
-        run = AutoApplyService(FillService(loaded), apply).run(
-            ats=ats,
-            limit=args.limit,
-            include_incomplete=args.include_incomplete,
-            job_id=uuid.UUID(args.job) if args.job else None,
-            redo=args.redo,
-        )
+        try:
+            run = AutoApplyService(FillService(loaded), apply).run(
+                ats=ats,
+                limit=args.limit,
+                include_incomplete=args.include_incomplete,
+                job_id=uuid.UUID(args.job) if args.job else None,
+                redo=args.redo,
+                submit=args.auto_submit,
+            )
+        except SubmitRefused as exc:
+            print(f"apply: auto-submit refused - {exc}", file=sys.stderr)
+            return 1
     print(
         f"considered {run.considered}: {run.already_attempted} already attempted, "
         f"{run.incomplete} waiting on an answer, {run.no_link} without a link, "
@@ -181,9 +192,12 @@ def run_lever(
         for audit in result.fields:
             if not audit.verified:
                 print(f"      not done: {audit.label} - {audit.problem}")
-    if run.attempts:
+    if run.capped:
+        print(f"{run.capped} left for you to submit: today's caps would have been passed")
+    if any(r.status.value != "submitted" for _, r in run.attempts):
         print(
-            "The tabs are open in the dedicated Chrome: read each form and press Submit yourself."
+            "The tabs still open are in the dedicated Chrome: read each form and press Submit "
+            "yourself, then run `make apply a=--confirm` to capture the confirmation pages."
         )
     return 0
 
@@ -199,8 +213,26 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
             lambda: PlaywrightBrowser.connect(launcher.endpoint), private_dir=private
         )
         print("attempts:", service.counts() or "none yet")
+        clean = service.clean_runs()
+        needed = SubmitPolicy().clean_needed
+        for ats in ("lever", "greenhouse", "ashby"):
+            have = clean.get(ats, 0)
+            note = "auto-submit earned" if have >= needed else "not earned"
+            print(f"  clean runs, {ats}: {have} of {needed} ({note})")
         for waiting in service.waiting_on_me():
             print(f"  needs you: {waiting.label} - {waiting.reason}\n    {waiting.url}")
+        return 0
+    if args.flag:
+        from app.services.apply import ApplyError, ApplyService
+
+        try:
+            ApplyService(
+                lambda: PlaywrightBrowser.connect(launcher.endpoint), private_dir=private
+            ).flag_wrong(uuid.UUID(args.flag))
+        except ApplyError as exc:
+            print(f"apply: {exc}", file=sys.stderr)
+            return 1
+        print("flagged: that run no longer counts as clean")
         return 0
     try:
         started = launcher.start()
@@ -209,6 +241,15 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 1
     state = "started" if started else "already running"
     print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
+    if args.confirm:
+        from app.services.apply import ApplyService
+
+        with PlaywrightBrowser.connect(launcher.endpoint) as browser:
+            found = ApplyService(lambda: browser, private_dir=private).collect_confirmations()
+        for item in found:
+            print(f"  submitted: {item.label} ({item.verdict or 'auto'})")
+        print(f"{len(found)} confirmation page(s) captured")
+        return 0
     if args.lever or args.greenhouse or args.ashby:
         if args.redo and not args.job:
             print("apply: --redo needs --job JOB_ID", file=sys.stderr)
@@ -289,6 +330,19 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--record", action="store_true", help="with --fixture: log an attempt")
     parser.add_argument("--job", default=None, help="the job an attempt belongs to (--record)")
     parser.add_argument("--status", action="store_true", help="attempts so far, by status")
+    parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="capture the confirmation pages of forms you submitted (open tabs); counts clean runs",
+    )
+    parser.add_argument(
+        "--flag", default=None, metavar="JOB_ID", help="a submitted job had a wrong field"
+    )
+    parser.add_argument(
+        "--auto-submit",
+        action="store_true",
+        help="with --lever / --greenhouse / --ashby: press Submit - only after 20 clean runs",
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--headless", action="store_true", help="no window (tests)")
     args = parser.parse_args()

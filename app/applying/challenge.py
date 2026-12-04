@@ -32,6 +32,7 @@ class ChallengeKind(StrEnum):
     DATADOME = "datadome"
     INTERSTITIAL = "interstitial"  # a "checking your browser" / "just a moment" page
     TEXT = "text"  # the page asks "verify you are human" in words
+    CODE = "security_code"  # the application asks for a code it emailed (Greenhouse, at Submit)
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,17 @@ _ASKS = (
     "please complete the captcha",
     "solve the captcha",
 )
+# the emailed code that some ATSs ask for once Submit is pressed: not a check on whether I am
+# human but a step only I can finish (reading the code from my mail is a later step)
+_CODE_ASKS = (
+    "enter the security code",
+    "security code was sent",
+    "security code has been sent",
+    "paste in the code",
+    "enter the verification code",
+    "verification code we sent",
+    "verification code was sent",
+)
 
 _INTERSTITIAL_TITLES = ("just a moment", "attention required", "one more step")
 
@@ -115,4 +127,6 @@ def detect(signals: PageSignals) -> Challenge | None:
         return Challenge(ChallengeKind.INTERSTITIAL)
     if any(phrase in title or phrase in text for phrase in _ASKS):
         return Challenge(ChallengeKind.TEXT)
+    if any(phrase in text for phrase in _CODE_ASKS):
+        return Challenge(ChallengeKind.CODE)
     return None

@@ -4,7 +4,7 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import ForeignKey, Index, Text, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TIMESTAMP, Uuid
@@ -29,7 +29,10 @@ class ApplyAttempt(Base, TimestampMixin):
     __tablename__ = "apply_attempts"
     __table_args__ = (
         enum_check("status", AttemptStatus, name="attempt_status"),
+        CheckConstraint("submitted_by IN ('me', 'auto')", name="submitted_by"),
+        CheckConstraint("verdict IN ('clean', 'edited', 'wrong')", name="verdict"),
         Index("ix_apply_attempts_job_id", "job_id"),
+        Index("ix_apply_attempts_submitted_at", "submitted_at"),
         Index("ix_apply_attempts_status", "status"),
     )
 
@@ -48,3 +51,13 @@ class ApplyAttempt(Base, TimestampMixin):
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     finished_at: Mapped[dt.datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # submission (roadmap 3.6): when the confirmation page was captured, who pressed Submit
+    # ("me" in fill-and-stop, "auto"), its screenshot, and how the run counts toward the 20
+    # clean ones: "clean" (a filled form submitted as it was), "edited" (I had to change
+    # something), "wrong" (a field was wrong although it verified - I said so)
+    submitted_at: Mapped[dt.datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    submitted_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verdict: Mapped[str | None] = mapped_column(Text, nullable=True)

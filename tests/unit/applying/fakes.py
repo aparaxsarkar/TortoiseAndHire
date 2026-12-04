@@ -17,6 +17,8 @@ class FakePage:
         broken_goto: bool = False,
         blocked: str | None = None,
         blocked_after_fill: str | None = None,
+        confirms: bool = False,
+        code_step: bool = False,
     ) -> None:
         self.values: dict[str, str] = {}
         self.missing = missing or set()  # selectors that aren't on the page: fill raises
@@ -32,6 +34,11 @@ class FakePage:
         self.in_front = 0
         self.required_empty: list[str] = []  # names the page says are still required and empty
         self.reload_on_solve = False  # solving reloads the page: the form comes back empty
+        self.tag = ""  # the name `mark` gave this tab
+        self.submitted = 0  # how many times Submit was pressed
+        self.confirms = confirms  # once Submit is pressed the page says the application is in
+        self.code_step = code_step  # ... but first asks for an emailed code (until `solve`)
+        self.broken_submit = False
 
     def goto(self, url: str) -> None:
         if self.broken_goto:
@@ -56,7 +63,20 @@ class FakePage:
 
     def signals(self) -> PageSignals:
         frames = (FrameInfo(self.blocked, True),) if self.blocked else ()
-        return PageSignals("https://boards.example/job", "Apply", "Apply for this job", frames)
+        text = "Apply for this job"
+        if self.submitted and self.code_step:
+            text = "Enter the security code we emailed you"
+        elif self.submitted and self.confirms:
+            text = "Thank you for applying. We have received your application."
+        return PageSignals("https://boards.example/job", "Apply", text, frames)
+
+    def mark(self, tag: str) -> None:
+        self.tag = tag
+
+    def submit(self) -> None:
+        if self.broken_submit:
+            raise LookupError("0 submit buttons")
+        self.submitted += 1
 
     def bring_to_front(self) -> None:
         self.in_front += 1
@@ -64,6 +84,7 @@ class FakePage:
     def solve(self) -> None:
         """What I do in the tab: the check goes away."""
         self.blocked = None
+        self.code_step = False
         if self.reload_on_solve:
             self.values.clear()
 
@@ -94,6 +115,9 @@ class FakeBrowser:
         self.page = self.pages[0]
         self.broken = broken
         self.opened = 0
+
+    def tabs(self) -> list[tuple[str, FakePage]]:
+        return [(p.tag, p) for p in self.pages if p.tag]
 
     def new_page(self) -> FakePage:
         if self.broken:

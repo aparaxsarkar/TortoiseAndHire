@@ -1,0 +1,117 @@
+"""Submitting (roadmap 3.6): when a page is a confirmation, when auto-submit may go ahead, and
+the driver's Submit step with fake pages."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.applying import (
+    AttemptSpec,
+    AttemptStatus,
+    ChallengeKind,
+    Driver,
+    HumanCheckPolicy,
+    PageSignals,
+    detect,
+)
+from app.applying.submission import (
+    SubmitPolicy,
+    SubmitStats,
+    detect_confirmation,
+    refusal,
+)
+from tests.unit.applying.fakes import FakeBrowser, FakeNotifier, FakePage
+from tests.unit.applying.test_driver import PLAN, Clock
+
+
+def _page(text: str = "", url: str = "https://x.test/form", title: str = "") -> PageSignals:
+    return PageSignals(url, title, text)
+
+
+def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form() -> None:
+    assert detect_confirmation(_page("Thank you for applying. We'll be in touch."))
+    assert detect_confirmation(_page("Your application was successfully submitted."))
+    assert detect_confirmation(_page("", "https://jobs.lever.co/acme/123/thanks"))
+    assert detect_confirmation(_page("", "https://boards.example/acme/jobs/1/confirmation?x=1"))
+    assert not detect_confirmation(_page("Apply for this job. Thank you for your interest."))
+    assert not detect_confirmation(_page("", "https://boards.example/acme/jobs/1"))
+
+
+def test_auto_submit_is_earned_per_ats_and_capped_a_day_and_per_company() -> None:
+    policy = SubmitPolicy(clean_needed=20, daily_cap=10, per_company_cap=3)
+
+    def why(clean: int = 20, today: int = 0, company: int = 0) -> str | None:
+        return refusal(policy, SubmitStats(clean, today, company), "lever")
+
+    assert why() is None
+    assert "19 of 20" in (why(clean=19) or "")
+    assert "cap of 10" in (why(today=10) or "")
+    assert "3 applications to this company" in (why(company=3) or "")
+    assert why(today=9, company=2) is None
+
+
+def test_an_emailed_code_step_is_a_pause_for_me_not_a_robot_check() -> None:
+    found = detect(_page("Enter the security code we emailed you to finish."))
+    assert found is not None and found.kind is ChallengeKind.CODE
+
+
+def _spec(tmp_path: Path, submit: bool = True) -> AttemptSpec:
+    return AttemptSpec(
+        "a", "Acme - Engineer", "file:///f.html", PLAN, tmp_path / "a", submit=submit
+    )
+
+
+def _driver(page: FakePage, clock: Clock, notifier: FakeNotifier | None = None) -> Driver:
+    return Driver(
+        FakeBrowser(page),
+        notifier=notifier,
+        policy=HumanCheckPolicy(wait=60.0, poll=5.0),
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+
+
+def test_a_filled_form_is_submitted_once_its_confirmation_page_is_captured(tmp_path: Path) -> None:
+    page = FakePage(confirms=True)
+    [result] = _driver(page, Clock()).run([_spec(tmp_path)])
+    assert result.status is AttemptStatus.SUBMITTED and page.submitted == 1
+    assert result.confirmation is not None and result.confirmation.name == "03-confirmation.png"
+    assert page.tag == "tah:a"  # the tab carries its attempt, so a later run can find it
+    assert page.closed  # a captured confirmation leaves nothing to look at
+
+
+def test_fill_and_stop_never_presses_submit(tmp_path: Path) -> None:
+    page = FakePage(confirms=True)
+    [result] = _driver(page, Clock()).run([_spec(tmp_path, submit=False)])
+    assert result.status is AttemptStatus.FILLED and page.submitted == 0
+
+
+def test_a_form_with_a_field_that_did_not_verify_is_not_submitted(tmp_path: Path) -> None:
+    page = FakePage(confirms=True, mangled={"#email": "other"})
+    [result] = _driver(page, Clock()).run([_spec(tmp_path)])
+    assert result.status is AttemptStatus.NEEDS_REVIEW and page.submitted == 0
+
+
+def test_pressing_submit_that_confirms_nothing_is_not_a_submission(tmp_path: Path) -> None:
+    page = FakePage(confirms=False)
+    [result] = _driver(page, Clock()).run([_spec(tmp_path)])
+    assert result.status is AttemptStatus.NEEDS_REVIEW
+    assert result.error == "no confirmation page after Submit" and not page.closed
+
+
+def test_an_emailed_code_pauses_the_job_for_me_then_the_confirmation_counts(
+    tmp_path: Path,
+) -> None:
+    page = FakePage(confirms=True, code_step=True)
+    clock = Clock(humans=lambda n: page.solve() if n == 2 else None)  # I type the code
+    notifier = FakeNotifier()
+    [result] = _driver(page, clock, notifier).run([_spec(tmp_path)])
+    assert result.status is AttemptStatus.SUBMITTED and result.human_checks == 1
+    assert notifier.sent and "security_code" in notifier.sent[0][1]
+
+
+def test_a_button_that_is_not_there_is_a_failed_job_not_a_guess(tmp_path: Path) -> None:
+    page = FakePage(confirms=True)
+    page.broken_submit = True
+    [result] = _driver(page, Clock()).run([_spec(tmp_path)])
+    assert result.status is AttemptStatus.FAILED and "LookupError" in (result.error or "")

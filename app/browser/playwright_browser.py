@@ -20,6 +20,8 @@ from playwright.sync_api import Frame, Locator, Page, Playwright, sync_playwrigh
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.applying.challenge import FrameInfo, PageSignals
+from app.applying.driver import TAG_PREFIX
+from app.applying.ports import FormPage
 from app.applying.types import PlanField
 from app.browser.window import raise_chrome
 
@@ -59,6 +61,7 @@ OPTION = ".select__option"
 ASHBY_OPTION = "[role=option]"  # Ashby's dropdown and search results
 ASHBY_YESNO = ".ashby-application-form-input-yesno"
 ASHBY_COMBO = "input[role=combobox]"
+SUBMIT_BUTTON = 'button:text-matches("^\\s*submit( application)?\\s*$", "i")'
 ASHBY_TITLE = ".ashby-application-form-question-title"
 NO_OPTIONS = ".select__menu-notice"  # "No options": what a search that found nothing shows
 SEARCH_SETTLE_MS = 800  # a live search answers each key press: let the last answer arrive
@@ -470,6 +473,15 @@ class PlaywrightFormPage:
         if self._port is not None:
             raise_chrome(self._port)
 
+    def mark(self, tag: str) -> None:
+        self._page.evaluate("t => { window.name = t }", tag)
+
+    def submit(self) -> None:
+        button = self._page.locator(SUBMIT_BUTTON)
+        if button.count() != 1:  # none, or several: not a button to guess between
+            raise LookupError(f"{button.count()} submit buttons")
+        button.first.click()
+
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._page.screenshot(path=str(path), full_page=True)
@@ -507,6 +519,18 @@ class PlaywrightBrowser:
             self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
         )
         return PlaywrightFormPage(context.new_page(), self._port)
+
+    def tabs(self) -> list[tuple[str, FormPage]]:
+        found: list[tuple[str, FormPage]] = []
+        for context in self._browser.contexts:
+            for page in context.pages:
+                try:
+                    name = str(page.evaluate("window.name"))
+                except Exception:  # a tab that is gone or still loading: not one of ours to read
+                    continue
+                if name.startswith(TAG_PREFIX):
+                    found.append((name, PlaywrightFormPage(page, self._port)))
+        return found
 
     def close(self) -> None:
         """Detach; Chrome itself keeps running."""

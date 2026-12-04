@@ -405,6 +405,17 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   answered are filled in the dedicated Chrome, one tab each, every field read back, tabs
   left open, you press Submit. Education History gets your two most recent schools. Ashby's
   invisible reCAPTCHA is checked at Submit: yours for now.
+- **Submitting** (roadmap 3.6) — fill-and-stop stays the way until an ATS has **20 clean
+  runs**. Press Submit on a filled tab yourself, then `make apply a=--confirm`: it finds the
+  tabs that are now confirmation pages, screenshots them, marks the job applied and counts the
+  run - *clean* if the form had filled and verified at once, *edited* if it had been waiting on
+  you. If a submitted form had a wrong field although it verified, `make apply a="--flag
+  JOB_ID"` takes it out of the count. `make apply a=--status` shows each ATS's clean runs.
+  Once an ATS is at 20, `make apply a="--greenhouse --auto-submit --limit 3"` fills and
+  presses Submit by itself on forms where every field verified (otherwise it only fills),
+  waits for the confirmation page, and stops at today's caps (`AUTOSUBMIT_DAILY_CAP`, default
+  10; 3 per company). Before that it refuses and says how far along the ATS is. An emailed
+  security code or a CAPTCHA pauses the job for you.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

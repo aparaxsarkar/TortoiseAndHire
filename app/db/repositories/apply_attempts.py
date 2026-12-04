@@ -56,6 +56,69 @@ class ApplyAttemptRepository:
         attempt.finished_at = finished_at
         self.session.flush()
 
+    def mark_submitted(
+        self,
+        attempt_id: uuid.UUID,
+        *,
+        by: str,
+        verdict: str | None,
+        confirmation: str | None,
+        at: dt.datetime,
+    ) -> None:
+        attempt = self.session.get(ApplyAttempt, attempt_id, populate_existing=True)
+        assert attempt is not None
+        attempt.submitted_at = at
+        attempt.submitted_by = by
+        attempt.confirmation = confirmation
+        attempt.verdict = verdict
+        self.session.flush()
+
+    def set_verdict(self, attempt_id: uuid.UUID, verdict: str) -> None:
+        attempt = self.session.get(ApplyAttempt, attempt_id, populate_existing=True)
+        assert attempt is not None
+        attempt.verdict = verdict
+        self.session.flush()
+
+    def last_submitted(self, job_id: uuid.UUID) -> ApplyAttempt | None:
+        return self.session.scalars(
+            select(ApplyAttempt)
+            .where(ApplyAttempt.job_id == job_id, ApplyAttempt.submitted_at.is_not(None))
+            .order_by(ApplyAttempt.submitted_at.desc())
+            .limit(1)
+        ).first()
+
+    def clean_runs(self) -> dict[str, int]:
+        """ATS -> real runs that were submitted as filled and not flagged wrong (3.6)."""
+        rows = self.session.execute(
+            select(ApplyAttempt.ats, func.count())
+            .where(ApplyAttempt.verdict == "clean")
+            .group_by(ApplyAttempt.ats)
+        ).all()
+        return {ats: int(n) for ats, n in rows}
+
+    def submitted_since(self, since: dt.datetime) -> int:
+        return int(
+            self.session.scalar(select(func.count()).where(ApplyAttempt.submitted_at >= since)) or 0
+        )
+
+    def company_ids(self, job_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
+        rows = self.session.execute(
+            select(Job.id, Job.company_id).where(Job.id.in_(list(job_ids)))
+        ).all()
+        return {row[0]: row[1] for row in rows}
+
+    def company_submitted_since(self, job_id: uuid.UUID, since: dt.datetime) -> int:
+        company = select(Job.company_id).where(Job.id == job_id).scalar_subquery()
+        return int(
+            self.session.scalar(
+                select(func.count())
+                .select_from(ApplyAttempt)
+                .join(Job, Job.id == ApplyAttempt.job_id)
+                .where(Job.company_id == company, ApplyAttempt.submitted_at >= since)
+            )
+            or 0
+        )
+
     def for_job(self, job_id: uuid.UUID) -> list[ApplyAttempt]:
         return list(
             self.session.scalars(

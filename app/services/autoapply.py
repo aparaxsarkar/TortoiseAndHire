@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.repositories.drafts import DraftRepository
 from app.db.session import session_scope
-from app.services.apply import ApplyJob, ApplyService, AttemptResult
+from app.services.apply import ApplyJob, ApplyService, AttemptResult, SubmitRefused
 from app.services.filling import FillService, JobPlan, plan_fields
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
@@ -39,6 +39,7 @@ class Run:
     considered: int = 0
     already_attempted: int = 0
     incomplete: int = 0  # a question nothing can answer yet
+    capped: int = 0  # auto-submit would pass today's caps: filled and left for me instead
     no_link: int = 0
     attempts: list[tuple[JobPlan, AttemptResult]] = field(default_factory=list)
 
@@ -84,11 +85,16 @@ class AutoApplyService:
         include_incomplete: bool = False,
         job_id: uuid.UUID | None = None,
         redo: bool = False,
+        submit: bool = False,
     ) -> Run:
         """`redo` fills a job again although it already has an attempt (a new attempt row;
-        the old one stays as history) - for one job picked with `job_id`, never for a sweep."""
+        the old one stays as history) - for one job picked with `job_id`, never for a sweep.
+        `submit` presses Submit on a form that filled clean, but only for an ATS that has earned
+        it (20 clean runs) and within today's caps - otherwise it raises `SubmitRefused`."""
         if redo and job_id is None:
             raise ValueError("redo needs a job_id")
+        if submit and (why := self._apply.earned(ats)):
+            raise SubmitRefused(why)
         run = Run()
         plans = self._fill.plans(ats=ats)
         if job_id is not None:
@@ -112,8 +118,13 @@ class AutoApplyService:
                 run.no_link += 1
                 continue
             fields, unanswered = plan_fields(plan, self._fill.profile)
+            press = submit
+            if submit and self._apply.submit_refusal(
+                ats, plan.job_id, batch=[p.job_id for p, j in chosen if j.submit]
+            ):
+                press, run.capped = False, run.capped + 1  # filled, left for me to submit
             chosen.append(
-                (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered))
+                (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered, press))
             )
         if chosen:
             results = self._apply.run_batch([job for _, job in chosen])

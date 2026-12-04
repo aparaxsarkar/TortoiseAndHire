@@ -201,6 +201,15 @@ essential functions ... with or without accommodation" is a yes, and "SpaceX Emp
 History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
 US-person jobs stay in: I answer truthfully and may simply be declined.
 
+Submitting (2026-12-04, 3.6), settling what §5 left open: a *clean run* is a real application
+whose form was filled and verified at once (every field read back, no gap) and that I submitted
+as it was; one I had to fix is *edited*, one I flag because a field was wrong although it
+verified is *wrong*; only clean runs count toward an ATS's 20. An application is submitted only
+when its confirmation page is captured (by its words or address, screenshotted, kept in the
+private folder). Auto-submit, once earned, presses Submit only on a form where everything
+verified, never on one with a gap, and stays inside the caps (a daily number, three per
+company). Reading the emailed security code is not part of it yet: that step stays mine.
+
 Work authorization (2026-12-04, said by me): I will need the company's sponsorship, so any
 question whose options include my status (OPT / CPT) gets that option, whether it is a status
 list or a "do you require sponsorship?" with an "I currently have OPT/CPT" choice - a full-time

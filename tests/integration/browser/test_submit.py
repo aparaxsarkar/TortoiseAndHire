@@ -1,0 +1,74 @@
+"""Submitting in a real Chrome (roadmap 3.6), on a made-up page whose Submit shows a confirmation.
+
+Two ways a job becomes submitted: the worker presses Submit (an ATS that earned it), or I do and
+`collect_confirmations` finds the tab - by its name - on the confirmation page.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.applying import PlanField
+from app.browser import ChromeLauncher, PlaywrightBrowser
+from app.browser.fixture_server import FixtureServer
+from app.models import ApplyAttempt
+from app.services.apply import ApplyJob, ApplyService
+from tests.integration.browser.test_fixture_attempt import chrome as chrome  # noqa: F401
+from tests.integration.conftest import SessionFactory
+from tests.integration.services.test_review_service import _job
+
+pytestmark = pytest.mark.browser
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "forms"
+PLAN = [PlanField("email", "Email", "#email", "text", "profile:email", "ada@mail.test")]
+
+
+def test_the_worker_presses_submit_and_the_confirmation_page_is_what_counts(
+    db_session: Session,
+    session_factory: SessionFactory,
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    job = _job(db_session, fit=90, age_days=0)
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        service = ApplyService(
+            lambda: browser, private_dir=tmp_path, session_factory=session_factory
+        )
+        [result] = service.run_batch(
+            [ApplyJob(job, "lever", server.url("submit_like.html"), PLAN, "sde", submit=True)]
+        )
+    assert result.status.value == "submitted" and result.error is None
+    row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
+    assert (row.submitted_by, row.verdict) == ("auto", None)
+    assert row.confirmation and (tmp_path / row.confirmation).stat().st_size > 0
+
+
+def test_a_form_i_submit_myself_is_found_by_its_tab_name_and_captured(
+    db_session: Session,
+    session_factory: SessionFactory,
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    job = _job(db_session, fit=90, age_days=0)
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        service = ApplyService(
+            lambda: browser, private_dir=tmp_path, session_factory=session_factory, leave_open=True
+        )
+        [result] = service.run_batch(
+            [ApplyJob(job, "lever", server.url("submit_like.html"), PLAN, "sde")]
+        )
+        assert result.status.value == "filled"
+        assert service.collect_confirmations() == []  # still the form: nothing to capture
+        [tab] = [
+            p for ctx in browser._browser.contexts for p in ctx.pages if "submit_like" in p.url
+        ]
+        tab.locator("button[type=submit]").click()  # what I do
+        tab.wait_for_selector("text=Thank you for applying")
+        [done] = service.collect_confirmations()
+    assert done.attempt_id == result.id and done.verdict == "clean"
+    row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
+    assert row.status == "submitted" and row.submitted_by == "me"

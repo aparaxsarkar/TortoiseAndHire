@@ -239,3 +239,104 @@ def test_attempts_waiting_on_me_say_why_without_a_value(
     assert waiting[mangled].reason == "didn't verify: email"
     assert waiting[stuck].url == "file:///a.html" and " - " in waiting[stuck].label
     assert SECRET not in str(list(waiting.values()))
+
+
+# --- submitting (roadmap 3.6) -------------------------------------------------------------
+
+
+def _filled(service: ApplyService, job: uuid.UUID, ats: str = "lever", **kw: bool) -> uuid.UUID:
+    return service.run_batch([ApplyJob(job, ats, "file:///f.html", PLAN, "sde", **kw)])[0].id
+
+
+def test_a_form_i_submit_as_filled_counts_clean_one_i_had_to_fix_counts_edited(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    clean_job = _job(db_session, fit=90, age_days=0)
+    clean = _filled(service, clean_job)
+    assert service.record_submission(clean) == "clean"
+    fixed_job = _job(db_session, fit=90, age_days=0)
+    stuck = _service(session_factory, tmp_path, FakeBrowser(FakePage(mangled={"#email": "x"})))
+    waiting = _filled(stuck, fixed_job)  # a field didn't verify: needs me
+    assert service.record_submission(waiting) == "edited"
+    row = _row(db_session, clean)
+    assert (row.submitted_by, row.verdict, row.submitted_at) == ("me", "clean", NOW)
+    assert service.clean_runs() == {"lever": 1}  # only the clean one counts
+    service.flag_wrong(clean_job)  # a field was wrong although it verified
+    assert service.clean_runs() == {}
+    with pytest.raises(ApplyError, match="no submitted attempt"):
+        service.flag_wrong(_job(db_session, fit=90, age_days=0))
+
+
+def test_the_tabs_i_submitted_are_found_by_their_name_and_captured(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    pages = [FakePage(), FakePage()]
+    browser = FakeBrowser(pages=pages)
+    service = ApplyService(
+        lambda: browser,
+        private_dir=tmp_path,
+        session_factory=session_factory,
+        clock=lambda: NOW,
+        leave_open=True,  # fill-and-stop: the tabs wait for me
+    )
+    jobs = [_job(db_session, fit=90, age_days=0) for _ in range(2)]
+    ids = [r.id for r in service.run_batch([ApplyJob(j, "lever", "u", PLAN, "sde") for j in jobs])]
+    assert [p.tag for p in pages] == [f"tah:{i}" for i in ids]  # each tab says whose it is
+    assert service.collect_confirmations() == []  # nobody pressed Submit yet
+    pages[0].submitted, pages[0].confirms = 1, True  # I submitted the first one
+    [done] = service.collect_confirmations()
+    assert done.attempt_id == ids[0] and done.verdict == "clean" and pages[0].closed
+    assert (tmp_path / done.screenshot).exists()
+    assert (
+        _row(db_session, ids[0]).status == "submitted"
+        and _row(db_session, ids[1]).status == "filled"
+    )
+    app = db_session.scalars(select(Application).where(Application.job_id == jobs[0])).one()
+    assert app.applied and not pages[1].closed
+    assert service.collect_confirmations() == []  # captured once, not twice
+
+
+def test_auto_submit_waits_for_the_clean_runs_then_obeys_the_day_and_company_caps(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service = _service(session_factory, tmp_path, FakeBrowser(FakePage(confirms=True)))
+    job = _job(db_session, fit=90, age_days=0)
+    assert "0 of 20" in (service.earned("lever") or "")
+    assert "0 of 20" in (service.submit_refusal("lever", job) or "")
+    for _ in range(20):  # twenty clean runs of mine on other jobs
+        other = _job(db_session, fit=90, age_days=0)
+        service.record_submission(_filled(service, other))
+    assert service.earned("lever") is None
+    assert service.earned("greenhouse")  # earned per ATS: Lever's runs don't count there
+    # 20 submitted today: the daily cap of 10 is passed
+    assert "cap of 10" in (service.submit_refusal("lever", job) or "")
+
+
+def test_a_job_submitted_by_the_worker_is_recorded_with_its_confirmation(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    page = FakePage(confirms=True)
+    service = _service(session_factory, tmp_path, FakeBrowser(page))
+    job = _job(db_session, fit=90, age_days=0)
+    attempt = _filled(service, job, submit=True)
+    row = _row(db_session, attempt)
+    assert (row.status, row.submitted_by, row.verdict) == ("submitted", "auto", None)
+    assert row.confirmation and (tmp_path / row.confirmation).exists()
+    assert service.clean_runs() == {}  # an automatic submission is never counted as a clean run
+    app = db_session.scalars(select(Application).where(Application.job_id == job)).one()
+    assert app.applied and app.updated_via == "autoapply"
+
+
+def test_an_auto_submit_run_is_refused_outright_until_the_ats_has_earned_it(
+    session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    from typing import Any, cast
+
+    from app.services.apply import SubmitRefused
+    from app.services.autoapply import AutoApplyService
+
+    service = _service(session_factory, tmp_path, FakeBrowser())
+    auto = AutoApplyService(cast(Any, None), service, session_factory=session_factory)
+    with pytest.raises(SubmitRefused, match="ashby: 0 of 20 clean runs"):
+        auto.run(ats="ashby", submit=True)  # refused before any plan is even looked at

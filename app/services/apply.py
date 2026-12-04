@@ -25,6 +25,7 @@ show my details) go under the private folder, never the repo. Logs carry ids, ki
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import time
 import uuid
@@ -32,6 +33,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -46,6 +48,13 @@ from app.applying import (
     Notifier,
     PlanField,
     can_move,
+)
+from app.applying.submission import (
+    SubmitPolicy,
+    SubmitStats,
+    Verdict,
+    detect_confirmation,
+    refusal,
 )
 from app.core.errors import TortoiseError
 from app.core.logging import get_logger
@@ -66,6 +75,21 @@ SCREENSHOT_DIR = "apply"  # under the private folder: apply/<attempt id>/01-load
 
 class ApplyError(TortoiseError):
     """An attempt can't do what was asked."""
+
+
+class SubmitRefused(ApplyError):
+    """Auto-submit isn't allowed (yet, or for today): the reason is the message."""
+
+
+@dataclass(frozen=True)
+class Confirmed:
+    """An open tab that turned out to be a confirmation page: the attempt it was, whether it
+    counts as a clean run, and its screenshot (relative to the private folder)."""
+
+    attempt_id: uuid.UUID
+    label: str
+    verdict: str | None
+    screenshot: str
 
 
 @dataclass(frozen=True)
@@ -99,6 +123,7 @@ class ApplyJob:
     plan: Sequence[PlanField]
     resume_key: str | None = None
     unanswered: tuple[FieldAudit, ...] = ()  # questions the plan couldn't answer (3.3c)
+    submit: bool = False  # auto-submit this one (3.6): the caller checked the gate
 
 
 class ApplyService:
@@ -113,6 +138,8 @@ class ApplyService:
         human_check: HumanCheckPolicy | None = None,
         sleep: Callable[[float], None] = time.sleep,
         leave_open: bool = False,
+        submit_policy: SubmitPolicy | None = None,
+        timezone: str | None = None,
     ) -> None:
         self._browser = browser
         self._private_dir = private_dir
@@ -122,6 +149,8 @@ class ApplyService:
         self._human_check = human_check
         self._sleep = sleep
         self._leave_open = leave_open
+        self._submit_policy = submit_policy or SubmitPolicy()
+        self._timezone = timezone  # "today" for the daily caps; None: this machine's own
 
     def run(
         self,
@@ -152,7 +181,9 @@ class ApplyService:
                 attempt_ids[key] = attempt.id
                 folder = self._private_dir / SCREENSHOT_DIR / key
                 folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-                specs.append(AttemptSpec(key, label, job.url, job.plan, folder, job.unanswered))
+                specs.append(
+                    AttemptSpec(key, label, job.url, job.plan, folder, job.unanswered, job.submit)
+                )
         job_of = {str(i): j for i, j in zip(attempt_ids.values(), jobs, strict=True)}
         try:
             browser = self._browser()
@@ -179,7 +210,8 @@ class ApplyService:
         attempt_id = uuid.UUID(result.key)
         shots = tuple(str(p.relative_to(self._private_dir)) for p in result.screenshots)
         with self._session_factory() as session:
-            ApplyAttemptRepository(session).save(
+            repo = ApplyAttemptRepository(session)
+            repo.save(
                 attempt_id,
                 status=DbStatus(result.status.value),
                 fields=[a.as_dict() for a in result.fields],
@@ -187,6 +219,13 @@ class ApplyService:
                 error=result.error,
                 finished_at=self._clock(),
             )
+            if result.status is AttemptStatus.SUBMITTED:  # pressed by the worker, confirmed
+                confirmation = (
+                    str(result.confirmation.relative_to(self._private_dir))
+                    if result.confirmation
+                    else None
+                )
+                self._after_submit(session, attempt_id, by="auto", verdict=None, shot=confirmation)
         log.info(
             "apply.attempt",
             attempt_id=result.key,
@@ -200,14 +239,17 @@ class ApplyService:
         )
         return AttemptResult(attempt_id, result.status, result.fields, shots, result.error)
 
-    def record_submission(self, attempt_id: uuid.UUID) -> None:
-        """The confirmation page was captured: the attempt is `submitted`, the job is applied."""
+    def record_submission(self, attempt_id: uuid.UUID, *, shot: str | None = None) -> str | None:
+        """The confirmation page was captured: the attempt is `submitted` and the job applied.
+        Returns how the run counts: *clean* when the form had been filled and verified at once
+        (I pressed Submit on it as it was), *edited* when it was waiting on me."""
         with self._session_factory() as session:
             repo = ApplyAttemptRepository(session)
             attempt = repo.get(attempt_id)
             if attempt is None:
                 raise ApplyError("no such attempt")
-            if not can_move(AttemptStatus(attempt.status), AttemptStatus.SUBMITTED):
+            before = AttemptStatus(attempt.status)
+            if not can_move(before, AttemptStatus.SUBMITTED):
                 raise ApplyError(f"a {attempt.status} attempt can't become submitted")
             repo.save(
                 attempt_id,
@@ -217,13 +259,100 @@ class ApplyService:
                 error=None,
                 finished_at=self._clock(),
             )
-            write_application(
-                session,
-                attempt.job_id,
-                ApplicationPatch(applied=True),
-                via=UpdatedVia.AUTOAPPLY.value,
+            verdict = (Verdict.CLEAN if before is AttemptStatus.FILLED else Verdict.EDITED).value
+            self._after_submit(session, attempt_id, by="me", verdict=verdict, shot=shot)
+        log.info("apply.submitted", attempt_id=str(attempt_id), by="me", verdict=verdict)
+        return verdict
+
+    def _after_submit(
+        self,
+        session: Session,
+        attempt_id: uuid.UUID,
+        *,
+        by: str,
+        verdict: str | None,
+        shot: str | None,
+    ) -> None:
+        repo = ApplyAttemptRepository(session)
+        repo.mark_submitted(attempt_id, by=by, verdict=verdict, confirmation=shot, at=self._clock())
+        attempt = repo.get(attempt_id)
+        assert attempt is not None
+        write_application(
+            session,
+            attempt.job_id,
+            ApplicationPatch(applied=True),
+            via=UpdatedVia.AUTOAPPLY.value,
+        )
+
+    def collect_confirmations(self) -> list[Confirmed]:
+        """Look at the tabs left open: each one whose page is now a confirmation page (I pressed
+        Submit) is captured - screenshot - and its attempt becomes submitted (3.6). A tab that
+        isn't one is left alone. Needs the dedicated Chrome."""
+        browser = self._browser()
+        found: list[Confirmed] = []
+        for tag, page in browser.tabs():
+            try:
+                attempt_id = uuid.UUID(tag.split(":", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            with self._session_factory() as session:
+                attempt = ApplyAttemptRepository(session).get(attempt_id)
+                label = ReviewRepository(session).job_label(attempt.job_id) if attempt else None
+                waiting = attempt is not None and attempt.status in (
+                    DbStatus.FILLED.value,
+                    DbStatus.NEEDS_REVIEW.value,
+                )
+            if not waiting or label is None:
+                continue
+            try:
+                if not detect_confirmation(page.signals()):
+                    continue
+                shot = self._private_dir / SCREENSHOT_DIR / str(attempt_id) / "03-confirmation.png"
+                page.screenshot(shot)
+            except Exception:  # a tab that went away between looks
+                continue
+            relative = str(shot.relative_to(self._private_dir))
+            verdict = self.record_submission(attempt_id, shot=relative)
+            found.append(Confirmed(attempt_id, label, verdict, relative))
+            with contextlib.suppress(Exception):
+                page.close()
+        return found
+
+    def flag_wrong(self, job_id: uuid.UUID) -> None:
+        """A field was wrong in what I submitted although it verified: that run isn't clean."""
+        with self._session_factory() as session:
+            repo = ApplyAttemptRepository(session)
+            attempt = repo.last_submitted(job_id)
+            if attempt is None:
+                raise ApplyError("that job has no submitted attempt")
+            repo.set_verdict(attempt.id, Verdict.WRONG.value)
+
+    def clean_runs(self) -> dict[str, int]:
+        with self._session_factory() as session:
+            return ApplyAttemptRepository(session).clean_runs()
+
+    def submit_refusal(
+        self, ats: str, job_id: uuid.UUID, *, batch: Sequence[uuid.UUID] = ()
+    ) -> str | None:
+        """Why this job may not be auto-submitted now - or None when it may (3.6). `batch` is
+        the jobs already chosen for this run: they count toward today's caps."""
+        today = _start_of_day(self._clock(), self._timezone)
+        with self._session_factory() as session:
+            repo = ApplyAttemptRepository(session)
+            companies = repo.company_ids([job_id, *batch])
+            same = sum(companies.get(j) == companies.get(job_id) for j in batch)
+            stats = SubmitStats(
+                clean_runs=repo.clean_runs().get(ats, 0),
+                submitted_today=repo.submitted_since(today) + len(batch),
+                company_today=repo.company_submitted_since(job_id, today) + same,
             )
-        log.info("apply.submitted", attempt_id=str(attempt_id))
+        return refusal(self._submit_policy, stats, ats)
+
+    def earned(self, ats: str) -> str | None:
+        """None when this ATS has its clean runs; else how far along it is."""
+        have = self.clean_runs().get(ats, 0)
+        need = self._submit_policy.clean_needed
+        return None if have >= need else f"{ats}: {have} of {need} clean runs - not earned yet"
 
     def attempts(self, job_id: uuid.UUID) -> list[AttemptResult]:
         with self._session_factory() as session:
@@ -248,6 +377,12 @@ class ApplyService:
     def counts(self) -> dict[str, int]:
         with self._session_factory() as session:
             return ApplyAttemptRepository(session).counts()
+
+
+def _start_of_day(now: dt.datetime, timezone: str | None = None) -> dt.datetime:
+    """Midnight, my time, as a moment: "today" for the daily caps."""
+    local = now.astimezone(ZoneInfo(timezone) if timezone else None)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def _reason(error: str | None, fields: list[dict[str, object]]) -> str:

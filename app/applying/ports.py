@@ -40,6 +40,14 @@ class FormPage(Protocol):
     def bring_to_front(self) -> None:
         """Make this tab the one on screen - so a check waiting for me is in front of me."""
 
+    def mark(self, tag: str) -> None:
+        """Name this tab, so a later run can tell which attempt it belongs to (the name survives
+        the page navigating to its confirmation)."""
+
+    def submit(self) -> None:
+        """Press the form's Submit button (3.6) - only ever for an ATS whose auto-submit is
+        earned. Fill-and-stop never calls it."""
+
     def screenshot(self, path: Path) -> None: ...
 
     def close(self) -> None: ...
@@ -48,6 +56,9 @@ class FormPage(Protocol):
 class Browser(Protocol):
     def new_page(self) -> FormPage:
         """A fresh tab - one per job."""
+
+    def tabs(self) -> list[tuple[str, FormPage]]:
+        """The open tabs that `mark` named, as (name, tab)."""
 
 
 class Notifier(Protocol):
