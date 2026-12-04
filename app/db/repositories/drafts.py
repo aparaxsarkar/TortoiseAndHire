@@ -24,7 +24,11 @@ from app.models import (
     SourcePosting,
 )
 
-BOARD_KEY = {"greenhouse": "_board_token", "lever": "_account"}  # where a source keeps its board
+BOARD_KEY = {
+    "greenhouse": "_board_token",
+    "lever": "_account",
+    "ashby": "_board",
+}  # where a source keeps its board
 
 
 @dataclass(frozen=True, slots=True)

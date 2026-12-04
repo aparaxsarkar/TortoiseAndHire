@@ -6,6 +6,7 @@
     python -m scripts.apply --fixture --challenge   # ... on a page with a (made-up) human check
     python -m scripts.apply --lever [--limit 3]   # fill Lever forms for real (fill-and-stop)
     python -m scripts.apply --greenhouse [--limit 3]   # ... and Greenhouse's (roadmap 3.4)
+    python -m scripts.apply --ashby [--limit 3]        # ... and Ashby's (roadmap 3.5)
     python -m scripts.apply --status        # attempts so far, by status
 
 The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
@@ -208,11 +209,16 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 1
     state = "started" if started else "already running"
     print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
-    if args.lever or args.greenhouse:
+    if args.lever or args.greenhouse or args.ashby:
         if args.redo and not args.job:
             print("apply: --redo needs --job JOB_ID", file=sys.stderr)
             return 1
-        return run_lever(args, launcher, private, "greenhouse" if args.greenhouse else "lever")
+        return run_lever(
+            args,
+            launcher,
+            private,
+            "greenhouse" if args.greenhouse else "ashby" if args.ashby else "lever",
+        )
     if not args.fixture:
         return 0
     try:
@@ -269,7 +275,10 @@ def main() -> None:  # pragma: no cover - argument plumbing
         "--greenhouse", action="store_true", help="fill real Greenhouse forms (fill-and-stop)"
     )
     parser.add_argument(
-        "--limit", type=int, default=3, help="with --lever / --greenhouse: how many"
+        "--ashby", action="store_true", help="fill real Ashby forms (fill-and-stop)"
+    )
+    parser.add_argument(
+        "--limit", type=int, default=3, help="with --lever / --greenhouse / --ashby: how many"
     )
     parser.add_argument(
         "--include-incomplete", action="store_true", help="with --lever: also forms with a gap"

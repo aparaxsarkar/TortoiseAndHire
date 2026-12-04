@@ -12,6 +12,7 @@ employer's own question text, never a value.
 from __future__ import annotations
 
 import collections
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
@@ -24,7 +25,10 @@ from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
 from app.drafting.answers import with_name
 from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
+from app.fillers.ashby import education_fields
 from app.fillers.greenhouse import standard_extras
+from app.fillers.mapper import EDUCATION_KEY
+from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
@@ -109,16 +113,37 @@ def _selector(ats: str, key: str) -> str:
     Greenhouse's are their ids (a multi-select's trailing "[]" isn't part of the id)."""
     if ats == GREENHOUSE:
         return f'[id="{key.removesuffix("[]")}"]'
+    if ats == ASHBY:
+        return f'[id="{key}"]'
     escaped = key.replace("\\", "\\\\").replace('"', '\\"')
     return f'[name="{escaped}"]'
 
 
 LEVER_LOCATION_SUGGESTIONS = ".dropdown-location"
 GREENHOUSE = "greenhouse"
+ASHBY = "ashby"
+ASHBY_OPTION = "[role=option]"  # its dropdown and search results
+ASHBY_RESUME_SETTLE = 3.0  # seconds: Ashby reads an uploaded resume and fills fields from it
+# a question's whole block on an Ashby page: where a Yes / No, a dropdown or a group of ticks lives
+_ASHBY_BLOCK = ':is(.ashby-application-form-field-entry, fieldset):has(> label[for="{key}"])'
 GREENHOUSE_RESUME_SETTLE = 2.0  # seconds for the upload to finish
 
 
 def _kind(q: Question, ats: str = "lever") -> FieldKind:
+    if ats == ASHBY:
+        if q.is_file:
+            return "file"
+        if "date" in q.field_types:
+            return "date"
+        if "location" in q.field_types:
+            return "autocomplete"
+        if q.multi:
+            return "picks"
+        if q.options:
+            return "pick"
+        if "textarea" in q.field_types:
+            return "textarea"
+        return "phone" if re.search(r"phone|mobile", q.label, re.I) else "text"
     if ats == GREENHOUSE:
         if q.key in ("resume", "cover_letter") and "input_file" in q.field_types:
             return "file"
@@ -140,6 +165,65 @@ def _kind(q: Question, ats: str = "lever") -> FieldKind:
     return "textarea" if "textarea" in q.field_types else "text"
 
 
+def us_date(text: str) -> str:
+    """A date as a person types it into Ashby's date box (MM/DD/YYYY): the profile's
+    "2027-05-17" or "2027-05" (the 1st) or "May 2027"; text that isn't a date stays as it is."""
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text.strip()):
+        return f"{int(m[2]):02d}/{int(m[3]):02d}/{m[1]}"
+    ym = year_month(text)
+    if ym and ym[1]:
+        return f"{ym[1]:02d}/01/{ym[0]}"
+    return text
+
+
+def _ashby_fields(
+    q: Question, d: Decision, profile: Profile | None, settle: float
+) -> list[PlanField]:
+    """One question's fields on an Ashby page. Education History is a set of boxes, written
+    entry by entry; everything else is one field found by the question's own id."""
+    if q.key == EDUCATION_KEY:
+        return [
+            PlanField(
+                extra.key,
+                extra.label,
+                selector,
+                extra.kind,
+                extra.source,
+                extra.value,
+                alternatives=extra.alternatives,
+                search=extra.search,
+                searches=extra.searches,
+                suggestions=ASHBY_OPTION if extra.kind == "combobox" else "",
+                optional=True,
+                reveal=extra.reveal,
+                base=extra.base,
+            )
+            for selector, extra in (education_fields(profile) if profile else [])
+        ]
+    kind = _kind(q, ASHBY)
+    selector = (
+        _ASHBY_BLOCK.format(key=q.key)
+        if kind in ("pick", "picks")
+        else f'{_ASHBY_BLOCK.format(key=q.key)} input[role="combobox"]'
+        if kind == "autocomplete"
+        else f"{_ASHBY_BLOCK.format(key=q.key)} input.ashby-application-form-input-date"
+        if kind == "date"
+        else _selector(ASHBY, q.key)
+    )
+    return [
+        PlanField(
+            q.key,
+            q.label[:90],
+            selector,
+            kind,
+            d.source,
+            us_date(d.value) if kind == "date" else d.value,
+            settle=settle if q.key == "_systemfield_resume" else 0.0,
+            suggestions=ASHBY_OPTION if kind == "autocomplete" else "",
+        )
+    ]
+
+
 def plan_fields(
     plan: JobPlan, profile: Profile | None = None
 ) -> tuple[list[PlanField], tuple[FieldAudit, ...]]:
@@ -148,9 +232,13 @@ def plan_fields(
     the page's standard extras (city, self-identification) follow when a profile is given."""
     fields: list[PlanField] = []
     unanswered: list[FieldAudit] = []
-    settle = GREENHOUSE_RESUME_SETTLE if plan.ats == GREENHOUSE else RESUME_SETTLE
+    settle = {GREENHOUSE: GREENHOUSE_RESUME_SETTLE, ASHBY: ASHBY_RESUME_SETTLE}.get(
+        plan.ats, RESUME_SETTLE
+    )
     for q, d in zip(plan.questions, plan.decisions, strict=True):
-        if d.outcome is Outcome.FILL:
+        if d.outcome is Outcome.FILL and plan.ats == ASHBY:
+            fields.extend(_ashby_fields(q, d, profile, settle))
+        elif d.outcome is Outcome.FILL:
             fields.append(
                 PlanField(
                     q.key,

@@ -25,7 +25,9 @@ from typing import Any, Literal
 # is the option's text ("comboboxes" joins several with a newline); `alternatives` are other
 # wordings of the same answer, tried in order when the page's options don't carry `value`;
 # `search` is text typed first when the options come from a search (a city). "phone" is a phone
-# box that reformats what is typed: compared by its digits.
+# box that reformats what is typed: compared by its digits. "pick" / "picks" are Ashby's one /
+# several answers to a question, the control (Yes / No buttons, a dropdown, radios, ticks)
+# found on the page; the value is the option's text. "date" is typed, month / day / year.
 FieldKind = Literal[
     "text",
     "textarea",
@@ -38,6 +40,9 @@ FieldKind = Literal[
     "combobox",
     "comboboxes",
     "phone",
+    "pick",
+    "picks",
+    "date",
 ]
 
 
@@ -155,12 +160,12 @@ def verify(plan: PlanField, got: str | None) -> bool:
         return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
     if plan.kind == "phone":
         return _digits(got) == _digits(plan.value) and bool(_digits(got))
-    if plan.kind == "combobox":
+    if plan.kind in ("combobox", "pick"):
         shown = _squash(got).lower()
         wanted = [_squash(w).lower() for w in (plan.value, *plan.alternatives) if w.strip()]
         # the option the page offers may add words to ours ("Bachelor's" -> "Bachelor's Degree")
         return bool(shown) and any(shown == w or shown.startswith(w + " ") for w in wanted)
-    if plan.kind == "comboboxes":
+    if plan.kind in ("comboboxes", "picks"):
         want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
         return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want
     if plan.kind == "autocomplete":

@@ -37,6 +37,7 @@ from app.profile import ProfileError, load_profile
 from app.profile.resume_text import area_resumes, load_notes
 from app.services.drafting import DraftPlan, DraftReport, DraftService, FetchReport
 from app.services.llm import build_llm_client
+from app.sources.ashby import AshbySource
 from app.sources.greenhouse import GreenhouseSource
 from app.sources.lever import LeverSource
 
@@ -122,7 +123,11 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
         service = DraftService(
             resumes,
             client,
-            form_sources={"greenhouse": GreenhouseSource, "lever": LeverSource},
+            form_sources={
+                "greenhouse": GreenhouseSource,
+                "lever": LeverSource,
+                "ashby": AshbySource,
+            },
             notes=load_notes(loaded),
             optional_cover_letters=args.cover_letters,
         )
@@ -162,7 +167,7 @@ def main() -> None:  # pragma: no cover - argument plumbing
         "--fetch",
         type=int,
         default=100,
-        help="read at most this many new forms per ATS (Greenhouse, Lever)",
+        help="read at most this many new forms per ATS (Greenhouse, Lever, Ashby)",
     )
     parser.add_argument("--limit", type=int, default=10, help="draft at most this many postings")
     parser.add_argument("--plan", action="store_true", help="say what drafting would do; no AI")

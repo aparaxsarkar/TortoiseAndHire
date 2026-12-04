@@ -23,7 +23,7 @@ from app.services.filling import FillService, reasons, summary
 
 def main() -> None:  # pragma: no cover - profile and DB
     parser = argparse.ArgumentParser(description="What the filler would do with the stored forms.")
-    parser.add_argument("--ats", default=None, help="only this ATS (lever, greenhouse)")
+    parser.add_argument("--ats", default=None, help="only this ATS (lever, greenhouse, ashby)")
     parser.add_argument("--top", type=int, default=25, help="how many review reasons to list")
     args = parser.parse_args()
     configure_logging(get_settings())

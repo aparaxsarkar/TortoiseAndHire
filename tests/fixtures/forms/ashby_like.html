@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Acme Robotics - Software Engineer Intern (a made-up Ashby-shaped page for tests)</title></head>
+<body>
+<form id="application-form" onsubmit="return false">
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_name">Legal Name</label>
+  <input type="text" id="_systemfield_name" name="_systemfield_name" class="ashby-application-form-input-text" required></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_email">Email</label>
+  <input type="email" id="_systemfield_email" name="_systemfield_email" class="ashby-application-form-input-text" required></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="u-phone">Phone Number</label>
+  <input type="tel" id="u-phone" name="u-phone" class="ashby-application-form-input-text" required></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_resume">Resume</label>
+  <input type="file" id="_systemfield_resume"><span id="resume-name"></span></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_location">Where are you currently located?</label>
+  <div><input class="ashby-application-form-input-autocomplete" role="combobox" placeholder="Start typing..."><button type="button">v</button></div></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="u-date">When can you start?</label>
+  <div><input type="text" class="ashby-application-form-input-date" placeholder="Pick date..."></div></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="u-auth">Are you authorized to work in the US?</label>
+  <div class="ashby-application-form-input-yesno"><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button><input type="checkbox" name="u-auth"></div></div>
+<fieldset><label class="ashby-application-form-question-title" for="u-field">Field of study</label>
+  <div><input class="ashby-application-form-input-autocomplete" role="combobox" placeholder="Start typing..."><button type="button">v</button></div></fieldset>
+<fieldset class="ashby-application-form-input-checkbox-group"><label class="ashby-application-form-question-title" for="u-langs">Which languages have you used?</label>
+  <div id="langs"></div></fieldset>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="u-essay">Why us?</label>
+  <textarea id="u-essay" name="u-essay" class="ashby-application-form-input-textarea"></textarea></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_education_history">Education History</label>
+  <div id="edu-entries"></div>
+  <button type="button" class="ashby-application-form-input-education-add">+ Add Education</button></div>
+<button type="submit">Submit Application</button>
+</form>
+<script>
+// a results list under a combobox: [role=option] rows, a school's with its country on the next line
+function listFor(input, rows) {
+  var old = document.getElementById('list-' + input.dataset.n); if (old) old.remove();
+  var ul = document.createElement('div'); ul.id = 'list-' + input.dataset.n;
+  rows.forEach(function (text) {
+    var o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = text; o.style.whiteSpace = 'pre-line';
+    o.addEventListener('mousedown', function (e) { e.preventDefault(); input.value = text.split('\n')[0]; ul.remove(); });
+    ul.appendChild(o);
+  });
+  input.parentElement.appendChild(ul);
+}
+var n = 0;
+function combo(input, source, opts) {  // opts.search: results by typing; else the arrow shows all
+  input.dataset.n = ++n;
+  if (opts.search) {
+    input.addEventListener('input', function () {
+      setTimeout(function () { var r = opts.search(input.value); if (r.length) listFor(input, r); else { var o = document.getElementById('list-' + input.dataset.n); if (o) o.remove(); } }, 200);
+    });
+    input.addEventListener('blur', function () { setTimeout(function () { var o = document.getElementById('list-' + input.dataset.n); if (o) o.remove(); }, 100); });
+  }
+  var arrow = input.nextElementSibling;
+  if (arrow && opts.all) arrow.addEventListener('click', function () { listFor(input, opts.all); });
+}
+var boxes = document.querySelectorAll('input[role=combobox]');
+combo(boxes[0], null, {search: function (t) { var city = t.split(',')[0]; return t.length > 2 ? [city + ', New Jersey, United States', city + ', Ontario, Canada'] : []; }});
+combo(boxes[1], null, {all: ['STEM (Science, Technology)', 'Business', 'Other']});
+// yes / no buttons
+document.querySelectorAll('.ashby-application-form-input-yesno-option').forEach(function (b) {
+  b.addEventListener('click', function () {
+    b.parentElement.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+  });
+});
+// a group of ticks: each box has its own label
+['Python', 'Rust', 'Go'].forEach(function (name, i) {
+  var d = document.createElement('div'); d.className = 'ashby-application-form-input-checkbox-group-option';
+  d.innerHTML = '<input type="checkbox" id="lang-' + i + '" style="position:absolute;opacity:0"><label for="lang-' + i + '"></label>';
+  d.querySelector('label').textContent = name; document.getElementById('langs').appendChild(d);
+});
+// the resume: once attached the name is shown beside the input (and the input is emptied)
+document.getElementById('_systemfield_resume').addEventListener('change', function (e) {
+  document.getElementById('resume-name').textContent = e.target.files[0].name;
+});
+// education entries: school search (name, country), degree, field, four selects, "still a student"
+var MONTHS = ['Month...','January','February','March','April','May','June','July','August','September','October','November','December'];
+function addEntry() {
+  var e = document.createElement('div'); e.className = 'ashby-application-form-input-education-entry';
+  var years = ['Year...']; for (var y = 2030; y >= 2010; y--) years.push(String(y));
+  function sel(list) { return '<select>' + list.map(function (x) { return '<option>' + x + '</option>'; }).join('') + '</select>'; }
+  e.innerHTML = '<div><input class="ashby-application-form-input-autocomplete" role="combobox" placeholder="Search schools..."><button type="button">v</button></div>' +
+    '<input id="_systemfield_education_history-degree" type="text" placeholder="e.g. Bachelor of Science">' +
+    '<input id="_systemfield_education_history-major" type="text" placeholder="e.g. Computer Science">' +
+    sel(MONTHS) + sel(years) + sel(MONTHS) + sel(years) +
+    '<input id="_systemfield_education_history-isCurrent" type="checkbox">';
+  document.getElementById('edu-entries').appendChild(e);
+  combo(e.querySelector('input[role=combobox]'), null, {search: function (t) {
+    return /^example state/i.test(t) ? ['Example State University\nUnited States\nexample.edu', 'Example State Tech\nUnited States\nest.edu'] : [];
+  }});
+}
+document.querySelector('.ashby-application-form-input-education-add').addEventListener('click', addEntry);
+addEntry();
+</script></body></html>

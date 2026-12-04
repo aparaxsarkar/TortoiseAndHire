@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from app.fillers.mapper import _STATES  # state name -> abbreviation
+from app.fillers.mapper import state_name
 from app.fillers.options import month_name, year_month
 from app.profile.model import Profile
 
@@ -60,7 +60,7 @@ _DECLINE = (
 class Extra:
     key: str  # the element's id on the page
     label: str
-    kind: Literal["combobox", "text", "checkbox"]
+    kind: Literal["combobox", "text", "checkbox", "select"]
     source: str
     value: str = field(repr=False)
     alternatives: tuple[str, ...] = field(default=(), repr=False)
@@ -69,18 +69,6 @@ class Extra:
     base: str = ""  # the same field in the first entry: a form without it doesn't ask for this
     fallback: str = ""  # what to search for when the first search found nothing ("Other")
     searches: tuple[str, ...] = field(default=(), repr=False)  # other names to search for first
-
-
-def _state_name(profile: Profile) -> str | None:
-    """The state spelled out ("New Jersey"), from whichever form the profile holds it in."""
-    by_abbr = {abbr.lower(): name.title() for name, abbr in _STATES.items()}
-    for state in profile.personal.address.state or []:
-        s = state.strip()
-        if s.lower() in _STATES:
-            return s.title()
-        if s.lower() in by_abbr:
-            return by_abbr[s.lower()]
-    return None
 
 
 def _yes_no(truth: object, yes: tuple[str, ...], no: tuple[str, ...]) -> tuple[str, ...]:
@@ -170,7 +158,7 @@ def employment_and_education(profile: Profile) -> list[Extra]:
 def standard_extras(profile: Profile) -> list[Extra]:
     out: list[Extra] = employment_and_education(profile)
     a = profile.personal.address
-    state = _state_name(profile)
+    state = state_name(profile)
     if a.city and state and (a.country or US).lower().replace(".", " ").strip() in _US_NAMES | {""}:
         out.append(
             Extra(

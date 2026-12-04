@@ -29,7 +29,9 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 LEVER = "lever"
 GREENHOUSE = "greenhouse"
+ASHBY = "ashby"
 GREENHOUSE_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io")
+ASHBY_HOSTS = ("jobs.ashbyhq.com",)
 
 
 @dataclass
@@ -47,6 +49,13 @@ def _apply_url(ats: str, payload: dict[str, object]) -> str | None:
         # (a company's own careers site may wrap it differently)
         page = str(payload.get("absolute_url") or "")
         return page if urlparse(page).hostname in GREENHOUSE_HOSTS else None
+    if ats == ASHBY:
+        # the form is the posting's own page with "/application" after it
+        job_page = str(payload.get("jobUrl") or "")
+        form = str(
+            payload.get("applyUrl") or (f"{job_page.rstrip('/')}/application" if job_page else "")
+        )
+        return form if urlparse(form).hostname in ASHBY_HOSTS else None
     if ats == LEVER:
         link = payload.get("applyUrl") or (
             f"{payload['hostedUrl']}/apply" if payload.get("hostedUrl") else None

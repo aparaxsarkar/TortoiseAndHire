@@ -9,6 +9,7 @@ back from the element, so `verify` checks what the page really holds.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -55,7 +56,13 @@ _COMBO_MULTI = (
     " ?? [])].map(n => n.innerText)"
 )
 OPTION = ".select__option"
+ASHBY_OPTION = "[role=option]"  # Ashby's dropdown and search results
+ASHBY_YESNO = ".ashby-application-form-input-yesno"
+ASHBY_COMBO = "input[role=combobox]"
+ASHBY_TITLE = ".ashby-application-form-question-title"
 NO_OPTIONS = ".select__menu-notice"  # "No options": what a search that found nothing shows
+SEARCH_SETTLE_MS = 800  # a live search answers each key press: let the last answer arrive
+SETTLE_TRIES = 20  # x 100 ms: how long a picked option may take to show in its box
 SEARCH_RETRY_MS = 4_000  # how long a second or third search is given to show options
 SEARCH_GRACE_MS = 1_500  # how long a search that shows "No options" may still be loading
 MAX_ENTRIES = 5  # most "add another" presses for one field
@@ -94,6 +101,11 @@ def pick_option(texts: list[str], wanted: list[str]) -> int | None:
         if len(hits) == 1:
             return hits[0]
     return None
+
+
+def _names(texts: list[str]) -> list[str]:
+    """An option's name: its first line (a school's result also shows its country and site)."""
+    return [t.split("\n")[0] for t in texts]
 
 
 def _on_screen(frame: Frame) -> bool:
@@ -171,32 +183,50 @@ class PlaywrightFormPage:
         texts = items.all_inner_texts()
         wanted = next((i for i, t in enumerate(texts) if t.strip().lower().startswith(place)), 0)
         items.nth(wanted).click()
+        self._await_value(box, texts[wanted].split("\n")[0])
+
+    def _option_selector(self, plan: PlanField) -> str:
+        return plan.suggestions or OPTION  # `suggestions`: another page's option elements
 
     def _open_combobox(self, plan: PlanField) -> Locator:
         box = self._page.locator(plan.selector).first
-        box.click()
+        toggle = box.locator("xpath=following-sibling::button")
+        if plan.suggestions and not plan.search and toggle.count():
+            toggle.click()  # Ashby's list opens from its arrow, not from a click in the box
+        else:
+            box.click()
         typed = plan.search
         if typed:  # options that come from a search: type like a person, then wait
             box.press_sequentially(typed, delay=60)
+        options = self._option_selector(plan)
         # a plain dropdown shows "No options" until its list arrives, so only a search - whose
         # answer can truly be "nothing" - may end on the notice
-        self._page.locator(f"{OPTION}, {NO_OPTIONS}" if typed else OPTION).first.wait_for(
-            state="visible", timeout=TIMEOUT_MS
-        )
-        if typed and self._page.locator(OPTION).count() == 0:
+        try:
+            self._page.locator(f"{options}, {NO_OPTIONS}" if typed else options).first.wait_for(
+                state="visible", timeout=TIMEOUT_MS
+            )
+        except PlaywrightTimeoutError:
+            if not (typed and plan.suggestions):
+                raise  # (Ashby shows nothing at all for a search with no results)
+        if typed and plan.suggestions:
+            self._page.wait_for_timeout(SEARCH_SETTLE_MS)
+        if typed and self._page.locator(options).count() == 0:
             self._page.wait_for_timeout(SEARCH_GRACE_MS)  # results may still be on their way
         return box
 
-    def _search_again(self, box: Locator, text: str) -> list[str]:
+    def _search_again(self, plan: PlanField, box: Locator, text: str) -> list[str]:
         """Clear the box, search for `text`, and say what options came up (none: an empty list)."""
         box.press("ControlOrMeta+a")
         box.press("Backspace")
         box.press_sequentially(text, delay=60)
+        options = self._page.locator(self._option_selector(plan))
         try:  # the notice of the last search may still be up: wait for real options
-            self._page.locator(OPTION).first.wait_for(state="visible", timeout=SEARCH_RETRY_MS)
+            options.first.wait_for(state="visible", timeout=SEARCH_RETRY_MS)
         except PlaywrightTimeoutError:
             return []
-        return self._page.locator(OPTION).all_inner_texts()
+        if plan.suggestions:
+            self._page.wait_for_timeout(SEARCH_SETTLE_MS)
+        return _names(options.all_inner_texts())
 
     def _combobox(self, plan: PlanField) -> None:
         """Open the dropdown, pick the option that says the answer, never a near miss. A search
@@ -204,26 +234,114 @@ class PlaywrightFormPage:
         and last with its `fallback` ("Other")."""
         wanted = [plan.value, *plan.alternatives]
         box = self._open_combobox(plan)
-        items = self._page.locator(OPTION)
-        found = pick_option(items.all_inner_texts(), wanted)
+        items = self._page.locator(self._option_selector(plan))
+        found = pick_option(_names(items.all_inner_texts()), wanted)
         for text in (*plan.searches, plan.fallback):
             if found is not None or not text:
                 continue
-            texts = self._search_again(box, text)
+            texts = self._search_again(plan, box, text)
             found = pick_option(
                 texts, [plan.fallback, *wanted] if text == plan.fallback else wanted
             )
         if found is None:
             box.press("Escape")
             raise LookupError("no such option")
+        name = _names(items.all_inner_texts())[found]
         items.nth(found).click()
+        if plan.suggestions:
+            self._await_value(box, name)
+
+    def _await_value(self, box: Locator, shown: str) -> None:
+        """Wait (a moment) for a box to show what was picked: some pages write it a beat after
+        the click, and a read at once would see the search text instead."""
+        for _ in range(SETTLE_TRIES):
+            if box.input_value().strip() == shown.strip():
+                return
+            self._page.wait_for_timeout(100)
+
+    # -- Ashby's answers: the control is whatever the question turned out to be --------------
+
+    def _pick(self, plan: PlanField) -> None:
+        """One answer: Yes / No buttons, a dropdown, or radio buttons - found in the question's
+        own block. The option is the one that says the answer, never a near miss."""
+        block = self._page.locator(plan.selector).first
+        wanted = [plan.value, *plan.alternatives]
+        if block.locator(ASHBY_YESNO).count():
+            buttons = block.locator(f"{ASHBY_YESNO} button")
+            found = pick_option(buttons.all_inner_texts(), wanted)
+            if found is None:
+                raise LookupError("no such option")
+            buttons.nth(found).click()
+        elif block.locator(ASHBY_COMBO).count():
+            self._combobox(
+                replace(
+                    plan,
+                    kind="combobox",
+                    selector=f"{plan.selector} {ASHBY_COMBO}",
+                    suggestions=ASHBY_OPTION,
+                )
+            )
+        else:
+            labels = block.locator(f"label:not({ASHBY_TITLE})")
+            found = pick_option(labels.all_inner_texts(), wanted)
+            if found is None:
+                raise LookupError("no such option")
+            labels.nth(found).click()
+
+    def _picks(self, plan: PlanField) -> None:
+        """Exactly the wanted boxes of a group of ticks, the others not."""
+        block = self._page.locator(plan.selector).first
+        wanted = [v for v in plan.value.split("\n") if v.strip()]
+        boxes = block.locator("input[type=checkbox]")
+        names = [self._box_name(boxes.nth(i)) for i in range(boxes.count())]
+        chosen = {pick_option(names, [w]) for w in wanted}
+        if None in chosen:
+            raise LookupError("no such option")
+        for i in range(boxes.count()):
+            if boxes.nth(i).is_checked() != (i in chosen):
+                boxes.nth(i).evaluate(
+                    "el => (el.labels && el.labels[0] ? el.labels[0] : el).click()"
+                )
+
+    @staticmethod
+    def _box_name(box: Locator) -> str:
+        return str(
+            box.evaluate("el => (el.labels && el.labels[0] ? el.labels[0].innerText : el.name)")
+        )
+
+    def _read_pick(self, plan: PlanField) -> str | None:
+        block = self._page.locator(plan.selector).first
+        if block.count() == 0:
+            return None
+        if block.locator(ASHBY_YESNO).count():
+            pressed = block.locator(f"{ASHBY_YESNO} button[aria-pressed=true]")
+            return pressed.first.inner_text().strip() if pressed.count() else ""
+        if block.locator(ASHBY_COMBO).count():
+            return block.locator(ASHBY_COMBO).first.input_value()
+        checked = block.locator("input:checked")
+        return self._box_name(checked.first).strip() if checked.count() else ""
+
+    def _read_picks(self, plan: PlanField) -> str | None:
+        block = self._page.locator(plan.selector).first
+        if block.count() == 0:
+            return None
+        boxes = block.locator("input[type=checkbox]:checked")
+        return "\n".join(self._box_name(boxes.nth(i)).strip() for i in range(boxes.count()))
+
+    def _type_date(self, plan: PlanField) -> None:
+        """Type the date like a person and leave the box (Tab, never Enter: Enter would submit)."""
+        box = self._page.locator(plan.selector).first
+        box.click()
+        box.press("ControlOrMeta+a")
+        box.press_sequentially(plan.value, delay=40)
+        box.press("Tab")
 
     def _comboboxes(self, plan: PlanField) -> None:
         """Several options of a multi-select dropdown, one after the other."""
         for value in (v for v in plan.value.split("\n") if v.strip()):
             box = self._open_combobox(plan)
             items = self._page.locator(OPTION)
-            found = pick_option(items.all_inner_texts(), [value])
+            found = pick_option(_names(items.all_inner_texts()), [value])
             if found is None:
                 box.press("Escape")
                 raise LookupError("no such option")
@@ -251,6 +369,12 @@ class PlaywrightFormPage:
 
     def fill(self, plan: PlanField) -> None:
         self._reveal(plan)
+        if plan.kind == "pick":
+            return self._pick(plan)
+        if plan.kind == "picks":
+            return self._picks(plan)
+        if plan.kind == "date":
+            return self._type_date(plan)
         if plan.kind == "combobox":
             return self._combobox(plan)
         if plan.kind == "comboboxes":
@@ -275,6 +399,10 @@ class PlaywrightFormPage:
             loc.set_input_files(plan.value)
 
     def read_back(self, plan: PlanField) -> str | None:
+        if plan.kind == "pick":
+            return self._read_pick(plan)
+        if plan.kind == "picks":
+            return self._read_picks(plan)
         if plan.kind in ("choice", "choices"):
             return self._read_choice(plan)
         if plan.kind in ("combobox", "comboboxes"):
@@ -282,6 +410,8 @@ class PlaywrightFormPage:
             if box.count() == 0:
                 return None
             if plan.kind == "combobox":
+                if plan.suggestions:  # Ashby: the box itself shows the choice
+                    return box.input_value()
                 return str(box.evaluate(_COMBO_SINGLE))
             return "\n".join(str(t) for t in box.evaluate(_COMBO_MULTI))
         loc = self._page.locator(plan.selector).first
@@ -289,7 +419,7 @@ class PlaywrightFormPage:
             return self._read_file(loc, plan)
         if loc.count() == 0:
             return None
-        if plan.kind in ("text", "textarea", "autocomplete", "phone"):
+        if plan.kind in ("text", "textarea", "autocomplete", "phone", "date"):
             return loc.input_value()
         if plan.kind == "select":
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))

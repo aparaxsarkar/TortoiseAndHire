@@ -124,6 +124,40 @@ _SEASONS = {  # month -> the season a form may call it (graduation "Spring 2027"
 }  # fmt: skip
 
 
+_DAY_MONTH = re.compile(r"([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b,?\s+(\d{4})", re.I)
+
+
+def dated_options(options: Sequence[str]) -> list[tuple[tuple[int, int, int], str]] | None:
+    """Options that are each a day ("Monday, June 7th, 2027"), as (year, month, day) - None
+    unless every option is one."""
+    out: list[tuple[tuple[int, int, int], str]] = []
+    for option in options:
+        m = _DAY_MONTH.search(option)
+        month = next(
+            (
+                i
+                for i, name in enumerate(_MONTHS, 1)
+                if m and m.group(1).lower() in (name, name[:3])
+            ),
+            None,
+        )
+        if not m or month is None:
+            return None
+        out.append(((int(m.group(3)), month, int(m.group(2))), option))
+    return sorted(out) or None
+
+
+def first_day_from(options: Sequence[str], when: tuple[int, int | None]) -> str | None:
+    """Of options that are days, the earliest one in or after the month I can start - else the
+    latest (the closest to my date): availability is never a reason to leave a question empty."""
+    days = dated_options(options)
+    if not days:
+        return None
+    year, month = when
+    after = [o for (y, m, _), o in days if (y, m) >= (year, month or 1)]
+    return after[0] if after else days[-1][1]
+
+
 def date_option(options: Sequence[str], when: tuple[int, int | None]) -> str | None:
     """The option naming that year and month ("May 2027"), else its season ("Spring 2027"),
     else - when the options only have years - the year. None when none is clear."""

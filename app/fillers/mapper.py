@@ -29,6 +29,7 @@ from app.fillers.options import (
     choose_containing,
     date_option,
     decline_option,
+    first_day_from,
     month_name,
     negate_option,
     norm,
@@ -176,6 +177,7 @@ _TRUTHFUL = re.compile(r"\bcertif\w*\b.*\b(true|accurate|complete|correct|18)\b"
 # said yes to by me, 2026-12-03/04: interview recording / transcription, arbitration, at-will,
 # and "I meet the required qualifications" (even where it isn't true: they can decline me)
 _AGREED_TOPICS = re.compile(
+    r"acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b|"
     r"record(ed|ing)|transcription|transcribe|notetaker|arbitrat|at will|safe sender|"
     r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
     r"have read.*export control"
@@ -188,6 +190,7 @@ _PROCESSING = re.compile(
 
 @rule(
     r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
+    r"|acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b"
     r"|\bconsent\b|privacy (notice|policy)|terms (of|and)|ai notetaker|data protection"
     r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
     r"|\bcertif(y|ies|ying)\b|arbitrat|at will|transcription|transcribe|notetaker|safe sender"
@@ -214,7 +217,7 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     return _review(q, "an attestation or consent: add a standing answer in the profile")
 
 
-@rule(r"\b(at least|over|older than) 18\b|\b18 (years|yrs)\b|\b18 or (older|over)\b")
+@rule(r"\b(at least|over|older than) (the age of )?18\b|\b18 (years|yrs)\b|\b18 or (older|over)\b")
 def _adult(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "rule:adult", True)
 
@@ -334,7 +337,8 @@ def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
 
 
 @rule(
-    r"authori[sz]ed to work|eligible to work|right to work|legally (able|allowed|authori)"
+    r"authori[sz]ed to work|authori[sz]ation to work|eligible to work|right to work"
+    r"|legally (able|allowed|authori)"
     r"|work authori[sz]ation|permitted to work|legal right|authori[sz]ed to be employed"
 )
 def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -343,6 +347,19 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
     if (note := _status_note(q, c, label)) is not None:
         return note
     wa = c.profile.work_authorization
+    if len(q.options) >= 3 and any(re.search(r"\bopt\b|\bcpt\b", norm(o)) for o in q.options):
+        # a list of visa statuses: an internship is worked under CPT, a job under OPT
+        # (never "STEM OPT": I am not on it yet)
+        wanted = [r"\bcpt\b"] if c.internship and wa.requires_cpt else []
+        wanted += [
+            r"^(i )?(currently )?(hold|am on|have) (f 1 )?opt\b(?!.*stem)",
+            r"^(?!.*stem).*\bopt\b",
+        ]
+        for pattern in wanted:
+            got = _pick_re(q, "profile:work_authorization.status", pattern)
+            if got is not None:
+                return got
+        return None
     if len(q.options) >= 3 and any("sponsorship" in norm(o) for o in q.options):
         # "I am authorized for any employer / present employer only / I require sponsorship /
         # I am not authorized": the profile's own two facts pick the option, nothing is inferred
@@ -363,7 +380,10 @@ def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:logistics.willing_to_relocate", c.profile.logistics.willing_to_relocate)
 
 
-@rule(r"(in|at) (the|our|an) (office|on ?site)|on ?site|in ?person|hybrid|days (a|per) week")
+@rule(
+    r"(in|at) (the|our|an) (office|on ?site)|on ?site|in ?person|hybrid|days (a|per) week"
+    r"|\bcommute\b|(come|work) (in|into|from) (the|our|one of our|either) .*office"
+)
 def _onsite(q: Question, c: FillContext, label: str) -> Decision | None:
     ok = c.profile.logistics.onsite_ok
     if ok is None or not q.options and "?" not in q.label:
@@ -374,6 +394,22 @@ def _onsite(q: Question, c: FillContext, label: str) -> Decision | None:
     if n in ("no", "remote", "remote only"):
         return _yn(q, "profile:logistics.onsite_ok", False)
     return None
+
+
+@rule(
+    r"(what|which) (programming )?(languages|technologies|tools)\b.*\b(used|worked|know|proficient"
+    r"|experience)|languages and technologies|tech(nical)? stack|programming languages"
+)
+def _skills_text(q: Question, c: FillContext, label: str) -> Decision | None:
+    """A box asking which languages / technologies I know: the profile's own skills list."""
+    skills = c.profile.skills
+    if q.options or not skills:
+        return None
+    seen: dict[str, None] = {}
+    for group in ("languages", "ml_ai", "backend", "data", "infra", "frontend"):
+        for item in skills.get(group, []):
+            seen.setdefault(item, None)
+    return _fill(q, "profile:skills", ", ".join(seen)) if seen else None
 
 
 @rule(r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect")
@@ -408,6 +444,7 @@ def _start(q: Question, c: FillContext, label: str) -> Decision | None:
     parsed = year_month(when)
     if q.options:
         hit = date_option(q.options, parsed) if parsed else None
+        hit = hit or (first_day_from(q.options, parsed) if parsed else None)
         return _fill(q, "profile:logistics.earliest_start", hit) if hit else None
     return _fill(q, "profile:logistics.earliest_start", when)
 
@@ -576,7 +613,8 @@ def _employment_history(q: Question, c: FillContext, label: str) -> Decision | N
     asked = " ".join(norm(o) for o in q.options) + " " + label
     if any(n and n in asked for n in names):
         return None  # a company I did work for is in the question: mine to answer
-    return _pick_re(q, "profile:previous_employers", r"never worked|never been employed")
+    got = _pick_re(q, "profile:previous_employers", r"never worked|never been employed")
+    return got or _previous(q, c, label)  # a plain "Have you ever worked at X?" is a yes / no
 
 
 _HEARD_CANDIDATES = (
@@ -645,9 +683,24 @@ _STATES = {
 }  # fmt: skip
 
 
-@rule(r"(are you )?a resident of (the state of )?[a-z ]+\??$|reside in (the state of )?[a-z ]+")
+_IN_US = re.compile(
+    r"\b(based|located|living|residing|live|reside|resident)\b.* in the "
+    r"(united states|u s|usa|us)\b"
+)
+
+
+@rule(
+    r"(are you )?a resident of (the state of )?[a-z ]+\??$|reside in (the state of )?[a-z ]+"
+    r"|(based|located|living|residing) in the (united states|u s|usa|us)\b"
+)
 def _resident(q: Question, c: FillContext, label: str) -> Decision | None:
-    """ "Are you a resident of California?" against the address state in the profile."""
+    """ "Are you a resident of California?" against the address state in the profile; "Are you
+    based in the United States?" against its country."""
+    address = c.profile.personal.address
+    if _IN_US.search(label) and not any(re.search(rf"\b{n}\b", label) for n in _STATES):
+        country = norm(address.country or "united states")
+        us = country in ("us", "usa", "u s", "u s a", "united states", "united states of america")
+        return _yn(q, "profile:personal.address.country", us)
     states = c.profile.personal.address.state
     if not states:
         return None
@@ -659,9 +712,11 @@ def _resident(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:personal.address.state", lives)
 
 
-@rule(r"preferred name|what would you like us to call you|go by")
+@rule(r"preferred (first |last |family )?name|what would you like us to call you|go by")
 def _preferred(q: Question, c: FillContext, label: str) -> Decision | None:
     who = c.profile.personal
+    if re.search(r"preferred (last|family) name", label):
+        return _pick(q, "profile:personal.last_name", [who.last_name])
     return _pick(q, "profile:personal.preferred_name", [who.preferred_name or who.first_name])
 
 
@@ -721,14 +776,29 @@ def _state(q: Question, c: FillContext, label: str) -> Decision | None:
     return _pick(q, "profile:personal.address.state", list(c.profile.personal.address.state or []))
 
 
-@rule(r"\bcity\b|where are you (located|based)|current location|location \(city")
+@rule(
+    r"\bcity\b|where are you (currently )?(located|based|living)|current location|location \(city"
+    r"|^location\??$|where do you (currently )?(live|reside)"
+)
 def _city(q: Question, c: FillContext, label: str) -> Decision | None:
     a = c.profile.personal.address
     state = a.state[0] if a.state else None
     if not a.city:
         return None
     where = f"{a.city}, {state}" if state and not re.search(r"\bcity\b", label) else a.city
-    return _pick(q, "profile:personal.address", [where, a.city])
+    got = _pick(q, "profile:personal.address", [where, a.city])
+    if got is None and q.options:
+        # regions the company lists ("Bay Area", "Boston metro", "Other US location (open to
+        # relocation)"): mine is none of them, so the "other" one - open to relocating if I am
+        willing = c.profile.logistics.willing_to_relocate
+        for pattern in (
+            r"other .*(us|united states).*(open to )?relocat" if willing else r"other .*remote",
+            r"^other\b",
+        ):
+            got = _pick_re(q, "profile:personal.address", pattern)
+            if got is not None:
+                break
+    return got
 
 
 @rule(r"current (company|employer)|most recent (company|employer)")
@@ -788,6 +858,31 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
     return None
 
 
+# (the full state name -> its abbreviation: `_STATES`, above)
+def state_name(profile: Profile) -> str | None:
+    """The state spelled out ("New Jersey"), from whichever form the profile holds it in."""
+    by_abbr = {abbr.lower(): name.title() for name, abbr in _STATES.items()}
+    for state in profile.personal.address.state or []:
+        s = state.strip()
+        if s.lower() in _STATES:
+            return s.title()
+        if s.lower() in by_abbr:
+            return by_abbr[s.lower()]
+    return None
+
+
+def place(profile: Profile) -> str | None:
+    """ "City, State, United States" as a place search offers it - None unless the profile has a
+    US city and state."""
+    a = profile.personal.address
+    state = state_name(profile)
+    country = (a.country or "United States").lower().replace(".", " ").strip()
+    us = {"us", "usa", "u s", "u s a", "united states", "united states of america"}
+    if a.city and state and country in us:
+        return f"{a.city}, {state}, United States"
+    return None
+
+
 _ACK_OPTION = re.compile(r"^i (have read|acknowledge|accept|agree|understand|consent)")
 _SELF_ID_KEYS = re.compile(r"^eeo\[")
 _SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
@@ -795,10 +890,55 @@ _SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
 # --- the decision ------------------------------------------------------------------------
 
 
+_FIRST = re.compile(r"^(your )?(legal )?(first|given) name( \(.*\))?$")
+_LAST = re.compile(r"^(your )?(legal )?(last|family|sur) ?name( \(.*\))?$")
+_FULL = re.compile(r"^(your )?((legal|full|preferred) )*name$")
+_PHONE = re.compile(r"^(your )?(mobile |cell |contact )?(phone|telephone|mobile|cell)( number)?$")
+_EMAIL = re.compile(r"^(your )?(personal )?e ?mail( address)?$")
+EDUCATION_KEY = "_systemfield_education_history"
+
+
+def _ashby_fixed(q: Question, c: FillContext) -> Decision | None:
+    """Ashby's fixed fields: its own `_systemfield_*` ids, and the plain boxes everyone has
+    (name, phone, email) that a company adds as custom fields with ids of their own."""
+    who = c.profile.personal
+    label = norm(q.label)
+    if q.key == "_systemfield_resume":
+        return _fill(q, "resume:chosen", c.resume_path)
+    if q.key == EDUCATION_KEY:  # written entry by entry (`app.fillers.ashby`)
+        return _fill(q, "profile:education", "entries")
+    if q.key == "_systemfield_location":
+        where = place(c.profile)
+        return _fill(q, "profile:personal.address", where) if where else None
+    if q.key == "_systemfield_name":
+        return _fill(
+            q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
+        )
+    if q.key == "_systemfield_email":
+        return _fill(q, "profile:personal.email", who.email)
+    if q.options or q.is_file or "date" in q.field_types:
+        return None
+    if _FIRST.match(label):
+        return _fill(q, "profile:personal.first_name", who.first_name)
+    if _LAST.match(label):
+        return _fill(q, "profile:personal.last_name", who.last_name)
+    if _FULL.match(label):
+        return _fill(
+            q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
+        )
+    if _PHONE.match(label):
+        return _fill(q, "profile:personal.phone", who.phone)
+    if _EMAIL.match(label):
+        return _fill(q, "profile:personal.email", who.email)
+    return None
+
+
 def _fixed(q: Question, c: FillContext) -> Decision | None:
     """Lever's fixed fields, by the input's own name."""
     who = c.profile.personal
     key = q.key
+    if c.ats == "ashby":
+        return _ashby_fixed(q, c)
     if key == "resume":
         return _fill(q, "resume:chosen", c.resume_path)
     if key == "first_name":

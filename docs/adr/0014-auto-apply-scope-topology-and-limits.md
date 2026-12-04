@@ -201,6 +201,12 @@ essential functions ... with or without accommodation" is a yes, and "SpaceX Emp
 History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
 US-person jobs stay in: I answer truthfully and may simply be declined.
 
+Ashby (2026-12-04, 3.5): a list of work-authorization statuses that names OPT / CPT is answered
+from the profile - an internship posting: the CPT option when the profile says CPT is needed;
+any other posting: the OPT option, never "STEM OPT" (not yet on it). Offered start days: the
+earliest on or after my date, else the latest - availability is never a reason to leave a
+question empty.
+
 Also (2026-12-04, later): a text box that asks me to explain or describe my work authorization
 or sponsorship need gets `work_authorization.status_note` from the profile, verbatim. The
 Greenhouse Employment and Education sections take all three jobs and the two most recent

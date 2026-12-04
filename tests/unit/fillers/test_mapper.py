@@ -664,3 +664,69 @@ def test_a_box_asking_to_explain_my_work_authorization_gets_my_own_note() -> Non
         assert d.source == "profile:work_authorization.status_note"
     # a yes/no question is still answered yes/no
     assert decide(_q("Will you require sponsorship?", options=("Yes", "No")), c).value == "Yes"
+
+
+def _ashby(**over: Any) -> FillContext:
+    c = _ctx(**over)
+    return FillContext(c.profile, c.company, c.title, c.resume_path, c.drafted, "ashby")
+
+
+def _aq(key: str, label: str, *options: str, required: bool = True, **kw: Any) -> Question:
+    types = kw.pop("types", ("multi_value_single_select",) if options else ("input_text",))
+    return Question(key, label, Kind.OTHER, required, types, options)
+
+
+def test_ashby_fixed_fields_by_their_own_ids_and_the_plain_boxes_by_label() -> None:
+    c = _ashby()
+    assert decide(_aq("_systemfield_name", "Legal Name"), c).value == "Ada Lovelace-Fixture"
+    assert decide(_aq("_systemfield_email", "Email"), c).source == "profile:personal.email"
+    assert decide(_aq("_systemfield_resume", "Resume", types=("input_file",)), c).value == (
+        "/p/sde.pdf"
+    )
+    assert decide(_aq("_systemfield_location", "Where are you based?"), c).value == (
+        "Testville, New Jersey, United States"
+    )
+    assert decide(_aq("u1", "Phone number"), c).value == "555 010 7777"
+    assert decide(_aq("u2", "First name"), c).value == "Ada"
+    assert decide(_aq("u3", "Preferred Last Name"), c).value == "Lovelace-Fixture"
+    edu = decide(_aq("_systemfield_education_history", "Education"), c)
+    assert edu.outcome is Outcome.FILL and edu.source == "profile:education"
+
+
+def test_visa_status_lists_pick_cpt_for_an_internship_and_opt_for_a_job() -> None:
+    options = (
+        "I am a U.S. citizen",
+        "I currently hold OPT and will require H-1B sponsorship in the future",
+        "I currently hold STEM OPT and will require H-1B sponsorship in the future",
+        "I am authorized to work in the U.S. under CPT (Curricular Practical Training)",
+        "I am not currently authorized to work in the U.S.",
+    )
+    wa = {**ME["work_authorization"], "requires_cpt": True}
+    q = _aq("u", "Are you legally authorized to work in the U.S.?", *options)
+    assert "CPT" in decide(q, _ashby(work_authorization=wa)).value  # the title is an internship
+    job = FillContext(
+        Profile.model_validate({**ME, "work_authorization": wa}), "A", "Engineer", "/r", {}, "ashby"
+    )
+    assert decide(q, job).value == options[1]  # a job: OPT, never "STEM OPT"
+
+
+def test_a_start_day_is_chosen_from_dated_options_and_location_regions_fall_to_other() -> None:
+    days = ("Monday, June 7th, 2027", "Monday May 31st, 2027")
+    got = decide(_aq("u", "Preferred start date?", *days), _ashby()).value
+    assert got in days  # whatever the date, one of the days offered is chosen
+    regions = ("San Francisco / Bay area", "Other US location (open to relocation)")
+    wa = {"willing_to_relocate": True}
+    q = _aq("u", "Where are you currently located?", *regions)
+    assert decide(q, _ashby(logistics={**ME["logistics"], **wa})).value == regions[1]
+
+
+def test_based_in_the_us_and_have_you_worked_here_and_over_18_and_ai_policy() -> None:
+    c = _ashby()
+    assert (
+        decide(_aq("u", "Are you currently based in the United States?", "Yes", "No"), c).value
+        == "Yes"
+    )
+    assert decide(_aq("u", "Have you ever worked at Strava before?", "Yes", "No"), c).value == "No"
+    assert decide(_aq("u", "Are you over the age of 18?", "Yes", "No"), c).value == "Yes"
+    ack = _aq("u", "Do you acknowledge and agree to comply with Acme's AI policy?", "Yes", "No")
+    assert decide(ack, c).value == "Yes"

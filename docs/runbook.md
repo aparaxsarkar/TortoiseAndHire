@@ -399,6 +399,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   and the two most recent schools (more entries are made with the page's "add another").
   `--job ID [--redo]` and `--include-incomplete` work as for Lever.
   Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now.
+- **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
+  as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
+  reads and plans without calling the AI), the top-ranked ones whose every question is
+  answered are filled in the dedicated Chrome, one tab each, every field read back, tabs
+  left open, you press Submit. Education History gets your two most recent schools. Ashby's
+  invisible reCAPTCHA is checked at Submit: yours for now.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

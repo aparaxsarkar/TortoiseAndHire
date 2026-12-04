@@ -72,8 +72,8 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 
 class FormSource(Protocol):
-    """Reads a posting's form (`GreenhouseSource`, `LeverSource`); opened and closed once per
-    fetch run."""
+    """Reads a posting's form (`GreenhouseSource`, `LeverSource`, `AshbySource`); opened and
+    closed once per fetch run."""
 
     async def fetch_form(self, token: str, job_id: str) -> list[FormQuestion]: ...
 
