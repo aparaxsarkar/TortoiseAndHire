@@ -47,10 +47,27 @@ def test_chrome_is_found_only_where_it_is() -> None:
 @respx.mock
 def test_a_chrome_already_answering_is_left_alone(tmp_path: Path) -> None:
     respx.get("http://127.0.0.1:9444/json/version").mock(return_value=httpx.Response(200, json={}))
+    respx.get("http://127.0.0.1:9444/json").mock(
+        return_value=httpx.Response(200, json=[{"type": "page"}])
+    )
     launcher = _launcher(tmp_path)
     assert launcher.running() and launcher.start() is None
     assert launcher.endpoint == "http://127.0.0.1:9444"
     assert not (tmp_path / "profile").exists()  # nothing was created
+
+
+@respx.mock
+def test_a_running_chrome_with_no_window_gets_a_blank_tab(tmp_path: Path) -> None:
+    # all windows closed: Chrome lives on but refuses a debugging connection until one opens
+    respx.get("http://127.0.0.1:9444/json/version").mock(return_value=httpx.Response(200, json={}))
+    respx.get("http://127.0.0.1:9444/json").mock(
+        return_value=httpx.Response(200, json=[{"type": "browser_ui"}])
+    )
+    opened = respx.put("http://127.0.0.1:9444/json/new?about:blank").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    assert _launcher(tmp_path).start() is None
+    assert opened.called
 
 
 @respx.mock

@@ -11,6 +11,7 @@ the profile is a dedicated one and the port is the loopback address only.
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import time
 from pathlib import Path
@@ -54,6 +55,23 @@ class ChromeLauncher:
         except httpx.HTTPError:
             return False
 
+    def has_window(self) -> bool:
+        """Does it have a page open? A Chrome whose windows were all closed keeps running (macOS
+        does that) but refuses a debugging connection: "Browser context management is not
+        supported"."""
+        try:
+            targets = httpx.get(f"{self.endpoint}/json", timeout=1.0).json()
+        except (httpx.HTTPError, ValueError):
+            return False
+        return any(t.get("type") == "page" for t in targets)
+
+    def ensure_window(self) -> None:
+        """Open a blank tab (through Chrome's own debugging endpoint) if it has no window."""
+        if self.has_window():
+            return
+        with contextlib.suppress(httpx.HTTPError):
+            httpx.put(f"{self.endpoint}/json/new?about:blank", timeout=3.0)
+
     def command(self, chrome: str) -> list[str]:
         args = [
             chrome,
@@ -69,6 +87,7 @@ class ChromeLauncher:
     def start(self, *, timeout: float = 20.0) -> subprocess.Popen[bytes] | None:
         """Launch Chrome unless one already answers; returns the process it started, if any."""
         if self.running():
+            self.ensure_window()
             return None
         chrome = self._chrome or find_chrome()
         if chrome is None:

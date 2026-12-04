@@ -385,7 +385,8 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   **It never submits**: the tabs stay open for you to read and press Submit (Lever's
   hCaptcha is then yours). `a="--lever --job JOB_ID"` does one; `--include-incomplete`
   fills the rest of a form that has a gap and marks it needs_review (`make apply
-  a=--status` says which question). A job already attempted is not filled again, unless you name it: `a="--lever --job JOB_ID --redo"` (a new attempt; the first stays as history). A
+  a=--status` says which question). If you closed every Chrome window, the next `make apply` opens a blank tab itself (a
+  Chrome with no window refuses the connection). A job already attempted is not filled again, unless you name it: `a="--lever --job JOB_ID --redo"` (a new attempt; the first stays as history). A
   human check pauses only its own tab (3.2). The first real runs are the test: watch them.
   Lever's "Current location" keeps only a suggestion it offers (it empties on blur), so the
   filler types the city like a person and picks the suggestion that names it ("New
