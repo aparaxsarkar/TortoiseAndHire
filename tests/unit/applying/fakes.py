@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.applying import FrameInfo, PageSignals, PlanField
+from app.applying import FrameInfo, MailRow, MailUnavailable, PageSignals, PlanField
 
 
 class FakePage:
@@ -39,6 +39,12 @@ class FakePage:
         self.confirms = confirms  # once Submit is pressed the page says the application is in
         self.code_step = code_step  # ... but first asks for an emailed code (until `solve`)
         self.broken_submit = False
+        # Greenhouse's emailed code: once Submit is pressed `code_length` boxes show until the
+        # right `code_is` is typed and Submit pressed again
+        self.code_length = 0
+        self.code_is = ""
+        self.typed: list[str] = []
+        self.code_entered = False
 
     def goto(self, url: str) -> None:
         if self.broken_goto:
@@ -66,9 +72,19 @@ class FakePage:
         text = "Apply for this job"
         if self.submitted and self.code_step:
             text = "Enter the security code we emailed you"
+        elif self.code_boxes():
+            text = "Enter the 8-character code to confirm you're a human"
         elif self.submitted and self.confirms:
             text = "Thank you for applying. We have received your application."
         return PageSignals("https://boards.example/job", "Apply", text, frames)
+
+    def code_boxes(self) -> int:
+        shown = self.submitted > 0 and self.code_length > 0 and not self.code_entered
+        return self.code_length if shown else 0
+
+    def enter_code(self, code: str) -> bool:
+        self.typed.append(code)
+        return len(code) == self.code_boxes()
 
     def mark(self, tag: str) -> None:
         self.tag = tag
@@ -77,6 +93,8 @@ class FakePage:
         if self.broken_submit:
             raise LookupError("0 submit buttons")
         self.submitted += 1
+        if self.code_length and self.typed and self.typed[-1] == self.code_is:
+            self.code_entered = True  # the right code, then Submit again: the page lets it through
 
     def bring_to_front(self) -> None:
         self.in_front += 1
@@ -125,6 +143,36 @@ class FakeBrowser:
         page = self.pages[min(self.opened, len(self.pages) - 1)]
         self.opened += 1
         return page
+
+
+class FakeMailbox:
+    """A mailbox with some old mail and, once the page's Submit has been pressed, new mail."""
+
+    def __init__(
+        self,
+        page: FakePage,
+        *,
+        old: list[tuple[MailRow, str]] | None = None,
+        new: list[tuple[MailRow, str]] | None = None,
+        broken: bool = False,
+    ) -> None:
+        self.page = page
+        self.old = old or []
+        self.new = new or []
+        self.broken = broken
+        self.opened: list[str] = []  # the keys of the messages whose text was read
+
+    def _all(self) -> list[tuple[MailRow, str]]:
+        return [*(self.new if self.page.submitted else []), *self.old]
+
+    def recent(self) -> list[MailRow]:
+        if self.broken:
+            raise MailUnavailable("not signed in")
+        return [row for row, _ in self._all()]
+
+    def body(self, row: MailRow) -> str:
+        self.opened.append(row.key)
+        return {r.key: text for r, text in self._all()}[row.key]
 
 
 class FakeNotifier:

@@ -164,6 +164,7 @@ def run_lever(
             leave_open=True,
             submit_policy=SubmitPolicy(daily_cap=settings.autosubmit_daily_cap),
             timezone=settings.timezone,
+            mailbox=browser.mailbox(),
         )
         try:
             run = AutoApplyService(FillService(loaded), apply).run(

@@ -208,7 +208,11 @@ verified is *wrong*; only clean runs count toward an ATS's 20. An application is
 when its confirmation page is captured (by its words or address, screenshotted, kept in the
 private folder). Auto-submit, once earned, presses Submit only on a form where everything
 verified, never on one with a gap, and stays inside the caps (a daily number, three per
-company). Reading the emailed security code is not part of it yet: that step stays mine.
+company). Reading the emailed security code (added 2026-12-04, as decided at 3.4): after Submit the
+worker reads it from the Gmail tab in the dedicated browser - only mail from the ATS's own
+sender, only mail that arrived after Submit, only the message about this company - types it
+and submits again; anything unclear leaves the step to me. No mail password or token is held:
+the tab's own sign-in is the access. The code and message text are never stored or logged.
 
 Work authorization (2026-12-04, said by me): I will need the company's sponsorship, so any
 question whose options include my status (OPT / CPT) gets that option, whether it is a status

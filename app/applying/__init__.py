@@ -17,7 +17,8 @@ from app.applying.driver import (
     HumanCheckPolicy,
 )
 from app.applying.fill import fill_form
-from app.applying.ports import Browser, FormPage, Notifier
+from app.applying.mail import MailRow, MailUnavailable
+from app.applying.ports import Browser, FormPage, Mailbox, Notifier
 from app.applying.types import (
     AttemptStatus,
     FieldAudit,
@@ -39,6 +40,9 @@ __all__ = [
     "FieldKind",
     "FormPage",
     "FrameInfo",
+    "MailRow",
+    "MailUnavailable",
+    "Mailbox",
     "HumanCheckPolicy",
     "Notifier",
     "PageSignals",

@@ -45,6 +45,7 @@ from app.applying import (
     DriveResult,
     FieldAudit,
     HumanCheckPolicy,
+    Mailbox,
     Notifier,
     PlanField,
     can_move,
@@ -140,8 +141,10 @@ class ApplyService:
         leave_open: bool = False,
         submit_policy: SubmitPolicy | None = None,
         timezone: str | None = None,
+        mailbox: Mailbox | None = None,
     ) -> None:
         self._browser = browser
+        self._mailbox = mailbox  # where an emailed security code is read from (3.6)
         self._private_dir = private_dir
         self._session_factory = session_factory
         self._clock = clock
@@ -197,6 +200,7 @@ class ApplyService:
             policy=self._human_check,
             sleep=self._sleep,
             leave_open=self._leave_open,
+            mailbox=self._mailbox,
         )
         saved: dict[str, AttemptResult] = {}
 

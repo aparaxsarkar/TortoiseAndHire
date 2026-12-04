@@ -398,7 +398,8 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   when the form has them, and so are its Employment and Education sections: all three jobs
   and the two most recent schools (more entries are made with the page's "add another").
   `--job ID [--redo]` and `--include-incomplete` work as for Lever.
-  Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now.
+  Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now (the emailed code is
+  read for the worker only under `--auto-submit`, see Submitting).
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is
@@ -414,8 +415,18 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   Once an ATS is at 20, `make apply a="--greenhouse --auto-submit --limit 3"` fills and
   presses Submit by itself on forms where every field verified (otherwise it only fills),
   waits for the confirmation page, and stops at today's caps (`AUTOSUBMIT_DAILY_CAP`, default
-  10; 3 per company). Before that it refuses and says how far along the ATS is. An emailed
-  security code or a CAPTCHA pauses the job for you.
+  10; 3 per company). Before that it refuses and says how far along the ATS is. A CAPTCHA
+  pauses the job for you.
+
+  **The emailed security code** (Greenhouse asks for one after Submit: eight boxes, then a
+  second Submit): sign in to Gmail once, in the dedicated Chrome (the same window the worker
+  fills in). After Submit the worker opens a Gmail tab there, searches **only the ATS's own
+  sender** (`greenhouse-mail.io`, `greenhouse.io`) for the **new** email about **this company**
+  (mail already there when Submit was pressed is never used), reads the code after the colon,
+  types one character to a box and presses Submit again. It reads nothing else in the mailbox;
+  the code and the text are not stored or logged. Not signed in, no email within two
+  minutes, no code in it or a code the page refuses (tried once with a fresh email) -> the job
+  pauses and notifies you, who type it. While it waits for an email the other jobs hold still.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

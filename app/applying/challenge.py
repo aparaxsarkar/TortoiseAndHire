@@ -87,7 +87,7 @@ _ASKS = (
     "solve the captcha",
 )
 # the emailed code that some ATSs ask for once Submit is pressed: not a check on whether I am
-# human but a step only I can finish (reading the code from my mail is a later step)
+# human; the driver reads the code from the mailbox when it has one (mail.py), else it is mine
 _CODE_ASKS = (
     "enter the security code",
     "security code was sent",
@@ -96,6 +96,7 @@ _CODE_ASKS = (
     "enter the verification code",
     "verification code we sent",
     "verification code was sent",
+    "-character code",  # Greenhouse: "enter the 8-character code ..."
 )
 
 _INTERSTITIAL_TITLES = ("just a moment", "attention required", "one more step")

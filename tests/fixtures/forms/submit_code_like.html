@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply - Acme Robotics (a made-up page for tests)</title></head>
+<body>
+<h1>Apply for this job</h1>
+<form id="application-form">
+  <label for="email">Email</label><input id="email" type="text" required>
+  <button type="submit">Submit application</button>
+</form>
+<fieldset id="code-step" hidden>
+  <legend>Enter the 8-character code to confirm you're a human</legend>
+  <div id="boxes"></div>
+</fieldset>
+<script>
+// the first Submit asks for an emailed code (a box per character, hidden until then);
+// the right code and a second Submit confirm, like Greenhouse's flow
+var CODE = 'Qx7mP2aZ';
+var boxes = document.getElementById('boxes');
+for (var i = 0; i < 8; i++) {
+  var box = document.createElement('input');
+  box.id = 'security-input-' + i; box.maxLength = 1;
+  boxes.appendChild(box);
+}
+var asked = false;
+document.getElementById('application-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  if (!asked) { asked = true; document.getElementById('code-step').hidden = false; return; }
+  var typed = Array.from(boxes.children).map(function (b) { return b.value; }).join('');
+  if (typed === CODE) {
+    document.body.innerHTML = '<h1>Thank you for applying.</h1><p>We have received your application.</p>';
+  }
+});
+</script></body></html>

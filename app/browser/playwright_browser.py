@@ -16,13 +16,14 @@ from typing import Self
 from urllib.parse import urlparse
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
-from playwright.sync_api import Frame, Locator, Page, Playwright, sync_playwright
+from playwright.sync_api import BrowserContext, Frame, Locator, Page, Playwright, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.driver import TAG_PREFIX
 from app.applying.ports import FormPage
 from app.applying.types import PlanField
+from app.browser.gmail import GmailMailbox
 from app.browser.window import raise_chrome
 
 TIMEOUT_MS = 8_000
@@ -69,6 +70,7 @@ SETTLE_TRIES = 20  # x 100 ms: how long a picked option may take to show in its 
 SEARCH_RETRY_MS = 4_000  # how long a second or third search is given to show options
 SEARCH_GRACE_MS = 1_500  # how long a search that shows "No options" may still be loading
 MAX_ENTRIES = 5  # most "add another" presses for one field
+CODE_BOX = 'input[id^="security-input-"]:visible'  # Greenhouse's emailed code: a box per character
 FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, shown after upload
 
 
@@ -482,6 +484,17 @@ class PlaywrightFormPage:
             raise LookupError(f"{button.count()} submit buttons")
         button.first.click()
 
+    def code_boxes(self) -> int:
+        return self._page.locator(CODE_BOX).count()
+
+    def enter_code(self, code: str) -> bool:
+        boxes = self._page.locator(CODE_BOX)
+        if boxes.count() != len(code):
+            return False
+        for i, char in enumerate(code):
+            boxes.nth(i).fill(char)
+        return "".join(boxes.nth(i).input_value() for i in range(len(code))) == code
+
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._page.screenshot(path=str(path), full_page=True)
@@ -515,10 +528,14 @@ class PlaywrightBrowser:
             raise
 
     def new_page(self) -> PlaywrightFormPage:
-        context = (
-            self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
-        )
-        return PlaywrightFormPage(context.new_page(), self._port)
+        return PlaywrightFormPage(self._context().new_page(), self._port)
+
+    def mailbox(self) -> GmailMailbox:
+        """The Gmail tab, for the emailed security code (nothing is opened until it is used)."""
+        return GmailMailbox(self._context)
+
+    def _context(self) -> BrowserContext:
+        return self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
 
     def tabs(self) -> list[tuple[str, FormPage]]:
         found: list[tuple[str, FormPage]] = []

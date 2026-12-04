@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inbox (a made-up Gmail-shaped page for tests)</title></head>
+<body>
+<div role="main">
+<table id="list"><tbody>
+  <tr class="zA" id="r0">
+    <td><span email="no-reply@us.greenhouse-mail.io">Greenhouse</span></td>
+    <td><span class="bog">Security code for your application to Acme</span></td>
+    <td class="xW"><span title="Fri, Dec 4, 2026, 3:12 PM">3:12 PM</span></td>
+    <td><span data-legacy-thread-id="t100"></span></td>
+  </tr>
+  <tr class="zA" id="r1">
+    <td><span email="someone@example.com">Someone</span></td>
+    <td><span class="bog">Security code for your application to Acme</span></td>
+    <td class="xW"><span title="Fri, Dec 4, 2026, 3:10 PM">3:10 PM</span></td>
+    <td><span data-legacy-thread-id="t099"></span></td>
+  </tr>
+</tbody></table>
+<div id="thread" hidden></div>
+</div>
+<script>
+// opening the first row shows its message, like a thread view
+var bodies = {
+  r0: 'Hi there, thanks for applying. Copy and paste this code into the security code field on your application:\n\nQx7mP2aZ\n\nAfter you enter the code, resubmit your application.',
+  r1: 'Code: 00000000'
+};
+document.querySelectorAll('tr.zA').forEach(function (row) {
+  row.querySelector('span.bog').addEventListener('click', function () {
+    var thread = document.getElementById('thread');
+    thread.hidden = false;
+    thread.innerHTML = '<div data-message-id="m1"><div class="a3s aiL"></div></div>';
+    thread.querySelector('.a3s').innerText = bodies[row.id];
+  });
+});
+</script></body></html>

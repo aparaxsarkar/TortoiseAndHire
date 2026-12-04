@@ -26,9 +26,10 @@ from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.applying.challenge import Challenge, detect
+from app.applying.challenge import Challenge, ChallengeKind, detect
 from app.applying.fill import fill_form
-from app.applying.ports import Browser, FormPage, Notifier
+from app.applying.mail import CODE_POLL, CODE_WAIT, MAX_ENTRIES, extract_code, fresh
+from app.applying.ports import Browser, FormPage, Mailbox, Notifier
 from app.applying.submission import detect_confirmation
 from app.applying.types import AttemptStatus, FieldAudit, PlanField
 
@@ -92,6 +93,7 @@ class Driver:
         notifier: Notifier | None = None,
         policy: HumanCheckPolicy | None = None,
         leave_open: bool = False,
+        mailbox: Mailbox | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -101,6 +103,8 @@ class Driver:
         # fill-and-stop (ADR-0014 §5): the tab of a filled form stays open for me to read
         # and press Submit; otherwise a finished job's tab is closed
         self._leave_open = leave_open
+        # where an emailed security code is read from (3.6); None: that step is mine
+        self._mailbox = mailbox
         self._monotonic = monotonic
         self._sleep = sleep
 
@@ -194,7 +198,7 @@ class Driver:
                 )
             keep_open = self._leave_open
             if spec.submit and ok:
-                confirmed, why, more = yield from self._submit(page)
+                confirmed, why, more = yield from self._submit(page, spec)
                 checks += more
                 if confirmed:
                     keep_open = False  # a captured confirmation leaves nothing to look at
@@ -215,14 +219,17 @@ class Driver:
                 _close(page)
 
     def _submit(
-        self, page: FormPage
+        self, page: FormPage, spec: AttemptSpec
     ) -> Generator[Pause, bool | None, tuple[bool, str | None, int]]:
         """Press Submit and wait for the confirmation page: (True, None, n) when it came, else
-        (False, why, n). A check or an emailed-code step on the way pauses the job for me, as
-        any check does; a page that confirms nothing is not a submission."""
+        (False, why, n). Greenhouse may answer with boxes for an emailed code: that is read from
+        the mailbox when there is one (`_code`), else - or if that fails - it pauses the job for
+        me, as does any check on the way. A page that confirms nothing is not a submission."""
+        seen = self._seen()  # the mail already there: only what comes after Submit counts
         page.submit()
         paused = 0
         waited = 0.0
+        entries = 0
         while waited < SUBMIT_WAIT:
             page.wait(SUBMIT_POLL)
             waited += SUBMIT_POLL
@@ -231,6 +238,12 @@ class Driver:
                     return True, None, paused
             except Exception:  # navigating: look again
                 continue
+            boxes = self._boxes(page)
+            if boxes and seen is not None and entries < MAX_ENTRIES:
+                entries += 1
+                if self._code(page, spec, boxes, seen):
+                    waited = 0.0
+                    continue
             challenge = self._look(page)
             if challenge is not None:
                 paused += 1
@@ -238,6 +251,54 @@ class Driver:
                     return False, f"human_check: {challenge.kind.value}", paused
                 waited = 0.0
         return False, "no confirmation page after Submit", paused
+
+    def _seen(self) -> set[str] | None:
+        """Keys of the mail that is already in the mailbox, or None when it can't be read (then
+        nothing is read later either: without it new mail can't be told from old)."""
+        if self._mailbox is None:
+            return None
+        try:
+            return {row.key for row in self._mailbox.recent()}
+        except Exception:
+            return None
+
+    def _boxes(self, page: FormPage) -> int:
+        try:
+            return page.code_boxes()
+        except Exception:  # navigating, or a page that can't say
+            return 0
+
+    def _code(self, page: FormPage, spec: AttemptSpec, boxes: int, seen: set[str]) -> bool:
+        """Wait for the code's email, type it and press Submit again: True when that was done,
+        False when it wasn't (no email in time, no code in it, the box refused it) - then the
+        job pauses for me. Only fresh mail from the ATS's sender about this company is opened.
+        It waits in place (up to CODE_WAIT): the other jobs hold still meanwhile."""
+        assert self._mailbox is not None
+        company = spec.label.partition(" - ")[0]
+        waited = 0.0
+        while waited <= CODE_WAIT:
+            try:
+                for row in fresh(self._mailbox.recent(), seen, company):
+                    seen.add(row.key)  # opened once, whatever it holds
+                    code = extract_code(self._mailbox.body(row), boxes)
+                    if code is not None:
+                        return self._type(page, code)
+            except Exception:  # not signed in, Gmail changed: the code is mine to enter
+                return False
+            self._sleep(CODE_POLL)
+            waited += CODE_POLL
+            if self._boxes(page) == 0:  # I typed it myself, or the page moved on
+                return False
+        return False
+
+    def _type(self, page: FormPage, code: str) -> bool:
+        try:
+            if not page.enter_code(code):
+                return False
+            page.submit()
+        except Exception:
+            return False
+        return True
 
     def _empty_required(self, page: FormPage) -> list[str]:
         try:
@@ -263,9 +324,12 @@ class Driver:
 
     def _look(self, page: FormPage) -> Challenge | None:
         try:
-            return detect(page.signals())
+            found = detect(page.signals())
         except Exception:  # a page that's navigating or gone: no check to report
             return None
+        if found is None and self._boxes(page):
+            return Challenge(ChallengeKind.CODE)  # code boxes with words the list doesn't know
+        return found
 
     def _alert(self, spec: AttemptSpec, pause: Pause) -> None:
         with contextlib.suppress(Exception):  # best effort

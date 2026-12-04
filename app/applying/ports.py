@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Protocol
 
 from app.applying.challenge import PageSignals
+from app.applying.mail import MailRow
 from app.applying.types import PlanField
 
 
@@ -48,6 +49,13 @@ class FormPage(Protocol):
         """Press the form's Submit button (3.6) - only ever for an ATS whose auto-submit is
         earned. Fill-and-stop never calls it."""
 
+    def code_boxes(self) -> int:
+        """How many one-character security-code boxes the page is asking for now (0: none)."""
+
+    def enter_code(self, code: str) -> bool:
+        """Type the emailed code, one character to a box; True when every box reads back right.
+        Never presses Submit."""
+
     def screenshot(self, path: Path) -> None: ...
 
     def close(self) -> None: ...
@@ -59,6 +67,17 @@ class Browser(Protocol):
 
     def tabs(self) -> list[tuple[str, FormPage]]:
         """The open tabs that `mark` named, as (name, tab)."""
+
+
+class Mailbox(Protocol):
+    """The mail the worker may read: only the ATS's own sender (3.6, ADR-0014). Raises
+    `MailUnavailable` when it can't be read."""
+
+    def recent(self) -> list[MailRow]:
+        """The newest messages from the allowed senders, newest first."""
+
+    def body(self, row: MailRow) -> str:
+        """The text of one of those messages."""
 
 
 class Notifier(Protocol):
