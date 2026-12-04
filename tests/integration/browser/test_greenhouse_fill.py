@@ -191,6 +191,20 @@ def test_a_greenhouse_form_is_filled_through_its_custom_widgets_and_read_back(
             assert _shown(page, "#gender") == "Female"
             assert _shown(page, "#veteran_status") == "I am not a protected veteran"
             assert page.input_value("#question_2").startswith("I debugged")
+            # employment and education: the first entries, from the profile
+            assert page.input_value("#company-name-0") == "Initech"
+            assert page.input_value("#title-0") == "Software Intern"
+            assert page.locator("#current-role-0_1").is_checked()
+            assert _shown(page, "#school--0") == "Example State University - New Brunswick"
+            assert _shown(page, "#degree--0") == "Bachelor's Degree"
+            assert _shown(page, "#discipline--0") == "Computer Science"
+            assert (_shown(page, "#start-month--0"), page.input_value("#start-year--0")) == (
+                "September",
+                "2024",
+            )
+            assert _shown(page, "#end-month--0") == "May"
+            # the resume input was replaced by a chip with the file's name once attached
+            assert page.locator(".file-upload__filename p").inner_text() == "sde.pdf"
             page.close()
     row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
     assert row.status == "filled" and row.ats == "greenhouse"

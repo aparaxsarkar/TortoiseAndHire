@@ -14,8 +14,10 @@ Pure: profile in, fields out. A field with nothing in the profile to say is left
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from app.fillers.mapper import _STATES  # state name -> abbreviation
+from app.fillers.options import month_name, year_month
 from app.profile.model import Profile
 
 US = "United States"
@@ -57,7 +59,7 @@ _DECLINE = (
 class Extra:
     key: str  # the element's id on the page
     label: str
-    kind: str  # "combobox"
+    kind: Literal["combobox", "text", "checkbox"]
     source: str
     value: str = field(repr=False)
     alternatives: tuple[str, ...] = field(default=(), repr=False)
@@ -82,8 +84,59 @@ def _yes_no(truth: object, yes: tuple[str, ...], no: tuple[str, ...]) -> tuple[s
     return yes if truth is True else no if truth is False else ()
 
 
-def standard_extras(profile: Profile) -> list[Extra]:
+def _dated(month_id: str, year_id: str, label: str, when: str | None, source: str) -> list[Extra]:
+    """A month dropdown and a year box for one date."""
+    ym = year_month(when)
+    if ym is None:
+        return []
+    year, month = ym
+    out = [Extra(year_id, f"{label} year", "text", source, str(year))]
+    if month:
+        out.insert(0, Extra(month_id, f"{label} month", "combobox", source, month_name(month)))
+    return out
+
+
+def employment_and_education(profile: Profile) -> list[Extra]:
+    """The page's first Employment and first Education entries, from the profile: the most
+    recent job and the current degree. (More entries need "add another"; one is what's asked.)
+    Ids are Greenhouse's own, `-0` / `--0` for the first entry; a form leaves out what it
+    doesn't ask for."""
     out: list[Extra] = []
+    if profile.experience:
+        job = profile.experience[0]
+        src = "profile:experience[0]"
+        out += [
+            Extra("company-name-0", "Company name", "text", src, job.company),
+            Extra("title-0", "Title", "text", src, job.title),
+            *_dated("start-date-month-0", "start-date-year-0", "Start date", job.start, src),
+        ]
+        if job.current or not job.end:
+            out.append(Extra("current-role-0_1", "Current role", "checkbox", src, "true"))
+        else:
+            out += _dated("end-date-month-0", "end-date-year-0", "End date", job.end, src)
+    if profile.education:
+        edu = profile.education[0]
+        src = "profile:education[0]"
+        schools = [*edu.school_dropdown_labels, edu.school]
+        out.append(
+            Extra(
+                "school--0", "School", "combobox", src, schools[0], tuple(schools[1:]),
+                search=schools[0].split(",")[0].split(" - ")[0],
+            )
+        )  # fmt: skip
+        degrees = [*edu.degree_dropdown_labels, edu.degree]
+        out.append(Extra("degree--0", "Degree", "combobox", src, degrees[0], tuple(degrees[1:])))
+        majors = [*edu.major_dropdown_labels, edu.major]
+        out.append(
+            Extra("discipline--0", "Discipline", "combobox", src, majors[0], tuple(majors[1:]))
+        )
+        out += _dated("start-month--0", "start-year--0", "Start", edu.start, src)
+        out += _dated("end-month--0", "end-year--0", "End", edu.end, src)
+    return out
+
+
+def standard_extras(profile: Profile) -> list[Extra]:
+    out: list[Extra] = employment_and_education(profile)
     a = profile.personal.address
     state = _state_name(profile)
     if a.city and state and (a.country or US).lower().replace(".", " ").strip() in _US_NAMES | {""}:

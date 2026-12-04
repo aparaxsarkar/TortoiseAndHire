@@ -147,9 +147,9 @@ def verify(plan: PlanField, got: str | None) -> bool:
         return _digits(got) == _digits(plan.value) and bool(_digits(got))
     if plan.kind == "combobox":
         shown = _squash(got).lower()
-        return bool(shown) and shown in {
-            _squash(w).lower() for w in (plan.value, *plan.alternatives)
-        }
+        wanted = [_squash(w).lower() for w in (plan.value, *plan.alternatives) if w.strip()]
+        # the option the page offers may add words to ours ("Bachelor's" -> "Bachelor's Degree")
+        return bool(shown) and any(shown == w or shown.startswith(w + " ") for w in wanted)
     if plan.kind == "comboboxes":
         want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
         return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want

@@ -444,6 +444,18 @@ def _enrolled(q: Question, c: FillContext, label: str) -> Decision | None:
     edu = _education(c)
     if edu is None or not edu.end_is_expected:
         return None
+    # "... enrolled as a student at Northeastern University?" asks about that school only:
+    # yes when it is one of mine, otherwise no (a generic "a college or university" is a yes)
+    named = re.search(
+        r"\b(?:at|in|with) (?:the )?"
+        r"((?!an? )[a-z0-9 ]*(?:university|college|institute)\b[a-z0-9 ]*)$",
+        label,
+    )
+    if named:
+        asked = named.group(1).strip()
+        mine = [norm(n) for e in c.profile.education for n in (e.school, *e.school_dropdown_labels)]
+        here = any(asked in m or m in asked for m in mine if m)
+        return _yn(q, "profile:education.school", here)
     return _yn(q, "profile:education.end_is_expected", True)
 
 

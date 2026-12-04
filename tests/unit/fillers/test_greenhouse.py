@@ -25,7 +25,13 @@ def test_the_extras_come_from_the_profile_with_the_other_wordings_of_each_answer
 
 
 def test_nothing_in_the_profile_means_no_extra() -> None:
-    bare = {**ME, "eeo": {}, "personal": {**ME["personal"], "address": {"city": "Testville"}}}
+    bare = {
+        **ME,
+        "eeo": {},
+        "education": [],
+        "experience": [],
+        "personal": {**ME["personal"], "address": {"city": "Testville"}},
+    }
     assert standard_extras(Profile.model_validate(bare)) == []
 
 
@@ -63,3 +69,19 @@ def test_a_cover_letter_field_is_blank_unless_required() -> None:
     assert decide(optional, _ctx()).outcome is Outcome.BLANK
     required = Question("cover_letter", "Cover Letter", Kind.COVER_LETTER, True, types)
     assert decide(required, _ctx()).outcome is Outcome.REVIEW
+
+
+def test_employment_and_education_come_from_the_profiles_first_entries() -> None:
+    extras = {e.key: e for e in standard_extras(Profile.model_validate(ME))}
+    assert extras["company-name-0"].value == "Initech"
+    assert extras["title-0"].value == "Software Intern"
+    assert extras["current-role-0_1"].kind == "checkbox"  # a current job: no end date
+    assert "end-date-year-0" not in extras
+    school = extras["school--0"]
+    assert school.value == "Example State University - New Brunswick" and school.search == (
+        "Example State University"
+    )
+    assert extras["degree--0"].value == "Bachelor's"
+    assert extras["discipline--0"].value == "Computer Science"
+    assert (extras["start-month--0"].value, extras["start-year--0"].value) == ("September", "2024")
+    assert (extras["end-month--0"].value, extras["end-year--0"].value) == ("May", "2027")

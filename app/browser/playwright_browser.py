@@ -54,6 +54,7 @@ _COMBO_MULTI = (
     " ?? [])].map(n => n.innerText)"
 )
 OPTION = ".select__option"
+FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, shown after upload
 
 
 def _norm(text: str) -> str:
@@ -218,6 +219,8 @@ class PlaywrightFormPage:
                 return str(box.evaluate(_COMBO_SINGLE))
             return "\n".join(str(t) for t in box.evaluate(_COMBO_MULTI))
         loc = self._page.locator(plan.selector).first
+        if plan.kind == "file":
+            return self._read_file(loc, plan)
         if loc.count() == 0:
             return None
         if plan.kind in ("text", "textarea", "autocomplete", "phone"):
@@ -226,8 +229,17 @@ class PlaywrightFormPage:
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))
         if plan.kind == "checkbox":
             return "true" if loc.is_checked() else "false"
-        name = loc.evaluate("el => el.files && el.files[0] ? el.files[0].name : ''")
-        return str(name) if name else None
+        return None
+
+    def _read_file(self, loc: Locator, plan: PlanField) -> str | None:
+        """The attached file's name: from the input, or - where the page swaps the input for a
+        chip showing the name once the upload lands (Greenhouse) - from that chip."""
+        if loc.count():
+            name = loc.evaluate("el => el.files && el.files[0] ? el.files[0].name : ''")
+            if name:
+                return str(name)
+        chips = self._page.locator(FILE_CHIP)
+        return chips.first.inner_text().strip() if chips.count() else None
 
     def _read_choice(self, plan: PlanField) -> str | None:
         group = self._boxes(plan)

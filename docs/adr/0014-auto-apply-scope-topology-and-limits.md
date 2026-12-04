@@ -202,3 +202,6 @@ right degree (undergraduate = the bachelor's, graduate = the master's). "Can you
 essential functions ... with or without accommodation" is a yes, and "SpaceX Employment
 History"-style lists are "never worked for" unless a company I did work for is named. ITAR /
 US-person jobs stay in: I answer truthfully and may simply be declined.
+
+Also (2026-12-04, later): "Are you currently enrolled as a student at *Some University*?" is answered
+for that school only - yes when it is one of the profile's schools, otherwise no.

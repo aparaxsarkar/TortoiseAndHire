@@ -71,6 +71,8 @@ def test_an_audit_has_no_place_for_a_value() -> None:
         (_plan("combobox", "Yes"), "yes", True),
         (_plan("combobox", "Yes"), "", False),  # nothing chosen
         (_plan("combobox", "Yes"), "No", False),
+        (_plan("combobox", "Bachelor's"), "Bachelor's Degree", True),  # the page's wording
+        (_plan("combobox", "Yes"), "Yesterday", False),
         (_plan("comboboxes", "A\nB"), "B\nA", True),
         (_plan("comboboxes", "A\nB"), "A", False),
         (_plan("autocomplete", "Testville, NJ"), "Testville, NJ, USA", True),  # its wording

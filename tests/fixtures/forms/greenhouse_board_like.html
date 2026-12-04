@@ -10,6 +10,14 @@
   <div id="candidate-location-box"></div>
   <div><button type="button" class="btn btn--pill">Attach</button>
     <label class="visually-hidden" for="resume">Attach</label><input id="resume" class="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"><span id="resume-name"></span></div>
+  <input type="text" id="company-name-0" class="input input__single-line">
+  <input type="text" id="title-0" class="input input__single-line">
+  <div id="start-date-month-0-box"></div><input type="number" id="start-date-year-0" class="input">
+  <div id="end-date-month-0-box"></div><input type="number" id="end-date-year-0" class="input">
+  <input type="checkbox" id="current-role-0_1" name="current-role-0">
+  <div id="school--0-box"></div><div id="degree--0-box"></div><div id="discipline--0-box"></div>
+  <div id="start-month--0-box"></div><input type="number" id="start-year--0" class="input">
+  <div id="end-month--0-box"></div><input type="number" id="end-year--0" class="input">
   <div id="question_1-box"></div>
   <textarea id="question_2" class="input"></textarea>
   <div id="question_3-box"></div>
@@ -27,8 +35,13 @@ phone.addEventListener('input', function () {
   if (phone.value.trim().startsWith('+') && d.length >= 11)
     phone.value = '+' + d[0] + ' ' + d.slice(1, 4) + '-' + d.slice(4, 7) + '-' + d.slice(7);
 });
+// like Greenhouse's: once a file is attached the input is replaced by a chip with its name
 document.getElementById('resume').addEventListener('change', function (e) {
-  document.getElementById('resume-name').textContent = e.target.files[0] ? e.target.files[0].name : '';
+  var name = e.target.files[0] ? e.target.files[0].name : '';
+  var chip = document.createElement('div'); chip.className = 'file-upload__filename';
+  chip.innerHTML = '<p></p>'; chip.firstChild.textContent = name;
+  e.target.replaceWith(chip);
+  document.getElementById('resume-name').textContent = '';
 });
 // react-select look-alikes: .select__control > value container > single value(s) + the input;
 // options are .select__option; a "search" one fills its options only after key presses
@@ -80,6 +93,15 @@ makeSelect(document.getElementById('candidate-location-box'), 'candidate-locatio
     return [city + ', New Jersey, United States', city + ', New Brunswick, Canada'];
   }
 });
+var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+['start-date-month-0', 'end-date-month-0', 'start-month--0', 'end-month--0'].forEach(function (id) {
+  makeSelect(document.getElementById(id + '-box'), id, MONTHS);
+});
+makeSelect(document.getElementById('school--0-box'), 'school--0', [], {
+  search: function (text) { return [text + ' - New Brunswick', text + ' - Newark']; }
+});
+makeSelect(document.getElementById('degree--0-box'), 'degree--0', ["Associate's Degree", "Bachelor's Degree", "Master's Degree"]);
+makeSelect(document.getElementById('discipline--0-box'), 'discipline--0', ['Computer Science', 'Mathematics']);
 makeSelect(document.getElementById('question_1-box'), 'question_1', ['Yes', 'No']);
 makeSelect(document.getElementById('question_3-box'), 'question_3', ['Python', 'Rust', 'Go'], {multi: true});
 makeSelect(document.getElementById('gender-box'), 'gender', ['Male', 'Female', 'Decline To Self Identify']);

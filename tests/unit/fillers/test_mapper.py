@@ -398,6 +398,17 @@ def test_clearance_none_and_the_other_new_yes_rules() -> None:
     )
 
 
+def test_enrolled_at_a_named_school_is_yes_only_for_my_own() -> None:
+    mine = "Are you currently enrolled as a student at Example State University? *"
+    other = "Are you currently enrolled as a student at Northeastern University? *"
+    assert _fill(_q(mine, options=YN))[0] == "Yes"
+    assert _fill(_q(other, options=YN))[0] == "No"
+    # a generic "a college or university" is a yes
+    assert _fill(_q("Are you currently enrolled in a college or university?", options=YN))[0] == (
+        "Yes"
+    )
+
+
 def test_final_internship_is_yes_for_an_internship_only() -> None:
     q = _q("Will this be your final internship before graduating?", options=YN)
     assert _fill(q)[0] == "Yes"

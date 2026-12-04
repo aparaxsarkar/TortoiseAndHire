@@ -187,7 +187,7 @@ def plan_fields(
                     extra.key,
                     extra.label,
                     _selector(plan.ats, extra.key),
-                    "combobox",
+                    extra.kind,
                     extra.source,
                     extra.value,
                     alternatives=extra.alternatives,
