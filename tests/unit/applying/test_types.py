@@ -65,6 +65,14 @@ def test_an_audit_has_no_place_for_a_value() -> None:
         (_plan("checkbox", "false"), "true", False),
         (_plan("file", "/private/resumes/sde.pdf"), "sde.pdf", True),
         (_plan("file", "/private/resumes/sde.pdf"), "ml.pdf", False),
+        (_plan("phone", "+15550107777"), "+1 555-010-7777", True),  # the box reformats it
+        (_plan("phone", "+15550107777"), "+1 555-010-7778", False),
+        (_plan("phone", "+15550107777"), "", False),
+        (_plan("combobox", "Yes"), "yes", True),
+        (_plan("combobox", "Yes"), "", False),  # nothing chosen
+        (_plan("combobox", "Yes"), "No", False),
+        (_plan("comboboxes", "A\nB"), "B\nA", True),
+        (_plan("comboboxes", "A\nB"), "A", False),
         (_plan("autocomplete", "Testville, NJ"), "Testville, NJ, USA", True),  # its wording
         (_plan("autocomplete", "Testville, NJ"), "", False),  # emptied on blur: not kept
         (_plan("autocomplete", "Testville, NJ"), "Othertown, NJ, USA", False),

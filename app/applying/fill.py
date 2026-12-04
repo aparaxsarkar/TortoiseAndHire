@@ -23,6 +23,8 @@ def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
     audits: list[FieldAudit] = []
     written: dict[int, PlanField] = {}
     for item in plan:
+        if item.optional and not _present(page, item):
+            continue  # a field only some forms have, and this one doesn't
         try:
             page.fill(item)
         except Exception as exc:  # a missing element, a timeout: this field only
@@ -54,6 +56,13 @@ def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
     return audits
 
 
+def _present(page: FormPage, item: PlanField) -> bool:
+    try:
+        return page.present(item)
+    except Exception:
+        return False
+
+
 def _audit(item: PlanField, *, written: bool, verified: bool, problem: str | None) -> FieldAudit:
     return FieldAudit(
         key=item.key,
@@ -62,6 +71,8 @@ def _audit(item: PlanField, *, written: bool, verified: bool, problem: str | Non
         source=item.source,
         written=written,
         verified=verified,
-        length=len(item.value) if item.kind in ("text", "textarea", "select", "choice") else None,
+        length=len(item.value)
+        if item.kind in ("text", "textarea", "select", "choice", "phone")
+        else None,
         problem=problem,
     )

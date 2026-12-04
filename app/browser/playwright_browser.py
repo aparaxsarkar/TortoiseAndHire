@@ -45,6 +45,35 @@ _OPAQUE = """el => { for (let n = el; n; n = n.parentElement) {
   if (parseFloat(getComputedStyle(n).opacity) === 0) return false } return true }"""
 
 
+# Greenhouse's dropdowns (react-select): the chosen value / values shown next to the input
+_COMBO_SINGLE = (
+    "el => el.closest('.select__control')?.querySelector('.select__single-value')?.innerText ?? ''"
+)
+_COMBO_MULTI = (
+    "el => [...(el.closest('.select__control')?.querySelectorAll('.select__multi-value__label')"
+    " ?? [])].map(n => n.innerText)"
+)
+OPTION = ".select__option"
+
+
+def _norm(text: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
+
+
+def pick_option(texts: list[str], wanted: list[str]) -> int | None:
+    """Which of the page's options says one of the wordings in `wanted` (best first): the one
+    that equals it, else the one that starts with it. None when no option does."""
+    options = [_norm(t) for t in texts]
+    for want in (_norm(w) for w in wanted if w.strip()):
+        for i, option in enumerate(options):
+            if option == want:
+                return i
+        for i, option in enumerate(options):
+            if option.startswith(want + " "):
+                return i
+    return None
+
+
 def _on_screen(frame: Frame) -> bool:
     """Is this frame's element something a person can see: a real box, on the page, not hidden."""
     try:
@@ -121,7 +150,44 @@ class PlaywrightFormPage:
         wanted = next((i for i, t in enumerate(texts) if t.strip().lower().startswith(place)), 0)
         items.nth(wanted).click()
 
+    def _open_combobox(self, plan: PlanField) -> Locator:
+        box = self._page.locator(plan.selector).first
+        box.click()
+        if plan.search:  # options that come from a search: type like a person, then wait
+            box.press_sequentially(plan.search, delay=60)
+        self._page.locator(OPTION).first.wait_for(state="visible", timeout=TIMEOUT_MS)
+        return box
+
+    def _combobox(self, plan: PlanField) -> None:
+        """Open the dropdown, pick the option that says the answer, never a near miss."""
+        box = self._open_combobox(plan)
+        items = self._page.locator(OPTION)
+        found = pick_option(items.all_inner_texts(), [plan.value, *plan.alternatives])
+        if found is None:
+            box.press("Escape")
+            raise LookupError("no such option")
+        items.nth(found).click()
+
+    def _comboboxes(self, plan: PlanField) -> None:
+        """Several options of a multi-select dropdown, one after the other."""
+        for value in (v for v in plan.value.split("\n") if v.strip()):
+            box = self._open_combobox(plan)
+            items = self._page.locator(OPTION)
+            found = pick_option(items.all_inner_texts(), [value])
+            if found is None:
+                box.press("Escape")
+                raise LookupError("no such option")
+            items.nth(found).click()
+        self._page.locator(plan.selector).first.press("Escape")
+
+    def present(self, plan: PlanField) -> bool:
+        return self._page.locator(plan.selector).count() > 0
+
     def fill(self, plan: PlanField) -> None:
+        if plan.kind == "combobox":
+            return self._combobox(plan)
+        if plan.kind == "comboboxes":
+            return self._comboboxes(plan)
         if plan.kind == "autocomplete":
             return self._autocomplete(plan)
         if plan.kind == "choice":
@@ -129,7 +195,7 @@ class PlaywrightFormPage:
         if plan.kind == "choices":
             return self._tick(plan)
         loc = self._page.locator(plan.selector).first
-        if plan.kind in ("text", "textarea"):
+        if plan.kind in ("text", "textarea", "phone"):
             loc.fill(plan.value)
         elif plan.kind == "select":
             try:
@@ -144,10 +210,17 @@ class PlaywrightFormPage:
     def read_back(self, plan: PlanField) -> str | None:
         if plan.kind in ("choice", "choices"):
             return self._read_choice(plan)
+        if plan.kind in ("combobox", "comboboxes"):
+            box = self._page.locator(plan.selector).first
+            if box.count() == 0:
+                return None
+            if plan.kind == "combobox":
+                return str(box.evaluate(_COMBO_SINGLE))
+            return "\n".join(str(t) for t in box.evaluate(_COMBO_MULTI))
         loc = self._page.locator(plan.selector).first
         if loc.count() == 0:
             return None
-        if plan.kind in ("text", "textarea", "autocomplete"):
+        if plan.kind in ("text", "textarea", "autocomplete", "phone"):
             return loc.input_value()
         if plan.kind == "select":
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))

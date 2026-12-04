@@ -20,6 +20,7 @@ ME: dict[str, Any] = {
         "last_name": "Lovelace-Fixture",
         "email": "ada.example@mail.test",
         "phone": "555 010 7777",
+        "phone_e164": "+15550107777",
         "preferred_name": "Addie",
         "pronouns": "she/her",
         "address": {"street": "1 Test Way", "city": "Testville", "state": ["NJ"],

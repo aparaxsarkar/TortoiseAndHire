@@ -21,8 +21,23 @@ from typing import Any, Literal
 # name). Their value is the option's text; "choices" joins several with a newline.
 # "autocomplete" is a box that only keeps what is picked from its suggestions (Lever's location):
 # the value is typed, then the matching suggestion (`PlanField.suggestions`) is chosen.
+# "combobox" / "comboboxes" are Greenhouse's custom dropdowns (one / several chosen): the value
+# is the option's text ("comboboxes" joins several with a newline); `alternatives` are other
+# wordings of the same answer, tried in order when the page's options don't carry `value`;
+# `search` is text typed first when the options come from a search (a city). "phone" is a phone
+# box that reformats what is typed: compared by its digits.
 FieldKind = Literal[
-    "text", "textarea", "select", "checkbox", "file", "choice", "choices", "autocomplete"
+    "text",
+    "textarea",
+    "select",
+    "checkbox",
+    "file",
+    "choice",
+    "choices",
+    "autocomplete",
+    "combobox",
+    "comboboxes",
+    "phone",
 ]
 
 
@@ -79,6 +94,9 @@ class PlanField:
         0.0  # seconds to let the page settle after writing (Lever parses an uploaded resume)
     )
     suggestions: str = ""  # an "autocomplete" field: the selector of the suggestion items
+    alternatives: tuple[str, ...] = field(default=(), repr=False)  # other wordings, best first
+    search: str = ""  # a "combobox" whose options are searched for: what to type first
+    optional: bool = False  # not on every form: skipped, not failed, when the page lacks it
 
 
 @dataclass(frozen=True)
@@ -111,6 +129,10 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _digits(text: str) -> str:
+    return "".join(ch for ch in text if ch.isdigit())
+
+
 def verify(plan: PlanField, got: str | None) -> bool:
     """Does what the page holds now equal what was meant to be written?
 
@@ -121,6 +143,16 @@ def verify(plan: PlanField, got: str | None) -> bool:
         return False
     if plan.kind == "file":
         return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
+    if plan.kind == "phone":
+        return _digits(got) == _digits(plan.value) and bool(_digits(got))
+    if plan.kind == "combobox":
+        shown = _squash(got).lower()
+        return bool(shown) and shown in {
+            _squash(w).lower() for w in (plan.value, *plan.alternatives)
+        }
+    if plan.kind == "comboboxes":
+        want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
+        return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want
     if plan.kind == "autocomplete":
         # the page keeps the suggestion's own wording ("New Brunswick, NJ, USA"): the place
         # I meant is what comes before the first comma

@@ -391,6 +391,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   Lever's "Current location" keeps only a suggestion it offers (it empties on blur), so the
   filler types the city like a person and picks the suggestion that names it ("New
   Brunswick, NJ, USA"); a box that offers nothing is reported as not verified.
+- **Fill Greenhouse applications** (roadmap 3.4) — `make apply a="--greenhouse --limit 3"`,
+  the same as Lever's: the top-ranked forms Greenhouse hosts itself (`job-boards.greenhouse.io`)
+  whose every question is answered, one tab each, every field read back, tabs left open, you
+  press Submit. The page's own city and self-identification boxes are filled from the profile
+  when the form has them. `--job ID [--redo]` and `--include-incomplete` work as for Lever.
+  Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

@@ -84,6 +84,7 @@ class FillContext:
     title: str
     resume_path: str  # the file to attach: the resume chosen for this job
     drafted: Mapping[str, str] = field(default_factory=dict, repr=False)  # key -> answer to write
+    ats: str = ""  # "lever" | "greenhouse": a few fixed fields are written differently
 
     @property
     def internship(self) -> bool:
@@ -670,6 +671,18 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
     key = q.key
     if key == "resume":
         return _fill(q, "resume:chosen", c.resume_path)
+    if key == "first_name":
+        return _fill(q, "profile:personal.first_name", who.first_name)
+    if key == "last_name":
+        return _fill(q, "profile:personal.last_name", who.last_name)
+    if key == "preferred_name":
+        if who.preferred_name:
+            return _fill(q, "profile:personal.preferred_name", who.preferred_name)
+        return Decision(key, Outcome.BLANK, "-", (), "optional: left empty")
+    if key == "cover_letter":  # Greenhouse: a file or typed text; the letter isn't written yet
+        if q.required:
+            return _review(q, "a required cover letter: not drafted for Greenhouse forms yet")
+        return Decision(key, Outcome.BLANK, "-", (), "optional: left empty")
     if key == "name":
         return _fill(
             q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
@@ -677,6 +690,8 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
     if key == "email":
         return _fill(q, "profile:personal.email", who.email)
     if key == "phone":
+        if c.ats == "greenhouse" and who.phone_e164:  # its box picks the country from the +code
+            return _fill(q, "profile:personal.phone_e164", who.phone_e164)
         return _fill(q, "profile:personal.phone", who.phone)
     if key == "comments":
         return Decision(key, Outcome.BLANK, "-", (), "optional: left empty")

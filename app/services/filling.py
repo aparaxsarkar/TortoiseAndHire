@@ -24,7 +24,9 @@ from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
 from app.drafting.answers import with_name
 from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
+from app.fillers.greenhouse import standard_extras
 from app.profile import LoadedProfile
+from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
@@ -64,6 +66,10 @@ class FillService:
         self._session_factory = session_factory
         self._use_judge = use_judge
 
+    @property
+    def profile(self) -> Profile:
+        return self._loaded.profile
+
     def plans(self, *, ats: str | None = None, limit: int | None = None) -> list[JobPlan]:
         with self._session_factory() as session:
             repo = DraftRepository(session)
@@ -86,6 +92,7 @@ class FillService:
             work.title,
             str(self._loaded.resume_path(key)),
             {k: with_name(v, name) for k, v in answers.items()},
+            work.ats,
         )
         questions = tuple(question_from_stored(q) for q in work.questions)
         return JobPlan(
@@ -98,15 +105,30 @@ RESUME_SETTLE = 4.0  # seconds: Lever reads an uploaded resume and fills fields 
 
 
 def _selector(ats: str, key: str) -> str:
-    """Where a question's input is on its ATS's page: Lever's keys are the inputs' names."""
+    """Where a question's input is on its ATS's page: Lever's keys are the inputs' names,
+    Greenhouse's are their ids (a multi-select's trailing "[]" isn't part of the id)."""
+    if ats == GREENHOUSE:
+        return f'[id="{key.removesuffix("[]")}"]'
     escaped = key.replace("\\", "\\\\").replace('"', '\\"')
     return f'[name="{escaped}"]'
 
 
 LEVER_LOCATION_SUGGESTIONS = ".dropdown-location"
+GREENHOUSE = "greenhouse"
+GREENHOUSE_RESUME_SETTLE = 2.0  # seconds for the upload to finish
 
 
-def _kind(q: Question) -> FieldKind:
+def _kind(q: Question, ats: str = "lever") -> FieldKind:
+    if ats == GREENHOUSE:
+        if q.key in ("resume", "cover_letter") and "input_file" in q.field_types:
+            return "file"
+        if q.key == "phone":
+            return "phone"
+        if q.multi:
+            return "comboboxes"
+        if q.options:
+            return "combobox"
+        return "textarea" if "textarea" in q.field_types else "text"
     if q.key == "location":  # Lever's "Current location" keeps only a suggestion it offered
         return "autocomplete"
     if q.is_file:
@@ -118,11 +140,15 @@ def _kind(q: Question) -> FieldKind:
     return "textarea" if "textarea" in q.field_types else "text"
 
 
-def plan_fields(plan: JobPlan) -> tuple[list[PlanField], tuple[FieldAudit, ...]]:
+def plan_fields(
+    plan: JobPlan, profile: Profile | None = None
+) -> tuple[list[PlanField], tuple[FieldAudit, ...]]:
     """The fields to write (in form order) and the questions the plan couldn't answer, audited
-    as not written with their reason. Blank questions are simply not touched."""
+    as not written with their reason. Blank questions are simply not touched. For Greenhouse,
+    the page's standard extras (city, self-identification) follow when a profile is given."""
     fields: list[PlanField] = []
     unanswered: list[FieldAudit] = []
+    settle = GREENHOUSE_RESUME_SETTLE if plan.ats == GREENHOUSE else RESUME_SETTLE
     for q, d in zip(plan.questions, plan.decisions, strict=True):
         if d.outcome is Outcome.FILL:
             fields.append(
@@ -130,11 +156,13 @@ def plan_fields(plan: JobPlan) -> tuple[list[PlanField], tuple[FieldAudit, ...]]
                     q.key,
                     q.label[:90],
                     _selector(plan.ats, q.key),
-                    _kind(q),
+                    _kind(q, plan.ats),
                     d.source,
                     d.value,
-                    settle=RESUME_SETTLE if q.key == "resume" else 0.0,
-                    suggestions=LEVER_LOCATION_SUGGESTIONS if q.key == "location" else "",
+                    settle=settle if q.key == "resume" else 0.0,
+                    suggestions=LEVER_LOCATION_SUGGESTIONS
+                    if plan.ats != GREENHOUSE and q.key == "location"
+                    else "",
                 )
             )
         elif d.outcome is Outcome.REVIEW:
@@ -142,11 +170,29 @@ def plan_fields(plan: JobPlan) -> tuple[list[PlanField], tuple[FieldAudit, ...]]
                 FieldAudit(
                     q.key,
                     q.label[:90],
-                    _kind(q),
+                    _kind(q, plan.ats),
                     "-",
                     written=False,
                     verified=False,
                     problem=f"needs an answer: {d.reason}",
+                )
+            )
+    if plan.ats == GREENHOUSE and profile is not None:
+        have = {f.key for f in fields} | {q.key for q in plan.questions}
+        for extra in standard_extras(profile):
+            if extra.key in have:
+                continue
+            fields.append(
+                PlanField(
+                    extra.key,
+                    extra.label,
+                    _selector(plan.ats, extra.key),
+                    "combobox",
+                    extra.source,
+                    extra.value,
+                    alternatives=extra.alternatives,
+                    search=extra.search,
+                    optional=True,
                 )
             )
     return fields, tuple(unanswered)

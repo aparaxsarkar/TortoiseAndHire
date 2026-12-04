@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Job Application for Intern at Acme Robotics (a made-up Greenhouse-shaped page for tests)</title></head>
+<body>
+<form id="application-form" onsubmit="return false">
+  <label for="first_name">First Name*</label><input type="text" id="first_name" class="input input__single-line" required>
+  <label for="last_name">Last Name*</label><input type="text" id="last_name" class="input input__single-line" required>
+  <label for="preferred_name">Preferred First Name</label><input type="text" id="preferred_name" class="input input__single-line">
+  <label for="email">Email*</label><input type="text" id="email" class="input input__single-line" required>
+  <label for="phone">Phone*</label><input type="tel" id="phone" class="input input__single-line" required>
+  <div id="candidate-location-box"></div>
+  <div><button type="button" class="btn btn--pill">Attach</button>
+    <label class="visually-hidden" for="resume">Attach</label><input id="resume" class="visually-hidden" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"><span id="resume-name"></span></div>
+  <div id="question_1-box"></div>
+  <textarea id="question_2" class="input"></textarea>
+  <div id="question_3-box"></div>
+  <div id="gender-box"></div>
+  <div id="hispanic_ethnicity-box"></div>
+  <div id="veteran_status-box"></div>
+  <div id="disability_status-box"></div>
+  <button type="submit" class="btn btn--pill">Submit application</button>
+</form>
+<script>
+// a phone box that reformats what is typed, like Greenhouse's
+var phone = document.getElementById('phone');
+phone.addEventListener('input', function () {
+  var d = phone.value.replace(/\D/g, '');
+  if (phone.value.trim().startsWith('+') && d.length >= 11)
+    phone.value = '+' + d[0] + ' ' + d.slice(1, 4) + '-' + d.slice(4, 7) + '-' + d.slice(7);
+});
+document.getElementById('resume').addEventListener('change', function (e) {
+  document.getElementById('resume-name').textContent = e.target.files[0] ? e.target.files[0].name : '';
+});
+// react-select look-alikes: .select__control > value container > single value(s) + the input;
+// options are .select__option; a "search" one fills its options only after key presses
+function makeSelect(box, id, options, opts) {
+  opts = opts || {};
+  box.innerHTML = '<div class="select__control"><div class="select__value-container"></div></div><div class="select__menu"></div>';
+  var container = box.querySelector('.select__value-container'), menu = box.querySelector('.select__menu');
+  var input = document.createElement('input');
+  input.className = 'select__input'; input.id = id; input.type = 'text'; input.setAttribute('role', 'combobox');
+  var wrap = document.createElement('div'); wrap.className = 'select__input-container'; wrap.appendChild(input);
+  container.appendChild(wrap);
+  var chosen = [];
+  function render(list) {
+    menu.innerHTML = '';
+    list.filter(function (o) { return chosen.indexOf(o) < 0; }).forEach(function (o) {
+      var item = document.createElement('div'); item.className = 'select__option'; item.textContent = o;
+      item.addEventListener('mousedown', function (e) { e.preventDefault(); pick(o); });
+      menu.appendChild(item);
+    });
+  }
+  function pick(o) {
+    if (opts.multi) {
+      chosen.push(o);
+      var tag = document.createElement('div'); tag.className = 'select__multi-value';
+      tag.innerHTML = '<div class="select__multi-value__label"></div>'; tag.firstChild.textContent = o;
+      container.insertBefore(tag, wrap);
+    } else {
+      chosen = [o];
+      var old = container.querySelector('.select__single-value'); if (old) old.remove();
+      var v = document.createElement('div'); v.className = 'select__single-value'; v.textContent = o;
+      container.insertBefore(v, wrap);
+    }
+    menu.innerHTML = '';
+  }
+  if (opts.search) {
+    var timer = null;
+    input.addEventListener('keydown', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { render(opts.search(input.value)); }, 300);
+    });
+  } else {
+    input.addEventListener('click', function () { render(options); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.innerHTML = ''; });
+  }
+}
+makeSelect(document.getElementById('candidate-location-box'), 'candidate-location', [], {
+  search: function (text) {
+    var city = text.split(',')[0].trim();
+    return [city + ', New Jersey, United States', city + ', New Brunswick, Canada'];
+  }
+});
+makeSelect(document.getElementById('question_1-box'), 'question_1', ['Yes', 'No']);
+makeSelect(document.getElementById('question_3-box'), 'question_3', ['Python', 'Rust', 'Go'], {multi: true});
+makeSelect(document.getElementById('gender-box'), 'gender', ['Male', 'Female', 'Decline To Self Identify']);
+makeSelect(document.getElementById('hispanic_ethnicity-box'), 'hispanic_ethnicity', ['Yes', 'No', 'Decline To Self Identify']);
+makeSelect(document.getElementById('veteran_status-box'), 'veteran_status',
+  ["I am not a protected veteran", "I identify as one or more of the classifications of protected veteran", "I don't wish to answer"]);
+makeSelect(document.getElementById('disability_status-box'), 'disability_status',
+  ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"]);
+</script></body></html>

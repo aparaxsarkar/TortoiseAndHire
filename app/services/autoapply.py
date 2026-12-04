@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,8 @@ from app.services.filling import FillService, JobPlan, plan_fields
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 LEVER = "lever"
+GREENHOUSE = "greenhouse"
+GREENHOUSE_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io")
 
 
 @dataclass
@@ -39,6 +42,11 @@ class Run:
 
 
 def _apply_url(ats: str, payload: dict[str, object]) -> str | None:
+    if ats == GREENHOUSE:
+        # the application form is on the posting's own page - only where Greenhouse hosts it
+        # (a company's own careers site may wrap it differently)
+        page = str(payload.get("absolute_url") or "")
+        return page if urlparse(page).hostname in GREENHOUSE_HOSTS else None
     if ats == LEVER:
         link = payload.get("applyUrl") or (
             f"{payload['hostedUrl']}/apply" if payload.get("hostedUrl") else None
@@ -94,7 +102,7 @@ class AutoApplyService:
             if url is None:
                 run.no_link += 1
                 continue
-            fields, unanswered = plan_fields(plan)
+            fields, unanswered = plan_fields(plan, self._fill.profile)
             chosen.append(
                 (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered))
             )

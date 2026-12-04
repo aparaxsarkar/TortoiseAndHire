@@ -45,6 +45,9 @@ class FakePage:
         if self.blocked_after_fill is not None:
             self.blocked, self.blocked_after_fill = self.blocked_after_fill, None
 
+    def present(self, plan: PlanField) -> bool:
+        return plan.selector not in self.missing
+
     def wait(self, seconds: float) -> None:
         self.waited = getattr(self, "waited", 0.0) + seconds
 

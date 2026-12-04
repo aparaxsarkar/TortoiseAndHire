@@ -5,6 +5,7 @@
     python -m scripts.apply --fixture --record --job JOB_ID   # ... and log it as an attempt
     python -m scripts.apply --fixture --challenge   # ... on a page with a (made-up) human check
     python -m scripts.apply --lever [--limit 3]   # fill Lever forms for real (fill-and-stop)
+    python -m scripts.apply --greenhouse [--limit 3]   # ... and Greenhouse's (roadmap 3.4)
     python -m scripts.apply --status        # attempts so far, by status
 
 The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
@@ -134,8 +135,10 @@ def try_challenge(loaded: LoadedProfile, browser: PlaywrightBrowser, minutes: fl
     return 0 if result.status.value == "filled" else 2
 
 
-def run_lever(args: argparse.Namespace, launcher: ChromeLauncher, private: Path) -> int:
-    """Fill the top Lever forms that are fully answered, leave their tabs open."""
+def run_lever(
+    args: argparse.Namespace, launcher: ChromeLauncher, private: Path, ats: str = "lever"
+) -> int:
+    """Fill the top forms of one ATS that are fully answered, leave their tabs open."""
     from app.services.apply import ApplyService
     from app.services.autoapply import AutoApplyService
     from app.services.filling import FillService
@@ -156,7 +159,7 @@ def run_lever(args: argparse.Namespace, launcher: ChromeLauncher, private: Path)
             leave_open=True,
         )
         run = AutoApplyService(FillService(loaded), apply).run(
-            ats="lever",
+            ats=ats,
             limit=args.limit,
             include_incomplete=args.include_incomplete,
             job_id=uuid.UUID(args.job) if args.job else None,
@@ -205,11 +208,11 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 1
     state = "started" if started else "already running"
     print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
-    if args.lever:
+    if args.lever or args.greenhouse:
         if args.redo and not args.job:
             print("apply: --redo needs --job JOB_ID", file=sys.stderr)
             return 1
-        return run_lever(args, launcher, private)
+        return run_lever(args, launcher, private, "greenhouse" if args.greenhouse else "lever")
     if not args.fixture:
         return 0
     try:
@@ -262,7 +265,12 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument(
         "--lever", action="store_true", help="fill real Lever forms (fill-and-stop)"
     )
-    parser.add_argument("--limit", type=int, default=3, help="with --lever: how many jobs")
+    parser.add_argument(
+        "--greenhouse", action="store_true", help="fill real Greenhouse forms (fill-and-stop)"
+    )
+    parser.add_argument(
+        "--limit", type=int, default=3, help="with --lever / --greenhouse: how many"
+    )
     parser.add_argument(
         "--include-incomplete", action="store_true", help="with --lever: also forms with a gap"
     )

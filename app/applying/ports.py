@@ -24,6 +24,9 @@ class FormPage(Protocol):
         """What the element holds now: its text, the chosen option, "true" / "false", or the
         attached file's name; None when the element can't be found."""
 
+    def present(self, plan: PlanField) -> bool:
+        """Is the plan's element on the page? (For fields only some forms have.)"""
+
     def wait(self, seconds: float) -> None:
         """Let the page run for a moment (scripts that fire after an upload)."""
 

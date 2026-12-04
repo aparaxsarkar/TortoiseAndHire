@@ -1,0 +1,197 @@
+"""A Greenhouse form filled in a real Chrome (roadmap 3.4), on a made-up Greenhouse-shaped page.
+
+The page copies what matters about Greenhouse's job-board forms: inputs addressed by id,
+dropdowns that are custom widgets (a chosen value shown beside the input, options drawn when
+the box is clicked, a city search that offers options only after key presses), a phone box
+that reformats what is typed, a hidden file input, and standard fields (city, gender, veteran
+status ...) the posting's own question list never mentions. Everything here is made up.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.applying import AttemptStatus
+from app.browser import ChromeLauncher, PlaywrightBrowser
+from app.browser.fixture_server import FixtureServer
+from app.drafting.questions import classify
+from app.models import AnswerDraft, ApplicationForm, ApplyAttempt, SourcePosting
+from app.profile import LoadedProfile
+from app.profile.model import Profile
+from app.services import autoapply, filling
+from app.services.apply import ApplyService
+from app.services.autoapply import AutoApplyService
+from app.services.drafting import stored_question
+from app.services.filling import FillService
+from app.sources.greenhouse import parse_form
+from tests.integration.browser.test_fixture_attempt import chrome as chrome  # noqa: F401
+from tests.integration.conftest import SessionFactory
+from tests.integration.services.test_drafting_service import _seed
+from tests.unit.fillers.test_mapper import ME
+
+pytestmark = pytest.mark.browser
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "forms"
+ESSAY_KEY = "question_2"
+SHOWN = "el => el.closest('.select__control').querySelector('.select__single-value').innerText"
+
+
+def _shown(page: Page, selector: str) -> str:
+    """The value a custom dropdown displays beside its input."""
+    return str(page.locator(selector).evaluate(SHOWN))
+
+
+def _text(name: str, label: str, *, required: bool = False) -> dict[str, object]:
+    return {"label": label, "required": required, "fields": [{"name": name, "type": "input_text"}]}
+
+
+API_FORM = {
+    "questions": [
+        _text("first_name", "First Name", required=True),
+        _text("last_name", "Last Name", required=True),
+        _text("preferred_name", "Preferred First Name"),
+        _text("email", "Email", required=True),
+        _text("phone", "Phone", required=True),
+        {
+            "label": "Resume/CV",
+            "required": True,
+            "fields": [
+                {"name": "resume", "type": "input_file"},
+                {"name": "resume_text", "type": "textarea"},
+            ],
+        },
+        {
+            "label": "Are you legally authorized to work in the United States?",
+            "required": True,
+            "fields": [
+                {
+                    "name": "question_1",
+                    "type": "multi_value_single_select",
+                    "values": [{"label": "Yes", "value": 1}, {"label": "No", "value": 0}],
+                }
+            ],
+        },
+        {
+            "label": "What is the hardest technical challenge you've faced?",
+            "required": True,
+            "fields": [{"name": ESSAY_KEY, "type": "textarea"}],
+        },
+        {
+            "label": "Which languages have you used? (select all that apply)",
+            "required": False,
+            "fields": [
+                {
+                    "name": "question_3[]",
+                    "type": "multi_value_multi_select",
+                    "values": [
+                        {"label": n, "value": i} for i, n in enumerate(["Python", "Rust", "Go"])
+                    ],
+                }
+            ],
+        },
+    ]
+}
+
+
+def _loaded(tmp_path: Path) -> LoadedProfile:
+    (tmp_path / "r").mkdir(exist_ok=True)
+    for name in ("sde", "ml", "cv", "re", "m"):
+        (tmp_path / "r" / f"{name}.pdf").write_bytes(b"%PDF-1.4")
+    me = {
+        **ME,
+        "standing_answers": [{"matches": "languages have you used", "answer": "Python; Go"}],
+    }
+    return LoadedProfile(Profile.model_validate(me), tmp_path, (), ())
+
+
+def _stored_job(session: Session, url: str) -> uuid.UUID:
+    job = _seed(session, ats="greenhouse", token="acme")
+    session.add(
+        ApplicationForm(
+            job_id=job,
+            ats="greenhouse",
+            questions=[stored_question(classify(q)) for q in parse_form(API_FORM)],
+            classifier_version="v",
+        )
+    )
+    session.execute(
+        update(SourcePosting)
+        .where(SourcePosting.job_id == job)
+        .values(raw_payload={"_board_token": "acme", "absolute_url": url})
+    )
+    session.add(
+        AnswerDraft(
+            job_id=job,
+            question_key=ESSAY_KEY,
+            label="x",
+            kind="essay",
+            required=True,
+            answer="I debugged a flaky Python service.",
+            status="ok",
+            details={},
+            resume_key="sde",
+            draft_version="v",
+        )
+    )
+    session.flush()
+    return job
+
+
+def test_a_greenhouse_form_is_filled_through_its_custom_widgets_and_read_back(
+    db_session: Session,
+    session_factory: SessionFactory,
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(filling, "GREENHOUSE_RESUME_SETTLE", 0.0)
+    monkeypatch.setattr(autoapply, "GREENHOUSE_HOSTS", ("127.0.0.1",))
+    with FixtureServer(FIXTURES) as server:
+        job = _stored_job(db_session, server.url("greenhouse_board_like.html"))
+        browser = PlaywrightBrowser.connect(chrome.endpoint)
+        apply = ApplyService(
+            lambda: browser,
+            private_dir=tmp_path / "private",
+            session_factory=session_factory,
+            leave_open=True,
+        )
+        service = AutoApplyService(
+            FillService(_loaded(tmp_path), session_factory=session_factory),
+            apply,
+            session_factory=session_factory,
+        )
+        with browser:
+            run = service.run(ats="greenhouse", job_id=job)
+            assert len(run.attempts) == 1, run
+            _, result = run.attempts[0]
+            bad = [(a.key, a.problem) for a in result.fields if not a.verified]
+            assert result.error is None and not bad, bad
+            assert result.status is AttemptStatus.FILLED
+            kinds = {a.kind for a in result.fields}
+            assert {"text", "phone", "file", "combobox", "comboboxes", "textarea"} <= kinds
+            [page] = [
+                p
+                for ctx in browser._browser.contexts
+                for p in ctx.pages
+                if "greenhouse_board" in p.url
+            ]
+            assert page.input_value("#first_name") == "Ada"
+            assert page.input_value("#phone") == "+1 555-010-7777"
+            assert _shown(page, "#question_1") == "Yes"
+            assert page.locator(".select__multi-value__label").all_inner_texts() == ["Python", "Go"]
+            # the standard extras the page has were filled, from the profile
+            city = _shown(page, "#candidate-location")
+            assert city == "Testville, New Jersey, United States"
+            assert _shown(page, "#gender") == "Female"
+            assert _shown(page, "#veteran_status") == "I am not a protected veteran"
+            assert page.input_value("#question_2").startswith("I debugged")
+            page.close()
+    row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
+    assert row.status == "filled" and row.ats == "greenhouse"
+    assert "Lovelace-Fixture" not in str(row.fields) and "5550107777" not in str(row.fields)
