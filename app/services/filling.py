@@ -137,9 +137,12 @@ def _kind(q: Question, ats: str = "lever") -> FieldKind:
     if ats == ASHBY:
         if q.is_file:
             return "file"
-        if "date" in q.field_types:
+        if "date" in q.field_types or (  # (forms stored before the marker: by the label)
+            not q.options
+            and re.search(r"\bdate\b|when (can|could|would) you (start|begin)", q.label, re.I)
+        ):
             return "date"
-        if "location" in q.field_types:
+        if "location" in q.field_types or q.key == "_systemfield_location":
             return "autocomplete"
         if q.multi:
             return "picks"
@@ -210,7 +213,8 @@ def _ashby_fields(
         if kind in ("pick", "picks")
         else f'{_ASHBY_BLOCK.format(key=q.key)} input[role="combobox"]'
         if kind == "autocomplete"
-        else f"{_ASHBY_BLOCK.format(key=q.key)} input.ashby-application-form-input-date"
+        else f"{_ASHBY_BLOCK.format(key=q.key)} input.ashby-application-form-input-date, "
+        f'[id="{q.key}"]'  # (or the plain box, where the question is just text)
         if kind == "date"
         else _selector(ASHBY, q.key)
     )

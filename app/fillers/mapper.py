@@ -207,7 +207,17 @@ _PROCESSING = re.compile(
     r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
-    if not q.required:  # an optional consent stays unchecked: I never agree to anything unasked
+    if not q.required:
+        if (
+            q.options
+            and _AGREED_TOPICS.search(label)
+            and not (_CONTACT.search(label) or _SHARING.search(label))
+        ):
+            # what I said yes to even unasked (interview recording, ...): a yes, required or not
+            yes = affirm_option(q.options)
+            if yes:
+                return _fill(q, "rule:consent-agreed", yes)
+        # any other optional consent stays unchecked: I never agree to anything unasked
         return Decision(q.key, Outcome.BLANK, "-", (), "an optional consent: left unchecked")
     if not q.options:  # a typed signature or free text: not a choice I can make
         return _review(q, "a consent asked as text: add a standing answer in the profile")
@@ -402,14 +412,25 @@ def _citizenship_other(q: Question, c: FillContext, label: str) -> Decision | No
     return _fill(q, "profile:work_authorization.status_note", note) if note else None
 
 
+_ALL_LOCATIONS = (
+    r"^(all|any|every|each|no (location )?preference|indifferent|flexible|open to (all|any)|"
+    r"either|apply to all|i am open|i m open|i am flexible|i m flexible)\b"
+)
+
+
 @rule(
     r"where in the (united states|u s|us|usa)\b.*(work|located|based|live)"
-    r"|preferred (office |work )?location|(which|what) (office|location)\b.*(prefer|work)"
+    r"|preferred (office |work )?location|(which|what) (of our )?(offices?|locations?)\b"
     r"|office (you )?(would )?(prefer|work)|work location"
+    r"|locations? (are )?you('re| are) (applying|interested)|applying (to|for) .*locations?"
 )
 def _posting_location(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "Where in the US will you be working from?" / "Preferred office location": where the
     posting is - New York for a New York posting, California for a California one."""
+    if q.options:  # "all locations" / "no preference" beats any one place
+        anywhere = _pick_re(q, "rule:any-location", _ALL_LOCATIONS)
+        if anywhere is not None:
+            return anywhere
     where = c.location.strip()
     if not where or re.fullmatch(r"remote|anywhere|us|usa|united states", norm(where)):
         return None

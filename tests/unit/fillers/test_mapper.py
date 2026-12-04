@@ -816,3 +816,25 @@ def test_a_standing_answers_choice_lists_the_options_that_say_it() -> None:
         ("Backend", "Machine Learning", "Mobile"),
     )
     assert decide(many, _ctx(standing_answers=standing)).values == ("Machine Learning", "Backend")
+
+
+def test_interview_recording_is_a_yes_even_when_optional_other_optional_consents_stay_blank() -> (
+    None
+):
+    options = ("Yes, I consent to be recorded", "Opt out of recording")
+    rec = _q("Interview Recording Consent", options=options, required=False)
+    assert decide(rec, _ctx()).value == "Yes, I consent to be recorded"
+    other = _q("I consent to receive the newsletter", options=("Yes", "No"), required=False)
+    assert decide(other, _ctx()).outcome is Outcome.BLANK
+
+
+def test_a_location_list_with_an_all_or_no_preference_option_gets_that_never_a_place() -> None:
+    where = FillContext(Profile.model_validate(ME), "A", "Engineer", "/r", {}, "", "Boston, MA")
+    offices = ("Boston, MA", "New York, NY", "No preference")
+    assert decide(_q("Preferred office location", options=offices), where).value == "No preference"
+    every = ("Austin", "Boston", "All locations")
+    assert decide(_q("Which location are you applying to?", options=every), where).value == (
+        "All locations"
+    )
+    plain = ("Austin, TX", "Boston, MA")  # no such option: the posting's own place
+    assert decide(_q("Preferred office location", options=plain), where).value == "Boston, MA"

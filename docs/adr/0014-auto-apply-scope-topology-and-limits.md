@@ -207,7 +207,9 @@ list or a "do you require sponsorship?" with an "I currently have OPT/CPT" choic
 job: OPT, a part-time one (an internship, a co-op, "part time"): CPT, "or equivalent"; never
 "STEM OPT" (not yet on it). A plain Yes / No is answered from the profile as before. Offered
 start days: the earliest on or after my date, else the latest - availability is never a reason
-to leave a question empty. "Where in the US will you be working from?" / "Preferred office
+to leave a question empty. A location question with an "all locations" / "no preference" /
+"any" option gets that option, never one place; interview-recording consent is a yes even when
+optional (other optional consents stay unchecked). "Where in the US will you be working from?" / "Preferred office
 location" is where the posting is. Boxes that ask me to explain my status get the profile's
 `work_authorization.status_note` and nothing more - never a country of citizenship nobody
 asked for. A standing answer can carry `choice`: the options that say it, best first, for a
