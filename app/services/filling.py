@@ -110,9 +110,11 @@ RESUME_SETTLE = 4.0  # seconds: Lever reads an uploaded resume and fills fields 
 
 def _selector(ats: str, key: str) -> str:
     """Where a question's input is on its ATS's page: Lever's keys are the inputs' names,
-    Greenhouse's are their ids (a multi-select's trailing "[]" isn't part of the id)."""
+    Greenhouse's are their ids (a multi-select's id may or may not keep its trailing "[]")."""
     if ats == GREENHOUSE:
-        return f'[id="{key.removesuffix("[]")}"]'
+        if key.endswith("[]"):  # a multi-select: some forms keep the "[]" in the id, some drop it
+            return f'[id="{key}"], [id="{key.removesuffix("[]")}"]'
+        return f'[id="{key}"]'
     if ats == ASHBY:
         return f'[id="{key}"]'
     escaped = key.replace("\\", "\\\\").replace('"', '\\"')

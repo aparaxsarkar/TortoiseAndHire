@@ -18,3 +18,11 @@ def test_a_lever_form_is_the_apply_page() -> None:
     assert _apply_url("lever", {"hostedUrl": "https://jobs.lever.co/a/1"}) == (
         "https://jobs.lever.co/a/1/apply"
     )
+
+
+def test_a_greenhouse_multi_select_is_found_with_or_without_the_brackets_in_its_id() -> None:
+    from app.services.filling import _selector
+
+    both = _selector("greenhouse", "question_1[]")
+    assert '[id="question_1[]"]' in both and '[id="question_1"]' in both
+    assert _selector("greenhouse", "question_2") == '[id="question_2"]'
