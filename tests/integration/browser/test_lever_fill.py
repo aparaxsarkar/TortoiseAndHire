@@ -129,6 +129,18 @@ def test_a_complete_form_is_filled_read_back_and_left_open_for_me_to_submit(
     with browser2:
         again = service2.run(job_id=job)
     assert again.already_attempted == 1 and again.attempts == []
+    # ... unless I ask for exactly that job again: a second attempt, the first kept as history
+    service3, browser3 = _services(chrome, session_factory, tmp_path)
+    with browser3:
+        redone = service3.run(job_id=job, redo=True)
+        assert len(redone.attempts) == 1 and redone.already_attempted == 0
+        for ctx in browser3._browser.contexts:
+            for page in ctx.pages:
+                if "lever_like" in page.url:
+                    page.close()
+    assert db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).all()[1:]
+    with pytest.raises(ValueError):
+        service3.run(redo=True)  # a sweep never redoes
 
 
 def test_an_unanswerable_required_question_waits_unless_the_rest_is_wanted_anyway(

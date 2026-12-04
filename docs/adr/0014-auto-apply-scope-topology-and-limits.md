@@ -180,8 +180,9 @@ least 18" are a yes (every answer comes from the resume and profile), and "Will 
 final internship before graduating?" is a yes on an internship posting (2026-12-03, later).
 Interview recording / AI notetakers / transcription, arbitration and at-will are a yes too
 (2026-12-04), as are "I have read the export control statement" and "add this address to your
-safe senders". Everything else - qualification claims, other legal statements - still waits for
-a standing answer or my say. The export-screening question ("national, citizen or permanent resident of Cuba,
+safe senders". "I meet the required qualifications" is a yes too, whether or not it's true (2026-12-04: they can
+decline me). Everything else - other legal statements - still waits for a standing answer or
+my say. The export-screening question ("national, citizen or permanent resident of Cuba,
 Iran, North Korea, Syria ...") is a stored profile answer (`embargoed_country_ties`, no); the
 filler answers yes only when the question names my own country of citizenship. When the human
 check pauses a job the dedicated Chrome's window is also raised above other apps (macOS asks

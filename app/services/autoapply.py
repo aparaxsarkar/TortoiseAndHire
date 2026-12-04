@@ -66,7 +66,12 @@ class AutoApplyService:
         limit: int = 3,
         include_incomplete: bool = False,
         job_id: uuid.UUID | None = None,
+        redo: bool = False,
     ) -> Run:
+        """`redo` fills a job again although it already has an attempt (a new attempt row;
+        the old one stays as history) - for one job picked with `job_id`, never for a sweep."""
+        if redo and job_id is None:
+            raise ValueError("redo needs a job_id")
         run = Run()
         plans = self._fill.plans(ats=ats)
         if job_id is not None:
@@ -79,7 +84,7 @@ class AutoApplyService:
             if len(chosen) >= limit:
                 break
             run.considered += 1
-            if plan.job_id in done:
+            if plan.job_id in done and not redo:
                 run.already_attempted += 1
                 continue
             if plan.review and not include_incomplete:

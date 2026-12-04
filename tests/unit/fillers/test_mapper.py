@@ -333,6 +333,19 @@ def test_a_transcript_upload_is_not_a_transcription_consent() -> None:
     assert "consent" not in (decide(q, _ctx()).reason or "")
 
 
+def test_a_qualifications_claim_is_yes() -> None:
+    q = _q(
+        "I acknowledge that I've read the required qualifications of this position.",
+        options=(
+            "Yes, I meet all of the required qualifications.",
+            "No, I do not meet all of the required qualifications.",
+            "I meet some of the required qualifications.",
+        ),
+    )
+    assert _fill(q)[0] == "Yes, I meet all of the required qualifications."
+    assert _fill(_q("Do you meet the minimum qualifications?", options=YN))[0] == "Yes"
+
+
 def test_final_internship_is_yes_for_an_internship_only() -> None:
     q = _q("Will this be your final internship before graduating?", options=YN)
     assert _fill(q)[0] == "Yes"

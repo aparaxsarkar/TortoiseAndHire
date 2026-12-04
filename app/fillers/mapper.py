@@ -166,9 +166,11 @@ _SHARING = re.compile(
     r"external|other [\w ]{0,25}entit\w*)"
 )
 _TRUTHFUL = re.compile(r"\bcertif\w*\b.*\b(true|accurate|complete|correct|18)\b")
-# said yes to by me, 2026-12-03: interview recording / transcription, arbitration, at-will
+# said yes to by me, 2026-12-03/04: interview recording / transcription, arbitration, at-will,
+# and "I meet the required qualifications" (even where it isn't true: they can decline me)
 _AGREED_TOPICS = re.compile(
     r"record(ed|ing)|transcription|transcribe|notetaker|arbitrat|at will|safe sender|"
+    r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
     r"have read.*export control"
 )
 _PROCESSING = re.compile(
@@ -183,6 +185,7 @@ _PROCESSING = re.compile(
     r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
     r"|\bcertif(y|ies|ying)\b|arbitrat|at will|transcription|transcribe|notetaker|safe sender"
     r"|\brecord(ed|ing)?\b.*\binterview|\binterview\b.*\brecord"
+    r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.required:  # an optional consent stays unchecked: I never agree to anything unasked

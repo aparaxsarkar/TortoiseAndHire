@@ -21,7 +21,8 @@ verified-flags - never a value.
 open on the filled form. **It never submits** - you read it and press Submit (hCaptcha
 included). A job with a question nothing can answer yet is skipped (`make fill-report` lists
 them; `--include-incomplete` fills the rest of such a form anyway and marks it needs_review).
-`--job ID` does one job. Uploading the resume lets Lever read it into the form's fields
+`--job ID` does one job; `--redo` (with `--job`) fills it again after an earlier
+attempt. Uploading the resume lets Lever read it into the form's fields
 within a few seconds - that is the employer's own form, and nothing is sent until you submit.
 
 `--challenge` tries the pause-and-resume (roadmap 3.2) by hand: the fixture shows a made-up
@@ -159,6 +160,7 @@ def run_lever(args: argparse.Namespace, launcher: ChromeLauncher, private: Path)
             limit=args.limit,
             include_incomplete=args.include_incomplete,
             job_id=uuid.UUID(args.job) if args.job else None,
+            redo=args.redo,
         )
     print(
         f"considered {run.considered}: {run.already_attempted} already attempted, "
@@ -204,6 +206,9 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
     state = "started" if started else "already running"
     print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
     if args.lever:
+        if args.redo and not args.job:
+            print("apply: --redo needs --job JOB_ID", file=sys.stderr)
+            return 1
         return run_lever(args, launcher, private)
     if not args.fixture:
         return 0
@@ -260,6 +265,9 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--limit", type=int, default=3, help="with --lever: how many jobs")
     parser.add_argument(
         "--include-incomplete", action="store_true", help="with --lever: also forms with a gap"
+    )
+    parser.add_argument(
+        "--redo", action="store_true", help="with --lever --job ID: fill that job again"
     )
     parser.add_argument("--record", action="store_true", help="with --fixture: log an attempt")
     parser.add_argument("--job", default=None, help="the job an attempt belongs to (--record)")
