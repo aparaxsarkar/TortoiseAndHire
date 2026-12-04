@@ -397,7 +397,8 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   as a substring of the question; for a choice the answer must equal or start an option;
   for "check all that apply" separate several with `;`). Consents are answered by rule
   where you've said how (processing your application data = yes; selling/sharing it or
-  phone/text contact = no; optional = left unchecked) and otherwise only this way, never
+  phone/text contact = no, or yes where the form has no "no"; "I certify my answers are
+  true", "are you 18+" and "final internship?" (internships) = yes; optional = left unchecked) and otherwise only this way, never
   guessed. `embargoed_country_ties` answers the "national, citizen or permanent resident
   of Cuba, Iran, North Korea, Syria ..." question (yes only if it names your own country).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every

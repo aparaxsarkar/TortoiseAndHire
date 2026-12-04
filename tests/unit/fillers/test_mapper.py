@@ -264,10 +264,10 @@ def test_self_identification_comes_from_the_eeo_section() -> None:
 
 
 def test_an_attestation_nobody_told_it_how_to_answer_is_review() -> None:
-    q = _q("I certify that all my answers are true and complete", options=("I agree",))
+    q = _q("I consent to my interview being recorded", options=YN)
     d = decide(q, _ctx())
     assert d.outcome is Outcome.REVIEW and "standing answer" in (d.reason or "")
-    q = _q("I consent to my interview being recorded", options=YN)
+    q = _q("I certify that I have read the arbitration agreement", options=("I agree",))
     assert decide(q, _ctx()).outcome is Outcome.REVIEW
 
 
@@ -292,9 +292,25 @@ def test_selling_or_sharing_my_data_or_phone_and_text_contact_is_a_no() -> None:
         "Do you consent to receiving follow up communication via text message (or SMS)?",
     ]:
         assert _fill(_q(label, options=YN))[0] == "No", label
-    # a consent to decline that the form gives no way to decline goes to review
+    # a consent the form gives no way to decline is ticked: I still want the job
     q = _q("I consent to sharing my data with partners.", options=("I consent",))
-    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+    assert _fill(q)[0] == "I consent"
+
+
+def test_truthfulness_certifications_and_being_an_adult_are_yes() -> None:
+    q = _q("I certify that all my answers are true and complete.", options=("I agree",))
+    assert _fill(q)[0] == "I agree"
+    q = _q("By selecting Yes, I am certifying the information I provided is true.", options=YN)
+    assert _fill(q)[0] == "Yes"
+    assert _fill(_q("Are you at least 18 years of age?", options=YN))[0] == "Yes"
+    assert _fill(_q("Are you 18 years of age or older?", options=YN))[0] == "Yes"
+
+
+def test_final_internship_is_yes_for_an_internship_only() -> None:
+    q = _q("Will this be your final internship before graduating?", options=YN)
+    assert _fill(q)[0] == "Yes"
+    ctx = FillContext(Profile.model_validate(ME), "Acme", "Software Engineer", "/p/sde.pdf")
+    assert decide(q, ctx).outcome is Outcome.REVIEW
 
 
 def test_an_optional_consent_is_blank_whatever_it_is_about() -> None:

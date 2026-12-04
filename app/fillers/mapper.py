@@ -165,6 +165,7 @@ _SHARING = re.compile(
     r"|\bwith\b[^.]{0,80}\b(partners?|affiliat\w*|subsidiar\w*|third[ -]part\w*|"
     r"external|other [\w ]{0,25}entit\w*)"
 )
+_TRUTHFUL = re.compile(r"\bcertif\w*\b.*\b(true|accurate|complete|correct|18)\b")
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
     r"managing my application|process(es|ed|ing)? (my|your) (data|information|application)"
@@ -175,6 +176,7 @@ _PROCESSING = re.compile(
     r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
     r"|\bconsent\b|privacy (notice|policy)|terms (of|and)|ai notetaker|data protection"
     r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
+    r"|\bcertif(y|ies|ying)\b"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.required:  # an optional consent stays unchecked: I never agree to anything unasked
@@ -182,15 +184,30 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options:  # a typed signature or free text: not a choice I can make
         return _review(q, "a consent asked as text: add a standing answer in the profile")
     if _CONTACT.search(label) or _SHARING.search(label):
-        no = negate_option(q.options)
+        no = negate_option(q.options)  # say no where the form lets me; where it doesn't, yes
         if no:
             return _fill(q, "rule:consent-declined", no)
-        return _review(q, "a consent to decline, but the form has no way to say no")
-    if _PROCESSING.search(label):
+        yes = affirm_option(q.options)
+        if yes:
+            return _fill(q, "rule:consent-required", yes)
+        return _review(q, "a consent the form's options can't express")
+    if _TRUTHFUL.search(label) or _PROCESSING.search(label):
         yes = affirm_option(q.options)
         if yes:
             return _fill(q, "rule:consent-processing", yes)
     return _review(q, "an attestation or consent: add a standing answer in the profile")
+
+
+@rule(r"\b(at least|over|older than) 18\b|\b18 (years|yrs)\b|\b18 or (older|over)\b")
+def _adult(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(q, "rule:adult", True)
+
+
+@rule(r"final internship")
+def _final_internship(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Will this be your final internship before graduating?" - yes for an internship posting
+    # (I said so, 2026-12-03: getting it would be my last one before I graduate)
+    return _yn(q, "rule:final-internship", True) if c.internship else None
 
 
 @rule(r"sponsor|visa|h ?1b|work permit|petition|immigration")

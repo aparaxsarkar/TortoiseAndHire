@@ -173,10 +173,13 @@ A standing answer is no longer the only way a consent is answered. Settled by me
 a consent that lets the employer **use my data to handle my application** (privacy notice,
 "your personal data is processed to manage your application") is a **yes**; one that lets it
 **sell or share my data onward** (with partners, affiliates, other group entities) or
-**contact me by phone or text** is a **no** (a form that offers no "no" goes to review); an
-optional consent is left unchecked. Everything else - truthfulness certifications, interview
-recording / AI notetakers, arbitration, export-control reads - still waits for a standing answer
-or my say. The export-screening question ("national, citizen or permanent resident of Cuba,
+**contact me by phone or text** is a **no** - but a form that offers no "no" (a lone tick
+box) gets the yes, since I still want the job; an optional consent is left unchecked.
+Truthfulness certifications ("I certify my answers are true and complete") and "are you at
+least 18" are a yes (every answer comes from the resume and profile), and "Will this be your
+final internship before graduating?" is a yes on an internship posting (2026-12-03, later).
+Everything else - interview recording / AI notetakers, arbitration, at-will, export-control
+reads - still waits for a standing answer or my say. The export-screening question ("national, citizen or permanent resident of Cuba,
 Iran, North Korea, Syria ...") is a stored profile answer (`embargoed_country_ties`, no); the
 filler answers yes only when the question names my own country of citizenship. When the human
 check pauses a job the dedicated Chrome's window is also raised above other apps (macOS asks
