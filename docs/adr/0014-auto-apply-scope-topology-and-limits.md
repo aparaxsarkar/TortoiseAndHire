@@ -212,7 +212,11 @@ company). Reading the emailed security code (added 2026-12-04, as decided at 3.4
 worker reads it from the Gmail tab in the dedicated browser - only mail from the ATS's own
 sender, only mail that arrived after Submit, only the message about this company - types it
 and submits again; anything unclear leaves the step to me. No mail password or token is held:
-the tab's own sign-in is the access. The code and message text are never stored or logged.
+the tab's own sign-in is the access.
+
+The dedicated browser is Chrome for Testing (2026-12-04, said by me: the worker's Chrome was
+getting in the way of my everyday one): a separate app, profile and Keychain entry from my
+Google Chrome, which is never launched, raised or driven; no fallback to it. The code and message text are never stored or logged.
 
 Work authorization (2026-12-04, said by me): I will need the company's sponsorship, so any
 question whose options include my status (OPT / CPT) gets that option, whether it is a status

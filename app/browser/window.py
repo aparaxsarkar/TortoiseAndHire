@@ -2,8 +2,9 @@
 
 `Page.bringToFront` only selects the tab inside Chrome; it does not lift Chrome above
 whatever else is on screen. When a human check is waiting for me, the window itself has to
-come forward, so this finds the Chrome that owns the debugging port (never my everyday
-Chrome, which may also be running) and asks macOS to make that process frontmost.
+come forward, so this finds the browser that owns the debugging port (never my everyday
+Google Chrome, which may also be running: the dedicated one is Chrome for Testing) and asks
+macOS to make that process frontmost.
 
 The process id goes into the AppleScript as an *argument*, like `notify.py`. The first call
 makes macOS ask whether the terminal may control "System Events"; that is a one-time yes.

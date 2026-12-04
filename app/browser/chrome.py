@@ -1,9 +1,12 @@
-"""Start (or find) the dedicated Chrome the apply worker drives (roadmap 3.1).
+"""Start (or find) the dedicated browser the apply worker drives (roadmap 3.1).
 
-It is an ordinary, visible Chrome started with its own `--user-data-dir` (never my everyday
-profile) and a remote-debugging port on 127.0.0.1 (Chrome's default; nothing is exposed to the
-network). Sign-ins made in it persist in that profile folder. Nothing is added to hide that it
-is automated: no stealth flags (ADR-0014). `headless` exists for tests only.
+It is **Chrome for Testing** (the Chromium build Playwright installs with `playwright install
+chromium`) - a separate app from my everyday Google Chrome, with its own name, icon, process
+and Keychain entry, so the two never share anything and the worker never touches my browser. It
+is started visible, with its own `--user-data-dir` and a remote-debugging port on 127.0.0.1
+(nothing is exposed to the network). Sign-ins made in it persist in that profile folder.
+Nothing is added to hide that it is automated: no stealth flags (ADR-0014). `headless` exists
+for tests only.
 
 Any program on this laptop can drive a browser that has a debugging port open, which is why
 the profile is a dedicated one and the port is the loopback address only.
@@ -18,7 +21,11 @@ from pathlib import Path
 
 import httpx
 
-CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",)
+PLAYWRIGHT_CACHE = Path.home() / "Library" / "Caches" / "ms-playwright"
+TESTING_BINARY = (
+    "chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+)
+INSTALL_HINT = "run: playwright install chromium"
 DEFAULT_PORT = 9333
 
 
@@ -26,7 +33,25 @@ class ChromeError(RuntimeError):
     """Chrome isn't installed, or didn't come up."""
 
 
-def find_chrome(candidates: tuple[str, ...] = CHROME_PATHS) -> str | None:
+def _revision(folder: Path) -> int:
+    tail = folder.name.rpartition("-")[2]
+    return int(tail) if tail.isdigit() else 0
+
+
+def chrome_for_testing(cache: Path = PLAYWRIGHT_CACHE) -> str | None:
+    """The newest Chrome for Testing that Playwright installed, if any. Never my everyday
+    Google Chrome: there is deliberately no fallback to it."""
+    folders = sorted(cache.glob("chromium-*"), key=_revision, reverse=True)
+    for folder in folders:
+        for binary in folder.glob(TESTING_BINARY):
+            if binary.is_file():
+                return str(binary)
+    return None
+
+
+def find_chrome(candidates: tuple[str, ...] | None = None) -> str | None:
+    if candidates is None:
+        return chrome_for_testing()
     return next((path for path in candidates if Path(path).is_file()), None)
 
 
@@ -91,7 +116,7 @@ class ChromeLauncher:
             return None
         chrome = self._chrome or find_chrome()
         if chrome is None:
-            raise ChromeError("Google Chrome isn't installed where expected")
+            raise ChromeError(f"Chrome for Testing isn't installed ({INSTALL_HINT})")
         self.profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         process = subprocess.Popen(
             self.command(chrome), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL

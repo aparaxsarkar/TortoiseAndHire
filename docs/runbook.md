@@ -351,10 +351,14 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
   stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
 - **The apply worker's browser** (roadmap 3.1, 3.2) — `make apply a=--chrome` starts a
-  dedicated, visible Chrome (profile `~/Library/Application Support/TortoiseAndHire/
-  chrome-profile`, outside the repo and any cloud sync; debugging port 9333 on
-  127.0.0.1 only) or says it's already up. Sign in to anything you need *in that
-  window* - the sign-ins persist in that profile, never in your everyday Chrome.
+  dedicated, visible **Chrome for Testing** (a separate app from your everyday Google Chrome,
+  with its own icon; installed once with `playwright install chromium` in the venv;
+  profile `~/Library/Application Support/TortoiseAndHire/browser-profile`, outside the repo
+  and any cloud sync; debugging port 9333 on 127.0.0.1 only) or says it's already up. Sign in
+  to anything you need *in that window* (Gmail, for emailed codes) - the sign-ins persist in
+  that profile, never in your everyday Chrome. The first start makes macOS ask once to let
+  "Chromium" use the Keychain (it protects the saved sign-ins): choose Always Allow. The old
+  Google Chrome profile (`chrome-profile`) is no longer used and can be deleted.
   `make apply a=--fixture` fills a saved, made-up Greenhouse-style page with your
   name, email, phone and resume, reads every field back, saves a screenshot under
   `~/Documents/TortoiseAndHire-private/apply/` and prints the audit - field names,

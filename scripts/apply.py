@@ -12,11 +12,13 @@
     python -m scripts.apply --flag JOB_ID   # a submitted job had a wrong field: not a clean run
     python -m scripts.apply --lever --auto-submit   # (refused until Lever has 20 clean runs)
 
-The dedicated Chrome has its own profile (`~/Library/Application Support/TortoiseAndHire/
-chrome-profile`, outside the repo and any cloud sync) and a debugging port on 127.0.0.1 only;
-sign in to anything you need *in that window*. It is an ordinary visible Chrome - nothing is
-done to hide that it's automated (ADR-0014). `--fixture` fills a saved, made-up
-Greenhouse-style page (`tests/fixtures/forms/greenhouse_like.html`) with your name, email,
+The dedicated browser is Chrome for Testing (`playwright install chromium`): a separate app
+from your everyday Chrome. It has its own profile (`~/Library/Application Support/
+TortoiseAndHire/browser-profile`, outside the repo and any cloud sync) and a debugging port on
+127.0.0.1 only; sign in to anything you need (Gmail, for emailed codes) *in that window*. It is
+an ordinary visible browser - nothing is done to hide that it's automated (ADR-0014).
+`--fixture` fills a saved, made-up Greenhouse-style page
+(`tests/fixtures/forms/greenhouse_like.html`) with your name, email,
 phone and resume, reads every field back, and takes screenshots into the private folder
 (`apply/<id>/`). It never submits: fill-and-stop. The printout names fields, sources and
 verified-flags - never a value.
@@ -65,7 +67,7 @@ from app.profile import LoadedProfile, ProfileError, load_profile
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "forms" / "greenhouse_like.html"
 SUPPORT = Path.home() / "Library" / "Application Support" / "TortoiseAndHire"
-PROFILE_DIR = SUPPORT / "chrome-profile"
+PROFILE_DIR = SUPPORT / "browser-profile"  # (the old Google Chrome one was "chrome-profile")
 
 
 def _field(
@@ -241,7 +243,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         print(f"apply: {exc}", file=sys.stderr)
         return 1
     state = "started" if started else "already running"
-    print(f"Chrome: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
+    print(f"Browser: {launcher.endpoint}  (profile {PROFILE_DIR}) - {state}")
     if args.confirm:
         from app.services.apply import ApplyService
 

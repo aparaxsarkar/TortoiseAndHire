@@ -11,6 +11,7 @@ import pytest
 import respx
 
 from app.browser import ChromeError, ChromeLauncher, find_chrome
+from app.browser.chrome import TESTING_BINARY, chrome_for_testing
 
 # Flags that make an automated browser look like a person's: ADR-0014 forbids every one.
 STEALTH = (
@@ -42,6 +43,26 @@ def test_nothing_in_the_command_hides_that_it_is_automated(tmp_path: Path) -> No
 def test_chrome_is_found_only_where_it_is() -> None:
     assert find_chrome(("/nope/chrome", "/also/nope")) is None
     assert find_chrome((__file__,)) == __file__
+
+
+def _install(cache: Path, revision: int) -> Path:
+    binary = (
+        cache / f"chromium-{revision}" / TESTING_BINARY.replace("chrome-mac*", "chrome-mac-arm64")
+    )
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"")
+    return binary
+
+
+def test_the_dedicated_browser_is_the_newest_chrome_for_testing_never_my_google_chrome(
+    tmp_path: Path,
+) -> None:
+    assert chrome_for_testing(tmp_path / "empty") is None  # nothing installed: no fallback
+    _install(tmp_path, 999)
+    newest = _install(tmp_path, 1255)
+    (tmp_path / "chromium_headless_shell-1300").mkdir()  # not the browser itself
+    assert chrome_for_testing(tmp_path) == str(newest)  # 1255 beats 999 numerically
+    assert "Google Chrome for Testing.app" in str(newest)
 
 
 @respx.mock
