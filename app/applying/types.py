@@ -19,7 +19,11 @@ from typing import Any, Literal
 # "select" is one named dropdown; "choice" is a single choice the page may draw as a dropdown
 # *or* as radio buttons, and "choices" several ticked boxes (Lever draws both from one input
 # name). Their value is the option's text; "choices" joins several with a newline.
-FieldKind = Literal["text", "textarea", "select", "checkbox", "file", "choice", "choices"]
+# "autocomplete" is a box that only keeps what is picked from its suggestions (Lever's location):
+# the value is typed, then the matching suggestion (`PlanField.suggestions`) is chosen.
+FieldKind = Literal[
+    "text", "textarea", "select", "checkbox", "file", "choice", "choices", "autocomplete"
+]
 
 
 class AttemptStatus(StrEnum):
@@ -74,6 +78,7 @@ class PlanField:
     settle: float = (
         0.0  # seconds to let the page settle after writing (Lever parses an uploaded resume)
     )
+    suggestions: str = ""  # an "autocomplete" field: the selector of the suggestion items
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,11 @@ def verify(plan: PlanField, got: str | None) -> bool:
         return False
     if plan.kind == "file":
         return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
+    if plan.kind == "autocomplete":
+        # the page keeps the suggestion's own wording ("New Brunswick, NJ, USA"): the place
+        # I meant is what comes before the first comma
+        place = _squash(plan.value.split(",")[0]).lower()
+        return bool(place) and _squash(got).lower().startswith(place)
     if plan.kind == "checkbox":
         return got.lower() == plan.value.lower()
     if plan.kind in ("select", "choice"):

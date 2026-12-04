@@ -264,10 +264,10 @@ def test_self_identification_comes_from_the_eeo_section() -> None:
 
 
 def test_an_attestation_nobody_told_it_how_to_answer_is_review() -> None:
-    q = _q("I consent to my interview being recorded", options=YN)
+    q = _q("I expressly agree to the data-retention schedule", options=("I agree",))
     d = decide(q, _ctx())
     assert d.outcome is Outcome.REVIEW and "standing answer" in (d.reason or "")
-    q = _q("I certify that I have read the arbitration agreement", options=("I agree",))
+    q = _q("I certify that I have never lived abroad", options=("I agree",))
     assert decide(q, _ctx()).outcome is Outcome.REVIEW
 
 
@@ -304,6 +304,33 @@ def test_truthfulness_certifications_and_being_an_adult_are_yes() -> None:
     assert _fill(q)[0] == "Yes"
     assert _fill(_q("Are you at least 18 years of age?", options=YN))[0] == "Yes"
     assert _fill(_q("Are you 18 years of age or older?", options=YN))[0] == "Yes"
+
+
+def test_interview_recording_arbitration_and_at_will_are_yes() -> None:
+    for label, options in [
+        ("I consent to my interview being recorded via Acme, Inc.", YN),
+        ("As part of our interview process we may use AI notetakers to transcribe",
+         ("Yes, I consent", "No, I do not consent")),
+        ("Do you consent to turning on Teams transcription during your interview?", YN),
+        ("Agreement to Arbitrate", ("I understand and agree to the terms of the Agreement.",)),
+        ("I understand my employment is at-will and may be ended at any time", YN),
+    ]:  # fmt: skip
+        d = decide(
+            _q(label, options=options),
+            FillContext(
+                Profile.model_validate({**ME, "standing_answers": []}),
+                "Acme",
+                "Intern",
+                "/p/sde.pdf",
+            ),
+        )
+        assert d.outcome is Outcome.FILL, label
+        assert d.values[0].lower().startswith(("yes", "i understand")), (label, d.values)
+
+
+def test_a_transcript_upload_is_not_a_transcription_consent() -> None:
+    q = _q("Please upload your most recent transcript:", Kind.FILE, types=("input_file",))
+    assert "consent" not in (decide(q, _ctx()).reason or "")
 
 
 def test_final_internship_is_yes_for_an_internship_only() -> None:
@@ -521,7 +548,7 @@ def test_an_optional_consent_stays_unchecked_but_a_required_one_waits_for_a_stan
 ):
     optional = _q("consent[marketing]", key="consent[marketing]", required=False, options=("1",))
     assert decide(optional, _ctx()).outcome is Outcome.BLANK
-    required = _q("I consent to the terms of the arbitration agreement", options=("Agree",))
+    required = _q("I consent to the data-retention schedule", options=("Agree",))
     assert decide(required, _ctx()).outcome is Outcome.REVIEW
 
 

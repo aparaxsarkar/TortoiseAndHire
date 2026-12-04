@@ -83,6 +83,11 @@ def _services(
     return AutoApplyService(fill, apply, session_factory=session_factory), browser
 
 
+def page_location(browser: PlaywrightBrowser) -> str:
+    [page] = [p for ctx in browser._browser.contexts for p in ctx.pages if "lever_like" in p.url]
+    return page.input_value('[name="location"]')
+
+
 def test_a_complete_form_is_filled_read_back_and_left_open_for_me_to_submit(
     db_session: Session,
     session_factory: SessionFactory,
@@ -102,7 +107,9 @@ def test_a_complete_form_is_filled_read_back_and_left_open_for_me_to_submit(
         assert all(a.verified for a in result.fields)
         # every kind of control went in: text, file, radios, dropdowns, a textarea
         kinds = {a.kind for a in result.fields}
-        assert {"text", "file", "choice", "textarea"} <= kinds
+        assert {"text", "file", "choice", "textarea", "autocomplete"} <= kinds
+        # the location box only keeps what was picked from its suggestions
+        assert page_location(browser).endswith(", USA")
         # the tab is still open, on the filled form, nothing submitted
         [page] = [
             p for ctx in browser._browser.contexts for p in ctx.pages if "lever_like" in p.url

@@ -65,6 +65,9 @@ def test_an_audit_has_no_place_for_a_value() -> None:
         (_plan("checkbox", "false"), "true", False),
         (_plan("file", "/private/resumes/sde.pdf"), "sde.pdf", True),
         (_plan("file", "/private/resumes/sde.pdf"), "ml.pdf", False),
+        (_plan("autocomplete", "Testville, NJ"), "Testville, NJ, USA", True),  # its wording
+        (_plan("autocomplete", "Testville, NJ"), "", False),  # emptied on blur: not kept
+        (_plan("autocomplete", "Testville, NJ"), "Othertown, NJ, USA", False),
     ],
 )
 def test_verify(plan: PlanField, got: str | None, ok: bool) -> None:

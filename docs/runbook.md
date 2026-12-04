@@ -387,6 +387,9 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   fills the rest of a form that has a gap and marks it needs_review (`make apply
   a=--status` says which question). A job already attempted is not filled again. A
   human check pauses only its own tab (3.2). The first real runs are the test: watch them.
+  Lever's "Current location" keeps only a suggestion it offers (it empties on blur), so the
+  filler types the city like a person and picks the suggestion that names it ("New
+  Brunswick, NJ, USA"); a box that offers nothing is reported as not verified.
 - **What the filler would do with the forms already read** (roadmap 3.3b) — `make
   fill-report` (`a="--ats lever --top 40"`) runs the answer mapper over every stored
   form of a job you may still apply to and prints how many questions it would fill, leave

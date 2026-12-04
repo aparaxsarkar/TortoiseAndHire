@@ -8,7 +8,8 @@
   <input type="email" name="email" data-qa="email-input" required>
   <input type="text" name="phone" data-qa="phone-input">
   <input type="text" name="location" id="location-input" required>
-  <input type="hidden" name="selectedLocation" value="">
+  <input type="hidden" name="selectedLocation" id="selected-location" value="">
+  <div id="location-results"></div>
   <input type="text" name="org" data-qa="org-input">
   <input type="text" name="urls[LinkedIn]">
   <input type="text" name="urls[GitHub]">
@@ -34,4 +35,31 @@
   <input type="hidden" name="h-captcha-response" value="">
   <input type="hidden" name="origin" value="https://jobs.lever.co">
   <button id="btn-submit" type="button">Submit application</button>
-</form></body></html>
+</form>
+<script>
+// like Lever's own: suggestions appear after key presses, a click on one fills the box and
+// the hidden field, and leaving the box without choosing one empties it
+(function () {
+  var box = document.getElementById('location-input'), hidden = document.getElementById('selected-location');
+  var results = document.getElementById('location-results'), timer = null;
+  box.addEventListener('keydown', function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var text = box.value.trim();
+      results.innerHTML = '';
+      if (!text) return;
+      var item = document.createElement('div');
+      item.className = 'dropdown-location'; item.id = 'location-0';
+      item.textContent = text.split(',')[0] + ', ' + (text.split(',')[1] || 'NJ').trim() + ', USA';
+      results.appendChild(item);
+    }, 300);
+  });
+  results.addEventListener('mousedown', function (e) {
+    box.value = e.target.textContent; hidden.value = JSON.stringify({name: e.target.textContent});
+    results.innerHTML = '';
+  });
+  box.addEventListener('blur', function () {
+    if (!hidden.value) box.value = '';
+  });
+})();
+</script></body></html>

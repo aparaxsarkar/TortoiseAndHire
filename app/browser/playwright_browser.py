@@ -107,7 +107,23 @@ class PlaywrightFormPage:
         if found != wanted:
             raise LookupError("no such option")
 
+    def _autocomplete(self, plan: PlanField) -> None:
+        """Type like a person (key presses start the box's search), then pick the suggestion
+        that names the place; a box that offers nothing is a failure, not a guess."""
+        box = self._page.locator(plan.selector).first
+        box.click()
+        box.fill("")
+        box.press_sequentially(plan.value, delay=60)
+        items = self._page.locator(plan.suggestions)
+        items.first.wait_for(state="visible", timeout=TIMEOUT_MS)
+        place = plan.value.split(",")[0].strip().lower()
+        texts = items.all_inner_texts()
+        wanted = next((i for i, t in enumerate(texts) if t.strip().lower().startswith(place)), 0)
+        items.nth(wanted).click()
+
     def fill(self, plan: PlanField) -> None:
+        if plan.kind == "autocomplete":
+            return self._autocomplete(plan)
         if plan.kind == "choice":
             return self._choose(plan)
         if plan.kind == "choices":
@@ -131,7 +147,7 @@ class PlaywrightFormPage:
         loc = self._page.locator(plan.selector).first
         if loc.count() == 0:
             return None
-        if plan.kind in ("text", "textarea"):
+        if plan.kind in ("text", "textarea", "autocomplete"):
             return loc.input_value()
         if plan.kind == "select":
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))

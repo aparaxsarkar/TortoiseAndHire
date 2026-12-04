@@ -103,7 +103,12 @@ def _selector(ats: str, key: str) -> str:
     return f'[name="{escaped}"]'
 
 
+LEVER_LOCATION_SUGGESTIONS = ".dropdown-location"
+
+
 def _kind(q: Question) -> FieldKind:
+    if q.key == "location":  # Lever's "Current location" keeps only a suggestion it offered
+        return "autocomplete"
     if q.is_file:
         return "file"
     if q.multi:
@@ -129,6 +134,7 @@ def plan_fields(plan: JobPlan) -> tuple[list[PlanField], tuple[FieldAudit, ...]]
                     d.source,
                     d.value,
                     settle=RESUME_SETTLE if q.key == "resume" else 0.0,
+                    suggestions=LEVER_LOCATION_SUGGESTIONS if q.key == "location" else "",
                 )
             )
         elif d.outcome is Outcome.REVIEW:
