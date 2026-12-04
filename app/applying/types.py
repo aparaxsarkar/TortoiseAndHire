@@ -105,6 +105,8 @@ class PlanField:
     # a "combobox" with a search: what to search for instead when nothing matched the first
     # time (a school that isn't on the list: "Other")
     fallback: str = ""
+    # ... and other names to search for first, in order (the school's other names)
+    searches: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

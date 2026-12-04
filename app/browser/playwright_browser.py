@@ -56,6 +56,7 @@ _COMBO_MULTI = (
 )
 OPTION = ".select__option"
 NO_OPTIONS = ".select__menu-notice"  # "No options": what a search that found nothing shows
+SEARCH_RETRY_MS = 4_000  # how long a second or third search is given to show options
 SEARCH_GRACE_MS = 1_500  # how long a search that shows "No options" may still be loading
 MAX_ENTRIES = 5  # most "add another" presses for one field
 FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, shown after upload
@@ -66,16 +67,32 @@ def _norm(text: str) -> str:
 
 
 def pick_option(texts: list[str], wanted: list[str]) -> int | None:
-    """Which of the page's options says one of the wordings in `wanted` (best first): the one
-    that equals it, else the one that starts with it. None when no option does."""
+    """Which of the page's options says one of the wordings in `wanted` (best first). In order
+    of trust: an option that equals a wording; one that names the same campus ("X - New
+    Brunswick" is "Y, the State University - New Brunswick", never another campus); one that
+    starts with a wording. The last two count only when exactly one option qualifies - two
+    campuses starting the same way is a guess, and a guess is a failure. None when no option
+    does."""
     options = [_norm(t) for t in texts]
-    for want in (_norm(w) for w in wanted if w.strip()):
+    wordings = [w for w in wanted if w.strip()]
+    for want in map(_norm, wordings):
         for i, option in enumerate(options):
             if option == want:
                 return i
-        for i, option in enumerate(options):
-            if option.startswith(want + " "):
-                return i
+    for raw in wordings:
+        name, sep, campus = raw.rpartition(" - ")
+        if not sep:
+            continue
+        head, tail = _norm(name).split(" ")[:1], _norm(campus)
+        hits = [
+            i for i, o in enumerate(options) if o.endswith(" " + tail) and o.split(" ")[:1] == head
+        ]
+        if len(hits) == 1:
+            return hits[0]
+    for want in map(_norm, wordings):
+        hits = [i for i, o in enumerate(options) if o.startswith(want + " ")]
+        if len(hits) == 1:
+            return hits[0]
     return None
 
 
@@ -170,23 +187,32 @@ class PlaywrightFormPage:
             self._page.wait_for_timeout(SEARCH_GRACE_MS)  # results may still be on their way
         return box
 
+    def _search_again(self, box: Locator, text: str) -> list[str]:
+        """Clear the box, search for `text`, and say what options came up (none: an empty list)."""
+        box.press("ControlOrMeta+a")
+        box.press("Backspace")
+        box.press_sequentially(text, delay=60)
+        try:  # the notice of the last search may still be up: wait for real options
+            self._page.locator(OPTION).first.wait_for(state="visible", timeout=SEARCH_RETRY_MS)
+        except PlaywrightTimeoutError:
+            return []
+        return self._page.locator(OPTION).all_inner_texts()
+
     def _combobox(self, plan: PlanField) -> None:
         """Open the dropdown, pick the option that says the answer, never a near miss. A search
-        that turns up nothing is tried once more with the plan's `fallback` ("Other")."""
+        that turns up nothing is tried again with each of the plan's other names (`searches`),
+        and last with its `fallback` ("Other")."""
         wanted = [plan.value, *plan.alternatives]
         box = self._open_combobox(plan)
         items = self._page.locator(OPTION)
         found = pick_option(items.all_inner_texts(), wanted)
-        if found is None and plan.fallback:
-            box.press("ControlOrMeta+a")
-            box.press("Backspace")
-            box.press_sequentially(plan.fallback, delay=60)
-            try:  # the notice of the first search may still be up: wait for real options
-                items.first.wait_for(state="visible", timeout=TIMEOUT_MS)
-            except PlaywrightTimeoutError:
-                box.press("Escape")
-                raise LookupError("no such option") from None
-            found = pick_option(items.all_inner_texts(), [plan.fallback, *wanted])
+        for text in (*plan.searches, plan.fallback):
+            if found is not None or not text:
+                continue
+            texts = self._search_again(box, text)
+            found = pick_option(
+                texts, [plan.fallback, *wanted] if text == plan.fallback else wanted
+            )
         if found is None:
             box.press("Escape")
             raise LookupError("no such option")

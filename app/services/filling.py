@@ -196,6 +196,7 @@ def plan_fields(
                     reveal=extra.reveal,
                     base=_selector(plan.ats, extra.base) if extra.base else "",
                     fallback=extra.fallback,
+                    searches=extra.searches,
                 )
             )
     return fields, tuple(unanswered)

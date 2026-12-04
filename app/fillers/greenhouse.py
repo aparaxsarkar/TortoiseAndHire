@@ -68,6 +68,7 @@ class Extra:
     reveal: str = ""  # the "add another" button that makes this field's entry (not the first)
     base: str = ""  # the same field in the first entry: a form without it doesn't ask for this
     fallback: str = ""  # what to search for when the first search found nothing ("Other")
+    searches: tuple[str, ...] = field(default=(), repr=False)  # other names to search for first
 
 
 def _state_name(profile: Profile) -> str | None:
@@ -104,6 +105,11 @@ JOBS = 3  # how many jobs go on a form: all of mine
 SCHOOLS = 2  # how many schools: the two most recent (master's and bachelor's)
 ADD_JOB = ".employment--container .add-another-button"
 ADD_SCHOOL = ".education--container .add-another-button"
+
+
+def _search_text(school: str) -> str:
+    """What to type into the school box for this name: the name without the campus suffix."""
+    return school.split(",")[0].split(" - ")[0]
 
 
 def _entry(extra: Extra, add_button: str, n: int) -> Extra:
@@ -144,7 +150,12 @@ def employment_and_education(profile: Profile) -> list[Extra]:
         entry = [
             Extra(
                 f"school--{n}", "School", "combobox", src, schools[0], tuple(schools[1:]),
-                search=schools[0].split(",")[0].split(" - ")[0],
+                search=_search_text(schools[0]),
+                searches=tuple(
+                    dict.fromkeys(
+                        s for s in map(_search_text, schools[1:-1]) if s != _search_text(schools[0])
+                    )
+                ),
                 fallback=other,
             ),
             Extra(f"degree--{n}", "Degree", "combobox", src, degrees[0], tuple(degrees[1:])),

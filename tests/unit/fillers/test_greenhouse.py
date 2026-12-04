@@ -124,7 +124,28 @@ def test_every_job_and_the_two_latest_schools_are_added_by_add_another() -> None
     assert "school--2" not in extras  # the two most recent schools
     far = extras["school--1"]
     assert far.fallback == "Other" and "Other" in far.alternatives and far.base == "school--0"
+    assert extras["school--0"].searches == ("Example State",)  # its other name, tried next
     assert extras["school--0"].fallback == "Other"  # a school the list lacks: "Other"
     assert extras["company-name-1"].base == "company-name-0"
     assert extras["current-role-0_1"].base == "" and extras["end-year--1"].base == "end-year--0"
     assert extras["end-year--1"].reveal == far.reveal
+
+
+def test_a_campus_is_never_guessed() -> None:
+    campuses = [
+        "Example, the State University - Camden",
+        "Example, the State University - Newark",
+        "Example, the State University - New Brunswick",
+    ]
+    # two campuses start the same way: not a match; the campus in the wording is
+    assert pick_option(campuses, ["Example, The State University"]) is None
+    assert (
+        pick_option(
+            campuses, ["Example, The State University", "Example University - New Brunswick"]
+        )
+        == 2
+    )
+    assert pick_option(campuses, ["Example University - Newark"]) == 1
+    assert pick_option(campuses, ["Example University - Hoboken"]) is None
+    # an exact wording beats a looser one that came first
+    assert pick_option(["Bachelor's Degree", "Bachelor's"], ["Bachelor", "Bachelor's"]) == 1

@@ -18,6 +18,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.applying import AttemptStatus
+from app.applying.fill import fill_form
+from app.applying.types import PlanField
 from app.browser import ChromeLauncher, PlaywrightBrowser
 from app.browser.fixture_server import FixtureServer
 from app.drafting.questions import classify
@@ -252,3 +254,31 @@ def test_a_greenhouse_form_is_filled_through_its_custom_widgets_and_read_back(
     row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
     assert row.status == "filled" and row.ats == "greenhouse"
     assert "Lovelace-Fixture" not in str(row.fields) and "5550107777" not in str(row.fields)
+
+
+def test_a_school_is_searched_by_each_of_its_names_before_other(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    """The first name finds nothing, the second neither, the third is on the list; with no
+    name on the list the answer is the list's "Other"."""
+    with FixtureServer(FIXTURES) as server:
+        browser = PlaywrightBrowser.connect(chrome.endpoint)
+        try:
+            for names, shown in (
+                (("Nowhere College", "Far Away Univ", "Example State University - New Brunswick"),
+                 "Example State University - New Brunswick"),
+                (("Nowhere College", "Far Away Univ"), "Other"),
+            ):  # fmt: skip
+                page = browser.new_page()
+                page.goto(server.url("greenhouse_board_like.html"))
+                field = PlanField(
+                    "school--0", "School", '[id="school--0"]', "combobox", "profile:x", names[0],
+                    alternatives=(*names[1:], "Other"), search=names[0],
+                    searches=tuple(n.split(" - ")[0] for n in names[1:]), fallback="Other",
+                )  # fmt: skip
+                [audit] = fill_form(page, [field])
+                assert audit.verified, audit.problem
+                assert _shown(page._page, "#school--0") == shown
+                page.close()
+        finally:
+            browser.close()
