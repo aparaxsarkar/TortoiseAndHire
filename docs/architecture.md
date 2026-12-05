@@ -390,6 +390,7 @@ first - so a reader that learns to see more of a page re-reads what it read shor
 | `services.workday_accounts.WorkdayAccountService` | `ensure(tab, url)` -> `AccountResult(key, READY \| BLOCKED, reason, created)`: the account steps above; reasons are kinds (`human_check`, `unknown_page`, `exists`, `password_rejected`, `password_rules`, `verify_by_hand`, `no_verification_email`, `still_unverified`, `unknown_result`), never a value. Depends on the ports `SecretStore`, `WorkdaySession`, `Mailbox`. |
 | `browser.workday.PlaywrightWorkdaySession` | the `WorkdaySession` port over one tab: `open` (popup -> Apply Manually -> where it ended: `SIGN_IN` / `SIGNED_IN` / `CHECK` / `UNKNOWN`), `sign_in`, `create_account` (-> `Result`), `visit`; clicks the `click_filter` overlay; never Google sign-in, never `beecatcher`. |
 | `Mailbox.links(row)` / `GmailMailbox(senders=WORKDAY_SENDERS)` | the links of one message from Workday's own sender; `applying.workday.verification_link(links, key)` takes only an https activation link on a Workday domain naming this employer. |
+| `services.workday_liveness.WorkdayLiveness` | `check(job_id) -> Liveness`: one un-redirected question to the posting's own address (`WorkdaySource.probe`), read by `applying.workday.classify_posting`: LIVE / CLOSED (closes the job) / UNAVAILABLE (Workday's maintenance page) / UNKNOWN (assumes nothing, never closes). |
 
 ### `services/scheduled_apply` + `scripts/scheduled_apply` + `scripts/schedule` (roadmap 3.7)
 

@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, func, nullslast, select
 from sqlalchemy.orm import Session
 
 from app.models import Company, Job, Source, SourcePosting
+from app.models.enums import JobStatus
 from app.schemas.jobs import JobFilters
 
 
@@ -19,6 +20,13 @@ class JobRepository:
         self.session.add(job)
         self.session.flush()
         return job
+
+    def close(self, job_id: uuid.UUID) -> None:
+        """The posting is gone (proved by its own address): it leaves the queue."""
+        job = self.session.get(Job, job_id)
+        if job is not None:
+            job.status = JobStatus.CLOSED.value
+            self.session.flush()
 
     def get(self, job_id: uuid.UUID) -> Job | None:
         return self.session.get(Job, job_id)

@@ -28,6 +28,16 @@ class Stage(StrEnum):
     UNKNOWN = "unknown"  # something this code has not seen
 
 
+class Liveness(StrEnum):
+    """Is a stored Workday posting still there to apply to? Our database keeps them `open`
+    forever (incremental discovery never sees one go), so this is asked before working one."""
+
+    LIVE = "live"
+    CLOSED = "closed"  # the posting is gone: certain
+    UNAVAILABLE = "unavailable"  # Workday is in maintenance: say nothing about the posting
+    UNKNOWN = "unknown"  # rate-limited, an error, an answer not seen before: assume nothing
+
+
 class Result(StrEnum):
     """What a sign-in or a sign-up came to. Never carries a value."""
 
@@ -41,15 +51,42 @@ class Result(StrEnum):
     UNKNOWN = "unknown"
 
 
-# Workday's maintenance page ("Workday is currently unavailable") lives on its own static host
-MAINTENANCE_HOST = "static.community.workday.com"
+# Workday's maintenance page ("Workday is currently unavailable"): the API redirects to
+# community.workday.com/maintenance-page, a browser ends on static.community.workday.com/...
+MAINTENANCE_HOSTS = ("community.workday.com", "static.community.workday.com")
 
 
 def is_maintenance(url: str, title: str = "") -> bool:
     """Is this Workday's own "we're down" page? (A closed job redirects elsewhere; this is the
     whole service being away, usually a weekend window.)"""
-    host = (urlparse(url).hostname or "").lower()
-    return host == MAINTENANCE_HOST or "currently unavailable" in title.lower()
+    parts = urlparse(url)
+    host = (parts.hostname or "").lower()
+    if host in MAINTENANCE_HOSTS and "maintenance" in parts.path.lower():
+        return True
+    return "currently unavailable" in title.lower()
+
+
+def classify_posting(status: int | None, location: str | None, body: object) -> Liveness:
+    """What the posting's own job-detail address answered (no redirects followed).
+
+    Only a clear answer counts: 200 with the posting in it is live (unless it says it can't be
+    applied to); 404 / 410 is closed. A redirect to Workday's maintenance page is Workday being
+    down, not the posting being gone; any other redirect, a 429, a 5xx or a failed request is
+    unknown - never "closed", because closing a job on a guess hides a real chance."""
+    if status is None:
+        return Liveness.UNKNOWN
+    if status == 200:
+        info = body.get("jobPostingInfo") if isinstance(body, dict) else None
+        if not isinstance(info, dict):
+            return Liveness.UNKNOWN
+        return Liveness.CLOSED if info.get("canApply") is False else Liveness.LIVE
+    if status in (404, 410):
+        return Liveness.CLOSED
+    if 300 <= status < 400:
+        if is_maintenance(location or ""):
+            return Liveness.UNAVAILABLE
+        return Liveness.UNKNOWN
+    return Liveness.UNKNOWN
 
 
 _LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2})?$")

@@ -85,3 +85,30 @@ def test_workdays_own_maintenance_page_is_recognised() -> None:
     )
     assert not is_maintenance("https://acme.wd5.myworkdayjobs.com/External/job/x", "Engineer")
     assert not is_maintenance("https://www.acme.edu/", "Home - Acme University")  # a closed job
+
+
+@pytest.mark.parametrize(
+    ("status", "location", "body", "expected"),
+    [
+        (200, None, {"jobPostingInfo": {"id": "R1", "canApply": True}}, "live"),
+        (200, None, {"jobPostingInfo": {"id": "R1"}}, "live"),  # no flag: it's there
+        (200, None, {"jobPostingInfo": {"id": "R1", "canApply": False}}, "closed"),
+        (200, None, {"hiringOrganization": {}}, "unknown"),  # not a posting
+        (200, None, None, "unknown"),
+        (404, None, None, "closed"),
+        (410, None, None, "closed"),
+        (303, "https://static.community.workday.com/maintenance-page.html", None, "unavailable"),
+        (303, "https://community.workday.com/maintenance-page", None, "unavailable"),
+        (303, "https://community.workday.com/other", None, "unknown"),
+        (303, "https://www.acme.edu/", None, "unknown"),  # a redirect elsewhere: not proof
+        (429, None, None, "unknown"),
+        (500, None, None, "unknown"),
+        (None, None, None, "unknown"),
+    ],
+)
+def test_a_posting_is_closed_only_on_a_clear_answer(
+    status: int | None, location: str | None, body: object, expected: str
+) -> None:
+    from app.applying.workday import classify_posting
+
+    assert classify_posting(status, location, body) == expected

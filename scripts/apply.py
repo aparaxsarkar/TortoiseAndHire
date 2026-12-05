@@ -214,10 +214,12 @@ def run_workday_account(
     (roadmap 3.8b): sign in, or create the account and verify it from Workday's email. The tab
     is left open - signed in for the wizard, or on whatever stopped it for me. Prints statuses
     only: never the password, never the email."""
+    from app.applying.workday import Liveness
     from app.db.repositories.drafts import DraftRepository
     from app.db.session import session_scope
     from app.keystore import Keychain
     from app.services.workday_accounts import Status, WorkdayAccountService
+    from app.services.workday_liveness import WorkdayLiveness
 
     settings = get_settings()
     try:
@@ -230,6 +232,15 @@ def run_workday_account(
     if url is None:
         print("apply: that job has no Workday posting", file=sys.stderr)
         return 1
+    # one question to the posting's own address first: a closed job is closed in the database
+    # (and nothing is made for it); Workday in maintenance is "try later" - no browser needed
+    live = WorkdayLiveness().check(job_id)
+    if live is Liveness.CLOSED:
+        print("That posting is closed (now closed in the database): pick another job.")
+        return 4
+    if live is Liveness.UNAVAILABLE:
+        print("Workday is down for maintenance (usually a weekend window): try again later.")
+        return 3
     try:
         started = launcher.start()
     except ChromeError as exc:

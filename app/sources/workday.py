@@ -35,9 +35,11 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar
+
+import httpx
 
 from app.core.logging import get_logger
 from app.core.rate_limit import TokenBucket
@@ -45,7 +47,7 @@ from app.schemas.canonical import CanonicalPosting, RawPosting
 from app.sources._html import html_to_text
 from app.sources.base import BaseSource, SourceQuery
 from app.sources.errors import SourceError, SourcePayloadError
-from app.sources.http import HttpClient
+from app.sources.http import USER_AGENT, HttpClient
 
 log = get_logger("sources.workday")
 
@@ -163,6 +165,15 @@ def _remote(remote_type: Any, location: str | None) -> bool | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Probe:
+    """One plain answer of a posting's own address: status, where it redirected, the JSON."""
+
+    status: int | None  # None: no answer at all
+    location: str | None = None
+    body: dict[str, Any] | None = None
+
+
 class WorkdaySource(BaseSource):
     slug: ClassVar[str] = "workday"
     seen_key_fields: ClassVar[tuple[str, ...]] = ("_tenant", "_site", "externalPath")
@@ -275,3 +286,31 @@ class WorkdaySource(BaseSource):
                 "hiring_organization": org.get("name"),
             },
         )
+
+    async def probe(self, payload: Mapping[str, Any]) -> Probe:
+        """Ask the posting's own job-detail address once, following no redirect - the way to
+        tell a posting that is gone from Workday being away (3.8c). One request, an honest
+        user agent, never retried: the caller decides what an unclear answer means."""
+        try:
+            board = _Board(str(payload["_tenant"]), str(payload["_shard"]), str(payload["_site"]))
+            url = board.base + str(payload["externalPath"])
+        except KeyError:
+            return Probe(None)
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "Accept-Language": "en-US",
+        }
+        try:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=20.0) as client:
+                answer = await client.get(url, headers=headers)
+        except httpx.HTTPError:
+            return Probe(None)
+        body: dict[str, Any] | None = None
+        if answer.status_code == 200:
+            try:
+                parsed = answer.json()
+                body = parsed if isinstance(parsed, dict) else None
+            except ValueError:
+                body = None
+        return Probe(answer.status_code, answer.headers.get("location"), body)
