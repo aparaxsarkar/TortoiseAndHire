@@ -322,6 +322,34 @@ class ApplyService:
                 page.close()
         return found
 
+    def skip_job(self, job_id: uuid.UUID, *, reason: str | None = None) -> int:
+        """I read the filled form and decided not to apply (a networks role, not software): the
+        job leaves the queue for good (the review page's skip, undone there with "unskip"), and
+        its attempts that were waiting on me become skipped - so they no longer count as forms
+        waiting for my Submit. Returns how many attempts that was."""
+        skipped = 0
+        with self._session_factory() as session:
+            review = ReviewRepository(session)
+            if not review.job_exists(job_id):
+                raise ApplyError("no such job")
+            review.skip(job_id, (reason or "").strip()[:500] or None)
+            repo = ApplyAttemptRepository(session)
+            for attempt in repo.for_job(job_id):
+                before = AttemptStatus(attempt.status)
+                if before not in (AttemptStatus.FILLED, AttemptStatus.NEEDS_REVIEW):
+                    continue  # submitted stays submitted; a failure or a skip is already settled
+                repo.save(
+                    attempt.id,
+                    status=DbStatus.SKIPPED,
+                    fields=attempt.fields,
+                    screenshots=attempt.screenshots,
+                    error=None,
+                    finished_at=self._clock(),
+                )
+                skipped += 1
+        log.info("apply.skipped", job_id=str(job_id), attempts=skipped)
+        return skipped
+
     def flag_wrong(self, job_id: uuid.UUID) -> None:
         """A field was wrong in what I submitted although it verified: that run isn't clean."""
         with self._session_factory() as session:

@@ -65,7 +65,12 @@ _MOVES: dict[AttemptStatus, frozenset[AttemptStatus]] = {
         }
     ),
     AttemptStatus.FILLED: frozenset(
-        {AttemptStatus.NEEDS_REVIEW, AttemptStatus.SUBMITTED, AttemptStatus.FAILED}
+        {
+            AttemptStatus.NEEDS_REVIEW,
+            AttemptStatus.SUBMITTED,
+            AttemptStatus.FAILED,
+            AttemptStatus.SKIPPED,  # I read the form and closed it: not applying
+        }
     ),
     AttemptStatus.NEEDS_REVIEW: frozenset(
         {

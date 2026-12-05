@@ -10,6 +10,7 @@
     python -m scripts.apply --status        # attempts so far, by status; clean runs per ATS
     python -m scripts.apply --confirm       # capture the confirmation pages of forms you submitted
     python -m scripts.apply --flag JOB_ID   # a submitted job had a wrong field: not a clean run
+    python -m scripts.apply --skip JOB_ID [--reason "..."]   # closed, not applying: skip it
     python -m scripts.apply --lever --auto-submit   # (refused until Lever has 20 clean runs)
 
 The dedicated browser is Chrome for Testing (`playwright install chromium`): a separate app
@@ -237,6 +238,19 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
             return 1
         print("flagged: that run no longer counts as clean")
         return 0
+    if args.skip:
+        from app.services.apply import ApplyError, ApplyService
+
+        try:
+            done = ApplyService(
+                lambda: PlaywrightBrowser.connect(launcher.endpoint), private_dir=private
+            ).skip_job(uuid.UUID(args.skip), reason=args.reason)
+        except ApplyError as exc:
+            print(f"apply: {exc}", file=sys.stderr)
+            return 1
+        print(f"skipped: out of the queue for good; {done} waiting attempt(s) settled")
+        print("(undo it on the review page's skipped list with unskip)")
+        return 0
     try:
         started = launcher.start()
     except ChromeError as exc:
@@ -341,6 +355,13 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument(
         "--flag", default=None, metavar="JOB_ID", help="a submitted job had a wrong field"
     )
+    parser.add_argument(
+        "--skip",
+        default=None,
+        metavar="JOB_ID",
+        help="I closed this form without submitting: skip the job for good",
+    )
+    parser.add_argument("--reason", default=None, help="with --skip: why (kept on the skip)")
     parser.add_argument(
         "--auto-submit",
         action="store_true",

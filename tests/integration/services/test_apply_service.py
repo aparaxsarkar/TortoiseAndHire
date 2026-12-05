@@ -366,3 +366,32 @@ def test_open_forms_are_the_filled_ones_still_waiting_for_my_submit(
     assert service.open_forms(48) == 1
     service.record_submission(attempt)  # I pressed Submit: no longer waiting
     assert service.open_forms(48) == 0
+
+
+def test_a_form_i_closed_without_submitting_is_skipped_for_good(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    from app.db.repositories.review import ReviewRepository
+    from app.services.apply import ApplyError
+
+    service = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    job = _job(db_session, fit=90, age_days=0)
+    waiting = _filled(service, job)
+    sent_job = _job(db_session, fit=90, age_days=0)
+    sent = _filled(service, sent_job)
+    service.record_submission(sent)
+    assert service.open_forms(48) == 1
+
+    assert service.skip_job(job, reason="a networks role, not software") == 1
+    assert _row(db_session, waiting).status == "skipped"
+    assert service.open_forms(48) == 0  # no longer a form waiting for my Submit
+    skip = ReviewRepository(db_session)
+    assert job in {row.job_id for row in skip.skipped(
+        now=NOW, half_life_days=30.0, limit=50
+    )}  # fmt: skip
+
+    # a job I did submit keeps its submission: skipping it settles nothing
+    assert service.skip_job(sent_job) == 0
+    assert _row(db_session, sent).status == "submitted"
+    with pytest.raises(ApplyError, match="no such job"):
+        service.skip_job(uuid.uuid4())

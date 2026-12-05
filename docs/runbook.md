@@ -454,7 +454,11 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   tabs that are now confirmation pages, screenshots them, marks the job applied and counts the
   run - *clean* if the form had filled and verified at once, *edited* if it had been waiting on
   you. If a submitted form had a wrong field although it verified, `make apply a="--flag
-  JOB_ID"` takes it out of the count. `make apply a=--status` shows each ATS's clean runs.
+  JOB_ID"` takes it out of the count. A form you read and closed without submitting (not the
+  role you want): `make apply a="--skip JOB_ID --reason ..."` - the job leaves the queue for
+  good (undo with "unskip" on the review page's skipped list) and its waiting attempt becomes
+  `skipped`, so it stops counting as a form waiting for your Submit. A closed tab with no
+  `--skip` stays "filled" and counts toward the open-forms limit for 48 hours. `make apply a=--status` shows each ATS's clean runs.
   Once an ATS is at 20, `make apply a="--greenhouse --auto-submit --limit 3"` fills and
   presses Submit by itself on forms where every field verified (otherwise it only fills),
   waits for the confirmation page, and stops at today's cap (`AUTOSUBMIT_DAILY_CAP`, default
