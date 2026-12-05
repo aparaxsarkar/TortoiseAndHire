@@ -78,7 +78,7 @@ def test_get_settings_is_cached() -> None:
 
 def test_private_dir_defaults_outside_the_repo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TORTOISEANDHIRE_PRIVATE_DIR", raising=False)
-    assert Settings(_env_file=None).private_dir == "~/Documents/TortoiseAndHire-private"
+    assert Settings(_env_file=None).private_dir == "~/.local/share/TortoiseAndHire-private"
     monkeypatch.setenv("TORTOISEANDHIRE_PRIVATE_DIR", "/tmp/elsewhere")
     assert Settings(_env_file=None).private_dir == "/tmp/elsewhere"
 

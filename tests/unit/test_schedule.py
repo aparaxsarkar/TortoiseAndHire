@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import os
 import plistlib
 from pathlib import Path
 
+import pytest
+
 from scripts.schedule import (
+    APPLY_LABEL,
+    APPLY_WRAPPER,
+    CHECK_LABEL,
     DOCKER_APP_BIN,
     INTERVAL_SECONDS,
     LABEL,
     WRAPPER,
     agent_path,
     log_dir,
+    parse_hours,
     render_agent,
+    render_apply_agent,
     search_path,
 )
 
@@ -54,3 +62,51 @@ def test_paths_are_under_the_users_library(tmp_path: Path) -> None:
     assert agent_path(tmp_path) == tmp_path / "Library/LaunchAgents" / f"{LABEL}.plist"
     assert log_dir(tmp_path) == tmp_path / "Library/Logs/TortoiseAndHire"
     assert WRAPPER.name == "scheduled_ingest.sh" and WRAPPER.exists()
+
+
+def test_hours_become_the_slots_the_apply_worker_starts_at() -> None:
+    assert parse_hours("9-21", 3) == [9, 12, 15, 18, 21]
+    assert parse_hours("8-9", 1) == [8, 9]
+    assert parse_hours("14", 2) == [14]  # a single hour
+    for bad in ("", "x-y", "21-9", "0-24", "-3"):
+        with pytest.raises(ValueError):
+            parse_hours(bad, 1)
+    with pytest.raises(ValueError):
+        parse_hours("9-21", 0)
+
+
+def test_the_apply_agent_runs_at_the_chosen_hours_and_never_at_login(tmp_path: Path) -> None:
+    agent = plistlib.loads(
+        render_apply_agent(
+            wrapper=Path("/repo/scripts/scheduled_apply.sh"),
+            venv=Path("/v"),
+            logs=tmp_path,
+            path="/x",
+            hours=[9, 12],
+        )
+    )
+    assert agent["Label"] == APPLY_LABEL != LABEL
+    assert agent["ProgramArguments"] == ["/bin/bash", "/repo/scripts/scheduled_apply.sh"]
+    assert agent["StartCalendarInterval"] == [
+        {"Hour": 9, "Minute": 0},
+        {"Hour": 12, "Minute": 0},
+    ]
+    assert "RunAtLoad" not in agent and "StartInterval" not in agent
+    assert agent["StandardOutPath"] == str(tmp_path / "launchd-apply.log")
+
+
+def test_the_check_agent_runs_once_when_loaded_with_nothing_to_fill(tmp_path: Path) -> None:
+    agent = plistlib.loads(
+        render_apply_agent(
+            wrapper=APPLY_WRAPPER,
+            venv=Path("/v"),
+            logs=tmp_path,
+            path="/x",
+            label=CHECK_LABEL,
+            arguments=("--check",),
+        )
+    )
+    assert agent["Label"] == CHECK_LABEL
+    assert agent["ProgramArguments"][-1] == "--check"
+    assert agent["RunAtLoad"] is True and "StartCalendarInterval" not in agent
+    assert APPLY_WRAPPER.exists() and os.access(APPLY_WRAPPER, os.X_OK)

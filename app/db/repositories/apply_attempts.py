@@ -134,6 +134,18 @@ class ApplyAttemptRepository:
         ).all()
         return {status: int(n) for status, n in rows}
 
+    def filled_since(self, since: dt.datetime) -> int:
+        """Forms filled and left open for me to submit since then (3.7: not too many at once)."""
+        return int(
+            self.session.scalar(
+                select(func.count()).where(
+                    ApplyAttempt.status == AttemptStatus.FILLED.value,
+                    ApplyAttempt.started_at >= since,
+                )
+            )
+            or 0
+        )
+
     def needing_me(self, limit: int = 50) -> list[tuple[ApplyAttempt, str]]:
         """Attempts waiting on me - `needs_review`, newest first - with "Company - Title"."""
         rows = self.session.execute(

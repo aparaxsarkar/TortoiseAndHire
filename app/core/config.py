@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     ingest_target_concurrency: int = Field(default=8, ge=1, le=64)
     # profile.yml + resumes (ADR-0014). Deliberately outside the repo, which
     # sits in a synced folder and may be public. `~` is expanded by the loader.
-    private_dir: str = "~/Documents/TortoiseAndHire-private"
+    private_dir: str = "~/.local/share/TortoiseAndHire-private"
     # The AI port's own key (roadmap 2.5): TORTOISEANDHIRE_ANTHROPIC_API_KEY in .env,
     # deliberately not the SDK's ANTHROPIC_API_KEY. This machine also runs Claude
     # Code under a different Anthropic account; the pipeline must bill only the

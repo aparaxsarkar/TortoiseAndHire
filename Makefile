@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now check-profile resume-report fit-report prepare judge judge-eval draft review apply fill-report llm-smoke llm-spend docker-build clean
+.PHONY: install lint format typecheck imports test test-cov up down run migrate revision seed ingest discover-boards schedule-install schedule-remove schedule-status schedule-run-now apply-schedule-install apply-schedule-remove apply-schedule-status apply-schedule-run-now apply-schedule-check check-profile resume-report fit-report prepare judge judge-eval draft review apply fill-report llm-smoke llm-spend docker-build clean
 
 # Every target runs the project's own Python (CLAUDE.md: the venv at
 # ~/.venvs/tortoiseandhire, made by uv), so `make ...` works in a fresh terminal
@@ -70,6 +70,23 @@ schedule-status:
 
 schedule-run-now:
 	$(PYTHON) -m scripts.schedule run-now
+
+# The scheduled apply worker (roadmap 3.7): `make apply-schedule-install a="--hours 9-21 --every 3"`.
+# `apply-schedule-check` proves launchd can run it (reads everything, fills nothing).
+apply-schedule-install:
+	$(PYTHON) -m scripts.schedule install --agent apply $(a)
+
+apply-schedule-remove:
+	$(PYTHON) -m scripts.schedule remove --agent apply
+
+apply-schedule-status:
+	$(PYTHON) -m scripts.schedule status --agent apply
+
+apply-schedule-run-now:
+	$(PYTHON) -m scripts.schedule run-now --agent apply
+
+apply-schedule-check:
+	$(PYTHON) -m scripts.schedule check
 
 check-profile:
 	$(PYTHON) -m scripts.check_profile

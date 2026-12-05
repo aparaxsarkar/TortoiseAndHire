@@ -239,3 +239,20 @@ or sponsorship need gets `work_authorization.status_note` from the profile, verb
 Greenhouse Employment and Education sections take all three jobs and the two most recent
 schools (a school the list lacks is its "Other"). "Are you currently enrolled as a student at *Some University*?" is answered
 for that school only - yes when it is one of the profile's schools, otherwise no.
+
+## Addendum — 2026-12-04: unattended runs (3.7)
+
+The apply worker runs from a launchd agent in hours I choose (default 9–21, every 3 h; not at
+login), under `caffeinate`. It is still fill-and-stop for every ATS that hasn't earned
+auto-submit (§5): each run leaves a tab per filled form for me to Submit, so a run **stops
+filling while 12 filled forms already wait for me** (counted over the last 48 hours) - a week
+away must not leave a hundred open tabs - and it captures the confirmation pages of forms I
+submitted first, which is what counts the clean runs. A human check waits 10 minutes (not 20: I
+am not at the screen), then the job goes to review with its tab left open. The run ends with one
+notification, and none when nothing happened.
+
+macOS blocks launchd jobs from `~/Documents`, which is where the private folder was. It moved to
+`~/.local/share/TortoiseAndHire-private` (outside the repo and any cloud sync, mode 700;
+`~/Documents/TortoiseAndHire-private` is a symlink to it), rather than granting the venv's Python
+Full Disk Access - that would let any script run by that Python read everything. Nothing about
+what may be sent where changes; the folder is only elsewhere.

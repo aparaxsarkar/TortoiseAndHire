@@ -33,6 +33,6 @@ repos:
 
       - id: no-personal-data
         name: block resumes / applicant profile from being committed
-        entry: "Personal data must stay in ~/Documents/TortoiseAndHire-private, never in the repo:"
+        entry: "Personal data must stay in ~/.local/share/TortoiseAndHire-private, never in the repo:"
         language: fail
         files: '(^|/)(TortoiseAndHire-private|private|resumes)/|(^|/)profile\.ya?ml$|\.(pdf|docx)$'

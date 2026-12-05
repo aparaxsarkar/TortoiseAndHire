@@ -250,9 +250,8 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `make prepare a=--refresh` also rebuilds packets made under older rule
   versions (after a change to `app/eligibility/`, `app/resume_choice/`,
   `app/fit/` or `app/packets/`; ~3 min for the whole table). Prints counts
-  only. Needs migration 0003 (`make migrate`). Not on the launchd schedule yet:
-  it reads `~/Documents/TortoiseAndHire-private`, which macOS blocks launchd
-  jobs from (see roadmap 3.7).
+  only. Needs migration 0003 (`make migrate`). Not on the launchd schedule yet
+  (the private folder now lives where launchd can read it, `~/.local/share/TortoiseAndHire-private`, so it could be).
 - **AI calls** (roadmap 2.5) — buy credits in the Claude Console
   (platform.claude.com → Settings → Billing; start with $10–20, auto-reload
   off; credits expire a year after purchase), create a key (API Keys), and put
@@ -348,7 +347,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   agreement (where the shortlist held your pick), consistency, cost, the margin
   table, how often the shortlist left your pick out (listed) and every
   disagreement; the
-  judge's reasons go to `~/Documents/TortoiseAndHire-private/evals/`. Haiku
+  judge's reasons go to `~/.local/share/TortoiseAndHire-private/evals/`. Haiku
   stays if it is within 5 points of Sonnet and consistent on ≥ 90 %.
 - **The apply worker's browser** (roadmap 3.1, 3.2) — `make apply a=--chrome` starts a
   dedicated, visible **Chrome for Testing** (a separate app from your everyday Google Chrome,
@@ -361,7 +360,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   Google Chrome profile (`chrome-profile`) was deleted on 2026-12-04.
   `make apply a=--fixture` fills a saved, made-up Greenhouse-style page with your
   name, email, phone and resume, reads every field back, saves a screenshot under
-  `~/Documents/TortoiseAndHire-private/apply/` and prints the audit - field names,
+  `~/.local/share/TortoiseAndHire-private/apply/` and prints the audit - field names,
   sources and yes / NO checks, never a value. `a="--fixture --record --job JOB_ID"`
   also logs it as an attempt (`make apply a=--status` counts them); `a=--headless`
   runs without a window. It never submits. Nothing is done to hide that the browser
@@ -404,6 +403,26 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `--job ID [--redo]` and `--include-incomplete` work as for Lever.
   Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now (the emailed code is
   read for the worker only under `--auto-submit`, see Submitting).
+- **Run the apply worker on a schedule** (roadmap 3.7) — `make apply-schedule-install`
+  (`a="--hours 9-21 --every 3"` are the defaults: it starts at 9, 12, 15, 18 and 21 by your
+  Mac's clock; not at login; a slot missed while the Mac slept runs once on wake). Each run, under
+  `caffeinate` (no idle sleep; a closed lid still sleeps the Mac): captures the confirmation pages
+  of forms you submitted since (that counts clean runs), then - unless 12 filled forms are already
+  waiting for you, counted over the last 48 h - fills the next 2 forms of each ATS
+  (fill-and-stop; Submit only for an ATS that has earned auto-submit) and ends with **one
+  notification** ("3 form(s) filled - press Submit; 1 need you; ..."), none when nothing
+  happened. The browser is started in the background (no focus stolen) and left running; a human
+  check waits 10 minutes, then the job goes to review with its tab left open. One ATS failing
+  doesn't stop the others. `make apply-schedule-status` / `-run-now` / `-remove`;
+  **`make apply-schedule-check`** runs one pass in a temporary launchd agent that fills nothing -
+  use it after any change to prove launchd can still read the private folder and reach
+  everything. Logs: `~/Library/Logs/TortoiseAndHire/apply-*.log` (counts and job labels only).
+  *Why the private folder moved:* macOS blocks scheduled jobs from `~/Documents` (3.7); it now
+  lives at `~/.local/share/TortoiseAndHire-private` (still outside the repo and any cloud sync), and
+  `~/Documents/TortoiseAndHire-private` is a symlink to it, so dropping a re-exported resume
+  there still works. Giving Python Full Disk Access instead would have let any script run by
+  that Python read everything. Per-run and open-form limits: `scripts.scheduled_apply --per-ats
+  --max-open`; "chosen hours" and these numbers are my defaults - change them by installing again.
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is

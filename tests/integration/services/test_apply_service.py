@@ -355,3 +355,14 @@ def test_an_auto_submit_run_is_refused_outright_until_the_ats_has_earned_it(
     auto = AutoApplyService(cast(Any, None), service, session_factory=session_factory)
     with pytest.raises(SubmitRefused, match="ashby: 0 of 20 clean runs"):
         auto.run(ats="ashby", submit=True)  # refused before any plan is even looked at
+
+
+def test_open_forms_are_the_filled_ones_still_waiting_for_my_submit(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    assert service.open_forms(48) == 0
+    attempt = _filled(service, _job(db_session, fit=90, age_days=0))
+    assert service.open_forms(48) == 1
+    service.record_submission(attempt)  # I pressed Submit: no longer waiting
+    assert service.open_forms(48) == 0

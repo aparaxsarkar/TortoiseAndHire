@@ -382,6 +382,12 @@ class ApplyService:
         with self._session_factory() as session:
             return ApplyAttemptRepository(session).counts()
 
+    def open_forms(self, within_hours: float) -> int:
+        """Forms filled in the last `within_hours` and still waiting for my Submit."""
+        since = self._clock() - dt.timedelta(hours=within_hours)
+        with self._session_factory() as session:
+            return ApplyAttemptRepository(session).filled_since(since)
+
 
 def _start_of_day(now: dt.datetime, timezone: str | None = None) -> dt.datetime:
     """Midnight, my time, as a moment: "today" for the daily caps."""

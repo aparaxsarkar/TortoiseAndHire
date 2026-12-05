@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from app.browser import ChromeError, ChromeLauncher, find_chrome
-from app.browser.chrome import TESTING_BINARY, chrome_for_testing
+from app.browser.chrome import TESTING_BINARY, app_bundle, chrome_for_testing
 
 # Flags that make an automated browser look like a person's: ADR-0014 forbids every one.
 STEALTH = (
@@ -147,3 +147,42 @@ def test_chrome_that_exits_or_never_answers_is_an_error(
     monkeypatch.setattr("app.browser.chrome.find_chrome", lambda: None)
     with pytest.raises(ChromeError, match="isn't installed"):
         ChromeLauncher(tmp_path / "p2").start()
+
+
+def test_an_app_bundle_is_found_from_its_executable() -> None:
+    binary = "/x/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    assert app_bundle(binary) == "/x/Google Chrome for Testing.app"
+    with pytest.raises(ChromeError):
+        app_bundle("/usr/bin/chrome")
+
+
+def test_a_background_start_opens_the_app_without_focus_and_waits_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = tmp_path / "Chrome.app" / "Contents" / "MacOS" / "Chrome"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"")
+    launched: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        launched.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    answers = iter([False, False, True])  # nothing running, then the browser comes up
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(ChromeLauncher, "running", lambda self: next(answers))
+    launcher = ChromeLauncher(tmp_path / "profile", chrome=str(binary))
+    assert launcher.start_background(timeout=5) is True
+    [command] = launched
+    assert command[:5] == ["open", "-g", "-n", "-a", str(tmp_path / "Chrome.app")]
+    assert "--args" in command and f"--user-data-dir={tmp_path / 'profile'}" in command
+    assert not [flag for flag in STEALTH if flag in " ".join(command).lower()]
+
+
+def test_a_background_start_leaves_a_running_browser_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ChromeLauncher, "running", lambda self: True)
+    monkeypatch.setattr(ChromeLauncher, "ensure_window", lambda self: None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not launch"))
+    assert ChromeLauncher(tmp_path / "p").start_background() is False

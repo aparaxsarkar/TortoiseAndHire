@@ -55,6 +55,14 @@ def find_chrome(candidates: tuple[str, ...] | None = None) -> str | None:
     return next((path for path in candidates if Path(path).is_file()), None)
 
 
+def app_bundle(binary: str) -> str:
+    """The .app folder a macOS executable lives in (what `open -a` wants)."""
+    head, found, _ = binary.partition(".app/")
+    if not found:
+        raise ChromeError(f"not inside an .app bundle: {binary}")
+    return head + ".app"
+
+
 class ChromeLauncher:
     def __init__(
         self,
@@ -130,3 +138,29 @@ class ChromeLauncher:
             time.sleep(0.2)
         process.terminate()
         raise ChromeError(f"Chrome didn't answer on port {self.port} within {timeout:.0f}s")
+
+    def start_background(self, *, timeout: float = 20.0) -> bool:
+        """`start`, for an unattended run (3.7): launched with `open -g`, so the window opens
+        without taking the focus from whatever I'm doing. True if it started one."""
+        if self.running():
+            self.ensure_window()
+            return False
+        chrome = self._chrome or find_chrome()
+        if chrome is None:
+            raise ChromeError(f"Chrome for Testing isn't installed ({INSTALL_HINT})")
+        self.profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        args = self.command(chrome)[1:]  # everything after the executable
+        opened = subprocess.run(
+            ["open", "-g", "-n", "-a", app_bundle(chrome), "--args", *args],
+            check=False,
+            capture_output=True,
+            timeout=30,
+        )
+        if opened.returncode != 0:
+            raise ChromeError(f"open failed (code {opened.returncode})")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.running():
+                return True
+            time.sleep(0.2)
+        raise ChromeError(f"the browser didn't answer on port {self.port} within {timeout:.0f}s")

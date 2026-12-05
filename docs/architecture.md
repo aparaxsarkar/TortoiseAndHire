@@ -372,6 +372,19 @@ The apply worker's browser harness: a dedicated, visible Chrome driven over CDP,
 
 `scripts/apply.py` (`make apply`; `a=--chrome` / `--lever [--limit N] [--include-incomplete] [--job ID]` / `--fixture` / `--fixture --challenge` / `--record --job ID` / `--status` / `--headless`): `--chrome` starts the dedicated Chrome (profile `~/Library/Application Support/TortoiseAndHire/chrome-profile`, port 9333); `--fixture` fills `tests/fixtures/forms/greenhouse_like.html` with my details and prints the audit and a screenshot path (a dry run, no database, unless `--record`). Import contracts: `applying/` is pure (not even Playwright); `browser/` has no DB and no services.
 
+### `services/scheduled_apply` + `scripts/scheduled_apply` + `scripts/schedule` (roadmap 3.7)
+
+| Name | Behaviour |
+|---|---|
+| `scheduled_apply.ScheduledApplyService` | `run(atses, notify)` → `Outcome`: `collect_confirmations()`, then `open_forms(within_hours)` against `SchedulePolicy.max_open` (12, 48 h) - at or above it the run only collects - then per ATS `AutoApplyService.run(limit=min(per_ats, room), submit=earned)`; an ATS that raises is a problem line, the rest still run; one `Notifier` summary unless `Outcome.quiet`. Pure counts, behind small Protocols (unit-tested with fakes). |
+| `ApplyService.open_forms(hours)` | forms `filled` since then (repository `filled_since`) - those waiting for my Submit. |
+| `browser.chrome.ChromeLauncher.start_background()` | `open -g -n -a <the .app> --args ...`: the window opens without taking focus; leaves a running browser alone. |
+| `scripts/scheduled_apply.py` | the entry point: profile → background browser → services → run; `--check` fills nothing and notifies nobody. |
+| `scripts/scheduled_apply.sh` + `schedule_common.sh` | launchd's wrapper: Docker / Postgres (shared with `scheduled_ingest.sh`), `caffeinate -i -s`, a log per run, failure notification. |
+| `scripts/schedule.py` | `install|remove|status|run-now --agent ingest\|apply`, `--hours 9-21 --every 3` (→ `StartCalendarInterval`, no `RunAtLoad`), and `check`: one `--check` pass in a temporary agent. |
+
+The private folder is `~/.local/share/TortoiseAndHire-private` (not `~/Documents`, which macOS blocks launchd from).
+
 ### `fillers/` + `services/filling` + `services/autoapply` (roadmap 3.3b, 3.3c)
 
 For every question of a stored form: a value, or nothing, and why. Pure (`app/fillers/`); `services/filling.py` supplies the stored forms, the resume chosen for the job and the usable drafted answers.
