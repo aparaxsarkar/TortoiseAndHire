@@ -32,6 +32,8 @@ class ApplicationForm(Base):
     ats: Mapped[str] = mapped_column(Text, nullable=False)
     questions: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     classifier_version: Mapped[str] = mapped_column(Text, nullable=False)
+    # which version of the ATS's form reader read it; an older one is read again (3.7 follow-up)
+    reader_version: Mapped[str] = mapped_column(Text, nullable=False, server_default="1")
     fetched_at: Mapped[dt.datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )

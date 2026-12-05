@@ -174,6 +174,47 @@ def test_a_form_is_parsed_question_by_question() -> None:
     assert parse_form({}) == []
 
 
+def test_the_demographic_section_is_part_of_the_form_whatever_it_asks() -> None:
+    """One posting put "authorized to work in the US?" and "need sponsorship?" (required) in its
+    demographic section; the page shows them with the question's numeric id as the input id."""
+    from app.sources.greenhouse import parse_form
+
+    payload = {
+        "questions": [
+            {
+                "label": "Email",
+                "required": True,
+                "fields": [{"name": "email", "type": "input_text"}],
+            }
+        ],
+        "demographic_questions": {
+            "header": "Voluntary",
+            "questions": [
+                {
+                    "id": 61945,
+                    "label": "Are you legally authorized to work in the United States?",
+                    "required": True,
+                    "type": "multi_value_single_select",
+                    "answer_options": [
+                        {"id": 1, "label": "Yes"},
+                        {"id": 2, "label": "No"},
+                        {"id": 3, "label": "I don't wish to answer"},
+                    ],
+                },
+                {"label": "no id: skipped"},
+                "not a question",
+            ],
+        },
+    }
+    questions = parse_form(payload)
+    assert [q.key for q in questions] == ["email", "61945"]  # after the ordinary questions
+    asked = questions[1]
+    assert asked.required and asked.field_types == ("multi_value_single_select",)
+    assert asked.options == ("Yes", "No", "I don't wish to answer")
+    assert parse_form({"demographic_questions": None}) == []
+    assert parse_form({"demographic_questions": {"questions": None}}) == []
+
+
 @respx.mock
 async def test_fetch_form_asks_for_the_questions() -> None:
     route = respx.get(FORM).mock(return_value=httpx.Response(200, json=FORM_PAYLOAD))

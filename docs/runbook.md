@@ -401,6 +401,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   when the form has them, and so are its Employment and Education sections: all three jobs
   and the two most recent schools (more entries are made with the page's "add another").
   `--job ID [--redo]` and `--include-incomplete` work as for Lever.
+  A Greenhouse form's **demographic-questions section** can hold any question - one posting
+  asked "legally authorized to work in the United States?" and "require sponsorship?" (both
+  required) there - and the page shows them, so the form reader reads that section too; a form
+  read by an older reader (`application_forms.reader_version`, migration 0011) is read again,
+  best-ranked first, by the same step that reads new forms (`make draft`, or a scheduled
+  run). A dropdown option written "X & Y" is the same as "X and Y" when picking and checking.
   Greenhouse's reCAPTCHA and emailed code come at Submit: yours for now (the emailed code is
   read for the worker only under `--auto-submit`, see Submitting).
 - **Run the apply worker on a schedule** (roadmap 3.7) — `make apply-schedule-install`

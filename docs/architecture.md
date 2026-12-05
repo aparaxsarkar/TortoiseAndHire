@@ -372,6 +372,13 @@ The apply worker's browser harness: a dedicated, visible Chrome driven over CDP,
 
 `scripts/apply.py` (`make apply`; `a=--chrome` / `--lever [--limit N] [--include-incomplete] [--job ID]` / `--fixture` / `--fixture --challenge` / `--record --job ID` / `--status` / `--headless`): `--chrome` starts the dedicated Chrome (profile `~/Library/Application Support/TortoiseAndHire/chrome-profile`, port 9333); `--fixture` fills `tests/fixtures/forms/greenhouse_like.html` with my details and prints the audit and a screenshot path (a dry run, no database, unless `--record`). Import contracts: `applying/` is pure (not even Playwright); `browser/` has no DB and no services.
 
+Form reading (3.7 follow-up, 2026-12-05): `sources.greenhouse.parse_form` also reads the
+`demographic_questions` section (an employer can ask anything there; the page's input id is the
+question's numeric id). `application_forms.reader_version` (migration 0011) records which
+reader version read a form; `DraftService.fetch_forms` reads new forms, then
+`DraftRepository.stale_forms` - forms an older reader read (`READER_VERSIONS`), best-ranked
+first - so a reader that learns to see more of a page re-reads what it read short.
+
 ### `services/scheduled_apply` + `scripts/scheduled_apply` + `scripts/schedule` (roadmap 3.7)
 
 | Name | Behaviour |

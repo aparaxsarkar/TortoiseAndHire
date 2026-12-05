@@ -42,8 +42,40 @@ def _parse_dt(value: str | None) -> dt.datetime | None:
         return None
 
 
+FORM_READER_VERSION = "2026-12-05.a"  # bump when the reader learns to see more of a form
+
+
+def _survey_questions(payload: dict[str, Any]) -> list[FormQuestion]:
+    """The form's **demographic questions** section: despite its name an employer can put any
+    question there - one posting asked "legally authorized to work in the United States?" and
+    "will you require sponsorship?" (required) in it - and the page shows them, so the form is
+    not read until they are. Their id on the page is the question's numeric id."""
+    section = payload.get("demographic_questions")
+    out: list[FormQuestion] = []
+    for question in (section.get("questions") if isinstance(section, dict) else None) or []:
+        if not isinstance(question, dict) or question.get("id") is None:
+            continue
+        options = tuple(
+            str(o["label"])
+            for o in question.get("answer_options") or []
+            if isinstance(o, dict) and o.get("label") is not None
+        )
+        out.append(
+            FormQuestion(
+                key=str(question["id"]),
+                label=(question.get("label") or "").strip(),
+                required=bool(question.get("required")),
+                field_types=(str(question.get("type") or ""),),
+                description=None,
+                options=options,
+            )
+        )
+    return out
+
+
 def parse_form(payload: dict[str, Any]) -> list[FormQuestion]:
-    """The `questions` of a `?questions=true` job payload, in form order.
+    """The questions of a `?questions=true` job payload, in form order: the `questions`, then
+    the demographic section's.
 
     Each question has one or more fields (a cover letter: a file or pasted text);
     the first field's name is the question's key.
@@ -69,7 +101,7 @@ def parse_form(payload: dict[str, Any]) -> list[FormQuestion]:
                 options=options,
             )
         )
-    return out
+    return [*out, *_survey_questions(payload)]
 
 
 class GreenhouseSource(BaseSource):

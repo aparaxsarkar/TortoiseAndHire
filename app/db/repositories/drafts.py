@@ -138,10 +138,47 @@ class DraftRepository:
             self.session.scalar(select(ApplicationForm.ats).where(ApplicationForm.job_id == job_id))
         )
 
+    def stale_forms(self, slug: str, reader_version: str, *, limit: int) -> list[FormTarget]:
+        """Postings of one ATS I may still apply to whose stored form was read by an older reader
+        (it has since learned to see more of a form), best-ranked first."""
+        token = SourcePosting.raw_payload[BOARD_KEY[slug]].astext
+        order = rank()
+        rows = self.session.execute(
+            select(ApplicationPacket.job_id, token, SourcePosting.source_job_id)
+            .join(SourcePosting, SourcePosting.job_id == ApplicationPacket.job_id)
+            .join(Source, Source.id == SourcePosting.source_id)
+            .join(ApplicationForm, ApplicationForm.job_id == ApplicationPacket.job_id)
+            .where(
+                Source.slug == slug,
+                ApplicationForm.ats == slug,
+                ApplicationForm.reader_version != reader_version,
+                ApplicationPacket.status.in_(JUDGEABLE),
+                token.is_not(None),
+                SourcePosting.source_job_id.is_not(None),
+                still_wanted(),
+            )
+            .join(Job, Job.id == ApplicationPacket.job_id)
+            .ext(distinct_on(order, ApplicationPacket.job_id))
+            .order_by(order.desc(), ApplicationPacket.job_id)
+            .limit(limit)
+        ).all()
+        return [FormTarget(job_id, str(tok), str(gid)) for job_id, tok, gid in rows]
+
     def store_form(
-        self, job_id: uuid.UUID, *, ats: str, questions: list[dict[str, Any]], version: str
+        self,
+        job_id: uuid.UUID,
+        *,
+        ats: str,
+        questions: list[dict[str, Any]],
+        version: str,
+        reader_version: str = "1",
     ) -> None:
-        values = {"ats": ats, "questions": questions, "classifier_version": version}
+        values = {
+            "ats": ats,
+            "questions": questions,
+            "classifier_version": version,
+            "reader_version": reader_version,
+        }
         stmt = pg_insert(ApplicationForm).values(job_id=job_id, **values)
         self.session.execute(
             stmt.on_conflict_do_update(

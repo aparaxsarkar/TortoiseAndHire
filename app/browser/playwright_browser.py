@@ -75,7 +75,10 @@ FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, 
 
 
 def _norm(text: str) -> str:
-    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
+    """Words only, lower case; "&" is the word "and" (a list says "Electrical & Computer
+    Engineering", a profile "Electrical and Computer Engineering": the same name)."""
+    text = text.lower().replace("&", " and ")
+    return " ".join("".join(c if c.isalnum() else " " for c in text).split())
 
 
 def pick_option(texts: list[str], wanted: list[str]) -> int | None:

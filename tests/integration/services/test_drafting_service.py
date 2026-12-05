@@ -616,3 +616,49 @@ def test_forms_made_by_an_older_classifier_are_reclassified_without_the_network(
     assert form.classifier_version == CLASSIFIER_VERSION and form.ats == "lever"
     assert [(q["key"], q["kind"]) for q in form.questions] == [("q1", "essay")]
     assert service.reclassify() == 0  # nothing left to do
+
+
+def test_a_form_an_older_reader_read_is_read_again_once(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.sources.greenhouse import FORM_READER_VERSION
+
+    job = _seed(db_session)
+    short = {
+        "key": "first_name",
+        "label": "First Name",
+        "required": True,
+        "field_types": ["input_text"],
+        "description": None,
+        "options": [],
+        "kind": "profile",
+        "max_words": None,
+        "max_chars": None,
+    }
+    db_session.add(  # read before the reader saw the whole page: it has one question
+        ApplicationForm(
+            job_id=job,
+            ats="greenhouse",
+            questions=[short],
+            classifier_version=CLASSIFIER_VERSION,
+            reader_version="0",
+        )
+    )
+    db_session.flush()
+    service = _service(session_factory)
+    report = service.fetch_forms(limit=10_000)
+    assert report.fetched >= 1
+    form = db_session.scalars(
+        select(ApplicationForm)
+        .where(ApplicationForm.job_id == job)
+        .execution_options(populate_existing=True)
+    ).one()
+    assert form.reader_version == FORM_READER_VERSION
+    assert [q["key"] for q in form.questions] == ["first_name", "q_why", "cover_letter"]
+
+    service.fetch_forms(limit=10_000)  # the current reader read it: not again
+    asked = {gid for _, gid in _Forms.instances[-1].asked}
+    stored = db_session.scalars(
+        select(SourcePosting.source_job_id).where(SourcePosting.job_id == job)
+    )
+    assert not asked & set(stored)

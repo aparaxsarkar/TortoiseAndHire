@@ -67,8 +67,13 @@ from app.llm.pricing import estimate
 from app.profile.resume_text import RedactedResume
 from app.resume_choice.policy import USE_JUDGE
 from app.schemas.forms import FormQuestion
+from app.sources.greenhouse import FORM_READER_VERSION
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
+
+# which version of each ATS's form reader is current: a stored form read by an older one is read
+# again (a reader that learns to see more of a page must not leave the old forms short)
+READER_VERSIONS = {"greenhouse": FORM_READER_VERSION}
 
 
 class FormSource(Protocol):
@@ -203,8 +208,14 @@ class DraftService:
             raise RuntimeError("DraftService.fetch_forms needs a form source")
         report = FetchReport()
         for ats, factory in self._form_sources.items():
+            version = READER_VERSIONS.get(ats, "1")
             with self._session_factory() as session:
-                targets = DraftRepository(session).without_form(ats, limit=limit)
+                repo = DraftRepository(session)
+                # new postings, then forms an older reader read before it saw the whole page
+                targets = [
+                    *repo.without_form(ats, limit=limit),
+                    *repo.stale_forms(ats, version, limit=limit),
+                ]
             results = asyncio.run(self._fetch_all(factory, targets))
             for target, questions in zip(targets, results, strict=True):
                 if questions is None:
@@ -217,6 +228,7 @@ class DraftService:
                         ats=ats,
                         questions=[stored_question(c) for c in classified],
                         version=CLASSIFIER_VERSION,
+                        reader_version=version,
                     )
                 report.fetched += 1
                 report.with_drafts += any(c.drafted_by_default for c in classified)

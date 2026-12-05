@@ -41,6 +41,13 @@ def test_an_option_is_the_one_that_says_the_answer_never_a_near_miss() -> None:
     assert pick_option(options, ["No, I do not have a disability and never did", "No"]) == 1
     assert pick_option(["I am not a protected veteran"], ["I am not a veteran"]) is None
     assert pick_option(["United States +1", "Canada +1"], ["United States"]) == 0
+    # "&" and "and" are the same word, either way round
+    majors = ["Electronics", "Electrical & Computer Engineering", "Other"]
+    assert pick_option(majors, ["Electrical and Computer Engineering"]) == 1
+    assert pick_option(["Arts and Letters"], ["Arts & Letters"]) == 0
+    assert (
+        pick_option(majors, ["Electronics with Honors in Data Science"]) is None
+    )  # not a near miss
     assert pick_option(["Yes"], ["Maybe"]) is None
 
 

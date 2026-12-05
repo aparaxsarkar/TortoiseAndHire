@@ -144,6 +144,12 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _words(text: str) -> str:
+    """For comparing a dropdown's wording with ours: case and spacing ignored, and "&" is the
+    word "and" ("Electrical & Computer Engineering" is "Electrical and Computer Engineering")."""
+    return _squash(text.replace("&", " and ")).lower()
+
+
 def _digits(text: str) -> str:
     return "".join(ch for ch in text if ch.isdigit())
 
@@ -161,8 +167,8 @@ def verify(plan: PlanField, got: str | None) -> bool:
     if plan.kind == "phone":
         return _digits(got) == _digits(plan.value) and bool(_digits(got))
     if plan.kind in ("combobox", "pick"):
-        shown = _squash(got).lower()
-        wanted = [_squash(w).lower() for w in (plan.value, *plan.alternatives) if w.strip()]
+        shown = _words(got)
+        wanted = [_words(w) for w in (plan.value, *plan.alternatives) if w.strip()]
         # the option the page offers may add words to ours ("Bachelor's" -> "Bachelor's Degree")
         return bool(shown) and any(shown == w or shown.startswith(w + " ") for w in wanted)
     if plan.kind in ("comboboxes", "picks"):
