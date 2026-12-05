@@ -419,7 +419,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   Once an ATS is at 20, `make apply a="--greenhouse --auto-submit --limit 3"` fills and
   presses Submit by itself on forms where every field verified (otherwise it only fills),
   waits for the confirmation page, and stops at today's caps (`AUTOSUBMIT_DAILY_CAP`, default
-  10; 3 per company). Before that it refuses and says how far along the ATS is. A CAPTCHA
+  100 - in practice none, my choice 2026-12-04; 3 per company). Before that it refuses and says how far along the ATS is. A CAPTCHA
   pauses the job for you.
 
   **The emailed security code** (Greenhouse asks for one after Submit: eight boxes, then a

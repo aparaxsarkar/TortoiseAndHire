@@ -59,7 +59,7 @@ def detect_confirmation(signals: PageSignals) -> bool:
 @dataclass(frozen=True)
 class SubmitPolicy:
     clean_needed: int = CLEAN_RUNS_NEEDED
-    daily_cap: int = 10  # applications a day, all companies
+    daily_cap: int = 100  # applications a day, all companies (100: in practice no limit)
     per_company_cap: int = 3  # applications a day to one company
 
 

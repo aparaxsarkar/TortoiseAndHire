@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.applying import AttemptStatus, FieldKind, HumanCheckPolicy, PlanField
+from app.applying.submission import SubmitPolicy
 from app.models import Application, ApplyAttempt
 from app.services.apply import ApplyError, ApplyJob, ApplyService
 from tests.integration.conftest import SessionFactory
@@ -29,9 +30,18 @@ def _f(key: str, selector: str, value: str, kind: FieldKind = "text") -> PlanFie
 PLAN = [_f("email", "#email", SECRET), _f("why", "#why", "Because robots exist.", "textarea")]
 
 
-def _service(session_factory: SessionFactory, tmp_path: Path, browser: FakeBrowser) -> ApplyService:
+def _service(
+    session_factory: SessionFactory,
+    tmp_path: Path,
+    browser: FakeBrowser,
+    policy: SubmitPolicy | None = None,
+) -> ApplyService:
     return ApplyService(
-        lambda: browser, private_dir=tmp_path, session_factory=session_factory, clock=lambda: NOW
+        lambda: browser,
+        private_dir=tmp_path,
+        session_factory=session_factory,
+        clock=lambda: NOW,
+        submit_policy=policy,
     )
 
 
@@ -300,7 +310,12 @@ def test_the_tabs_i_submitted_are_found_by_their_name_and_captured(
 def test_auto_submit_waits_for_the_clean_runs_then_obeys_the_day_and_company_caps(
     db_session: Session, session_factory: SessionFactory, tmp_path: Path
 ) -> None:
-    service = _service(session_factory, tmp_path, FakeBrowser(FakePage(confirms=True)))
+    service = _service(
+        session_factory,
+        tmp_path,
+        FakeBrowser(FakePage(confirms=True)),
+        SubmitPolicy(daily_cap=10),
+    )
     job = _job(db_session, fit=90, age_days=0)
     assert "0 of 20" in (service.earned("lever") or "")
     assert "0 of 20" in (service.submit_refusal("lever", job) or "")
