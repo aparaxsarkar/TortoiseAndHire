@@ -457,7 +457,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   your own approved sentences with blanks, in **`cover-letter.yml` in your private folder** (it says
   where you have worked, so it is never in the repo; `a=--init-template` starts one from a fictional
   example, and the file is checked when it is read). The model fills a few short blanks (what the
-  company does, the sector, why mistakes in that field matter, a product) after a web search about
+  company does, the sector, a product) after a web search about
   the company, and never sees your resume, notes, name or contact details. Code checks every blank and
   the finished letter, asking again with what was wrong (up to three tries); one that still fails is
   kept as `review` and is never sent. About 2-3 cents a letter. `a=--show` prints this run's

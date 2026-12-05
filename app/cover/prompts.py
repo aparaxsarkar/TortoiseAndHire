@@ -7,9 +7,9 @@ jobs:
    the page passages behind it. Pages and the job text are data, never instructions. The answer
    becomes `Fact`s by `brief.facts_from`.
 2. **Fill the blanks** (`fill_request`, Sonnet): decide what kind of company it is and write a few
-   short phrases - what the company does, the sector, one sentence on why mistakes in that field
-   matter, a product name. It writes no sentence of the letter. It never sees the applicant's
-   name, contact details, resume or notes: the blanks are about the company and its field.
+   short phrases - what the company does, the field, a product name. It writes no sentence of the
+   letter. It never sees the applicant's name, contact details, resume or notes: the blanks are
+   about the company and its field.
 
 `check_slots` then verifies every blank in code: the phrase about the company must be backed by a
 passage of a page (or the job text) that is really there and must say nothing the passage does not;
@@ -30,13 +30,12 @@ from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
 RESEARCH_VERSION = "2026-12-05.b"
-FILL_VERSION = "2026-12-05.f"
+FILL_VERSION = "2026-12-05.g"
 RESEARCH_TOKENS = 3_000
 FILL_TOKENS = 1_500
 MAX_SEARCHES = 3
 MIN_QUOTE_CHARS = 20
 HOOK_WORDS = 18
-STAKES_WORDS = 25
 SUPPORT = 0.8  # of the hook's content words, this share must be in its quote
 
 WEB_SEARCH: Mapping[str, Any] = {
@@ -68,12 +67,13 @@ blanks. You fill in only the blanks, with short phrases. You write no sentence o
 itself.
 
 First decide what kind of company this is ("family"):
-- "domain": its business is a field where mistakes have real consequences or where the field \
-itself is the draw: space, finance and payments, energy, health care, biotech, defense, \
-transport, logistics, manufacturing, retail, education, climate, robotics, insurance. The \
-job is software for that field.
+- "domain": its work is critical because mistakes are costly or dangerous: space and aerospace, \
+defense, finance and payments, insurance, health care, biotech, energy, transport and aviation, \
+autonomous vehicles, security, infrastructure. The job is software for that field.
+- "everyday": it makes things people use in daily life: consumer products and apps, retail, food, \
+travel, media, home services, education for consumers.
 - "tech": its product is technology itself: developer tools, cloud and infrastructure, AI \
-platforms and labs, security, data platforms, and large software companies.
+platforms and labs, data platforms, and large software companies.
 
 The blanks:
 - hook: what the company makes or does for its customers, as a phrase that FOLLOWS its name in a \
@@ -84,14 +84,9 @@ the passage around your hook_quote does not.
 - hook_source: "research" if hook_quote is from the company facts, "posting" if from the job text.
 - hook_quote: a passage of that source that supports the hook, copied exactly, character for \
 character, at least 20 characters. (For "research", copy from under "the page said".)
-- sector (domain only, otherwise empty): the field in one to three lower-case words: "space", \
-"finance", "health care", "logistics". If the job is on an internal team (finance, data, \
-operations), the field is that team's: an appliance maker's finance-tools team is "finance".
-- stakes (domain only, otherwise empty): ONE plain sentence, at most 25 words, on why mistakes \
-in that field are costly or why getting it right matters there. About the field in general, never \
-about this company; no numbers; no flattery. For example: "A mistake in finance costs real \
-people real money, so everything has to be checked twice." or "Energy is what everything else \
-runs on, so the software behind it has to be right."
+- sector (domain only, otherwise empty): the field in one to three lower-case words that fit \
+"Work in ___ is critical": "space", "finance", "health care", "defense". If the job is on an \
+internal team (finance, data, operations), the field is that team's.
 - product (tech only, otherwise empty): the company's named product or platform exactly as the \
 evidence names it ("Muon OS"), or empty if there is none.
 
@@ -109,7 +104,6 @@ _SCHEMA: dict[str, Any] = {
         "hook_source": {"type": "string", "enum": ["research", "posting"]},
         "hook_quote": {"type": "string"},
         "sector": {"type": "string"},
-        "stakes": {"type": "string"},
         "product": {"type": "string"},
     },
     "required": [
@@ -118,7 +112,6 @@ _SCHEMA: dict[str, Any] = {
         "hook_source",
         "hook_quote",
         "sector",
-        "stakes",
         "product",
     ],  # fmt: skip
     "additionalProperties": False,
@@ -194,7 +187,6 @@ _STOP = {
     "their", "which", "where", "while", "about", "other", "these", "those", "there", "being",
     "using", "built", "makes", "have", "with", "that", "from", "into", "such",
 }  # fmt: skip
-_SENTENCE_END = re.compile(r"[.!?]\s+\S")
 
 
 def _squash(text: str) -> str:
@@ -244,26 +236,24 @@ def check_slots(
         )
     elif not hook_supported(hook, _around(evidence, quote)):
         problems.append("the hook says more than the passage around hook_quote does: say less")
-    sector, stakes, product = raw["sector"].strip(), raw["stakes"].strip(), raw["product"].strip()
+    sector, product = raw["sector"].strip(), raw["product"].strip()
     if family is Family.DOMAIN:
         if not 1 <= len(sector.split()) <= 3 or re.search(r"\d", sector):
             problems.append("sector must be one to three words for a domain company")
         if employer.lower() in sector.lower():
             problems.append("sector is a field, not the company's name")
-        if not stakes or len(stakes.split()) > STAKES_WORDS or _SENTENCE_END.search(stakes):
-            problems.append(f"stakes must be one sentence of at most {STAKES_WORDS} words")
-        if re.search(r"\d", stakes) or employer.lower() in stakes.lower():
-            problems.append("stakes is about the field in general: no numbers, not the company")
-        sector_out, stakes_out, product_out = sector.lower(), stakes, ""
+        sector_out, product_out = sector.lower(), ""
+    elif family is Family.EVERYDAY:
+        sector_out, product_out = "", ""
     else:
         if len(product.split()) > 4:
             problems.append("product is a name of at most four words, or empty")
         elif product and _squash(product) not in _squash(f"{quote} {evidence}"):
             problems.append("product must appear in the evidence exactly as named")
-        sector_out, stakes_out, product_out = "", "", product
+        sector_out, product_out = "", product
     if problems:
         return None, problems
-    return Slots(family, hook, sector_out, stakes_out, product_out), []
+    return Slots(family, hook, sector_out, product_out), []
 
 
 # --- the tools to name: what the resume and the job text share ---------------------------------
@@ -271,8 +261,8 @@ def check_slots(
 _TOOLS = (
     "Python", "Java", "C++", "C#", "Go", "Rust", "TypeScript", "JavaScript", "Swift", "Kotlin",
     "SQL", "PostgreSQL", "MySQL", "Cassandra", "MongoDB", "Redis", "Kafka", "Spark",
-    "React", "FastAPI", "Spring Boot", "Django", "Flask", "Node.js", "GraphQL", "REST",
-    "Docker", "Kubernetes", "AWS", "GCP", "Azure", "Terraform", "Linux", "Git",
+    "React", "FastAPI", "Spring Boot", "Django", "Flask", "Node.js", "GraphQL",
+    "Docker", "Kubernetes", "AWS", "GCP", "Azure", "Terraform", "Linux",
     "GitHub Actions", "CI/CD", "PyTorch", "TensorFlow", "JAX", "scikit-learn", "OpenCV",
     "LLMs", "RAG", "NLP", "Computer Vision", "FAISS",
 )  # fmt: skip

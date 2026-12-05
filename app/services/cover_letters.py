@@ -6,10 +6,10 @@ job, best-ranked first:
 1. **Research** the company on the web (once per company, kept for `BRIEF_DAYS`): what it does and
    builds, each fact with the passage of a page it came from. A search carries only the company's
    name and the role.
-2. **Fill the blanks**: one short call decides whether the company is a field with real stakes
-   (space, finance, energy ...) or a technology company, and writes a few phrases: what the
-   company does, the sector, a sentence on why mistakes in that field matter, a product name. It
-   never sees the applicant's name, resume or notes.
+2. **Fill the blanks**: one short call decides which of three kinds of company it is (a field
+   where mistakes are costly, a maker of everyday things, a technology company) and writes a few
+   phrases: what the company does, the sector, a product name. It never sees the applicant's
+   name, resume or notes.
 3. **Check** every blank in code (the company phrase must be backed by a real passage and say
    nothing more; the others short and plain), compose the letter, and run the wording check
    (`cover.style.lint`). A failure is fed back once; a letter that still fails is kept as

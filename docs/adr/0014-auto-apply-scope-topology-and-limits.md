@@ -314,7 +314,7 @@ What changes in what may be sent where, and what may be claimed:
   me. **Redesigned later the same day** (I read the first letters): the letter is my own approved
   sentences with a few blanks, kept in my private folder (`cover-letter.yml`: it says where I have
   worked, so it is never in the repo), and the model fills only the blanks - what
-  the company does, the sector, a sentence on why mistakes in that field matter, a product name -
+  the company does, the sector, a product name -
   without ever seeing my resume, notes, name or contact details. My name and contact details never
   leave the laptop: the letterhead, the date and the sign-off are added by code when the letter is
   used.

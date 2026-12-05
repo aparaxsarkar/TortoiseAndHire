@@ -126,7 +126,6 @@ GOOD = {
     "hook_source": "research",
     "hook_quote": "Acme Robotics designs, builds and operates its own warehouse robots.",
     "sector": "logistics",
-    "stakes": "A mistake in a warehouse stops every order behind it, so the code must be right.",
     "product": "",
 }
 
@@ -202,10 +201,6 @@ FOLLOWS = "follow the company's name"
         ({"sector": ""}, "sector must be"),
         ({"sector": "the field of warehouse robotics and logistics"}, "sector must be"),
         ({"sector": "Acme Robotics"}, "not the company's name"),
-        ({"stakes": ""}, "stakes must be one sentence"),
-        ({"stakes": "One thing. And another thing."}, "stakes must be one sentence"),
-        ({"stakes": "A mistake costs 40 percent of orders."}, "no numbers"),
-        ({"stakes": "A mistake at Acme Robotics stops orders."}, "not the company"),
     ],
 )
 def test_each_blank_is_held_to_its_rules(changes: dict[str, str], fragment: str) -> None:
@@ -228,7 +223,7 @@ ATLAS = CompanyBrief(
 
 def test_a_technology_company_has_a_product_or_none() -> None:
     quote = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
-    base = {"family": "tech", "sector": "", "stakes": "", "hook_quote": quote}
+    base = {"family": "tech", "sector": "", "hook_quote": quote}
 
     def check(product: str) -> tuple[Slots | None, list[str]]:
         return check_slots({**GOOD, **base, "product": product}, ATLAS, EXCERPT, "Acme Robotics")
@@ -243,11 +238,23 @@ def test_a_technology_company_has_a_product_or_none() -> None:
     assert fine == [] and none is not None and none.product == ""
 
 
-def test_a_domain_company_has_no_product_and_a_tech_company_no_stakes() -> None:
-    slots, _ = _check(product="Atlas")
-    assert slots is not None and slots.product == ""
-    slots, _ = _check(family="tech", sector="space", stakes="A mistake costs a lot.")
-    assert slots is not None and slots.sector == "" and slots.stakes == ""
+def test_only_the_blanks_of_the_kind_of_company_are_kept() -> None:
+    slots, _ = _check(product="Atlas")  # a domain company: no product
+    assert slots is not None and slots.product == "" and slots.sector == "logistics"
+    slots, _ = _check(family="tech", sector="space")  # a technology company: no sector
+    assert slots is not None and slots.sector == ""
+    slots, problems = _check(family="everyday", sector="space", product="Atlas")
+    assert problems == [] and slots is not None  # nothing but the hook is needed
+    assert (slots.family, slots.sector, slots.product) == (Family.EVERYDAY, "", "")
+
+
+def test_the_model_is_told_the_three_kinds_of_company_and_writes_no_sentence_about_the_field() -> (
+    None
+):
+    system = fill_request("Acme Robotics", "Intern", EXCERPT, BRIEF).system
+    for kind in ('"domain"', '"everyday"', '"tech"'):
+        assert kind in system
+    assert '"stakes"' not in system
 
 
 def test_blanks_are_read_from_the_models_json() -> None:

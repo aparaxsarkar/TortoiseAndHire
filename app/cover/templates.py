@@ -1,8 +1,8 @@
 """The cover letter as a letter with blanks (roadmap 3.9).
 
 Most of every letter is written once by the applicant, in their own words: the model never
-writes a sentence of it. It fills a few short blanks - the sector, a sentence about why mistakes
-in that field matter, what the company does, a product name - and code checks each one
+writes a sentence of it. It fills a few short blanks - the sector, what the company does, a
+product name - and code checks each one
 (`prompts.check_slots`). Which projects to mention is decided by the kind of role (the resume the
 job gets), and the tools to name by what the resume and the job text share.
 
@@ -12,10 +12,12 @@ so they are not in this repository. They live in the applicant's private folder
 the repository is the engine and `EXAMPLE_YAML`: a fictional applicant's file, the starting point
 (`make cover a=--init-template`) and what the tests use.
 
-Two kinds of company:
+Three kinds of company:
 
-* ``domain`` - the business is a field where the stakes are real (space, finance, energy, health,
-  logistics, education ...) and the role is software for it: the letter is about that field.
+* ``domain`` - the business is a field where the work is critical because mistakes are costly or
+  dangerous (space, defense, finance, health, energy ...): the letter is about that field.
+* ``everyday`` - the company makes things people use every day (consumer products, retail, food,
+  travel, home services): the letter is about building things people actually use.
 * ``tech`` - the product is technology itself (developer tools, infrastructure, AI platforms,
   large software companies): the letter is about moving from applying technology to working on it.
 
@@ -42,6 +44,7 @@ TEMPLATE_FILE = "cover-letter.yml"
 
 class Family(StrEnum):
     DOMAIN = "domain"
+    EVERYDAY = "everyday"
     TECH = "tech"
 
 
@@ -62,7 +65,6 @@ class Slots:
     family: Family
     hook: str  # what the company does, after its name: "designs and builds satellites"
     sector: str = ""  # domain: "space", "finance"
-    stakes: str = ""  # domain: one sentence on why mistakes in that field matter
     product: str = ""  # tech: the company's named product or platform, if there is one
     skills: tuple[str, ...] = ()  # tools in both the resume and the job text (chosen by code)
 
@@ -82,6 +84,7 @@ class TemplateSet:
     past: tuple[PastSector, ...]
     domain_new: tuple[str, ...]  # a field the applicant has not worked in
     domain_same: tuple[str, ...]  # one they have
+    everyday: tuple[str, ...]
     tech: tuple[str, ...]
     fit: Mapping[Track, tuple[str, ...]]  # paragraph 2, by kind of role
     skills: tuple[str, ...]  # the sentence naming the shared tools
@@ -94,16 +97,18 @@ class TemplateError(ValueError):
 
 # the blanks each kind of sentence may use
 _ALLOWED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"employer", "hook", "sector", "stakes"}),
-    "domain_same": frozenset({"employer", "hook", "sector", "stakes", "past", "where"}),
+    "domain_new": frozenset({"employer", "hook", "sector"}),
+    "domain_same": frozenset({"employer", "hook", "sector", "past", "where"}),
+    "everyday": frozenset({"employer", "hook"}),
     "tech": frozenset({"employer", "hook", "where_tech"}),
     "fit": frozenset({"skills_sentence"}),
-    "skills": frozenset({"skills"}),
+    "skills": frozenset({"skills", "are", "stack"}),
     "close": frozenset({"employer"}),
 }
 _REQUIRED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"hook", "sector", "stakes"}),
-    "domain_same": frozenset({"hook", "stakes", "past"}),
+    "domain_new": frozenset({"hook", "sector"}),
+    "domain_same": frozenset({"hook", "sector", "past"}),
+    "everyday": frozenset({"hook"}),
     "tech": frozenset({"hook"}),
     "fit": frozenset({"skills_sentence"}),
     "skills": frozenset({"skills"}),
@@ -148,7 +153,7 @@ def parse_templates(data: object) -> TemplateSet:
             raise TemplateError(f"past_sectors: each needs name, pattern, where ({exc})") from exc
     sections = {
         name: _variants(data, name, name)
-        for name in ("domain_new", "domain_same", "tech", "skills", "close")
+        for name in ("domain_new", "domain_same", "everyday", "tech", "skills", "close")
     }
     tracks = {}
     for track in Track:
@@ -159,6 +164,7 @@ def parse_templates(data: object) -> TemplateSet:
         past=tuple(past),
         domain_new=sections["domain_new"],
         domain_same=sections["domain_same"],
+        everyday=sections["everyday"],
         tech=sections["tech"],
         fit=tracks,
         skills=sections["skills"],
@@ -192,17 +198,29 @@ past_sectors:
 domain_new:
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge, which happens to be {sector}. {stakes} My mind works that way.
+    next challenge, which happens to be {sector}. Work in {sector} is critical, and it has to be
+    done right the first time. I love working on things that actually matter, and this is one of
+    them.
   - >-
-    {stakes} I have already worked in energy and in education, and {sector} is the challenge I
-    want next. {employer} {hook}, and that is the kind of work I want to be part of.
+    Work in {sector} is critical, and it has to be done right the first time. I love working on
+    things that actually matter, and this is one of them. {employer} {hook}, and after energy and
+    education it is the next challenge I want.
 domain_same:
   - >-
     {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    {stakes} My mind works that way.
+    Work in {sector} is critical, and it has to be done right the first time. I love working on
+    things that actually matter, and this is one of them.
   - >-
-    {stakes} I have already worked in {past}, {where}, and I want to do more of it. {employer}
+    Work in {sector} is critical, and it has to be done right the first time. I have already
+    worked in {past}, {where}, and I love working on things that actually matter. {employer}
     {hook}, and I would like to be part of that.
+everyday:
+  - >-
+    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
+    next challenge. I love working on things that people actually use, and this is one of them.
+  - >-
+    I love working on things that people actually use. I have already worked in energy and in
+    education, and {employer} {hook}, which makes it the next challenge I want.
 tech:
   - >-
     {employer} {hook}. My internships and hackathons have been the applied work, in energy, in
@@ -234,8 +252,12 @@ fit:
       percent, and LoRA kept 96 percent of the accuracy with 90 times fewer
       parameters.{skills_sentence}
 skills:
-  - " {skills} are what you ask for, and that is the stack I already work in."
-  - " I already work in {skills}, which is what this team uses."
+  - >-
+    {skills} {are} required for this role, and I have worked in {stack} extensively, so I will be
+    able to take ownership of projects quickly.
+  - >-
+    The role requires {skills}, and I have worked in {stack} extensively. I will be able to take
+    ownership of projects quickly.
 close:
   - >-
     Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the
@@ -280,13 +302,6 @@ def _list(items: tuple[str, ...]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def _sentence(text: str) -> str:
-    text = " ".join(text.split())
-    if text and text[0].islower():
-        text = text[0].upper() + text[1:]
-    return text if text.endswith((".", "!", "?")) else text + "."
-
-
 def compose(
     slots: Slots, templates: TemplateSet, *, employer: str, track: Track, seed: int
 ) -> Letter:
@@ -294,22 +309,34 @@ def compose(
     employer = employer_name(employer)
     sector = slots.sector.strip().lower()
     where_tech = slots.product.strip() or employer
+    past: tuple[str, str] | None = None
     if slots.family is Family.DOMAIN:
         past = past_sector(sector, templates)
         variants = templates.domain_same if past else templates.domain_new
+    elif slots.family is Family.EVERYDAY:
+        variants = templates.everyday
     else:
-        past, variants = None, templates.tech
+        variants = templates.tech
     p1 = variants[seed % len(variants)].format(
         employer=employer,
         hook=slots.hook.strip().rstrip("."),
         sector=sector,
-        stakes=_sentence(slots.stakes) if slots.stakes else "",
         past=past[0] if past else "",
         where=past[1] if past else "",
         where_tech=where_tech,
     )
+    chosen = slots.skills[:3]
     shared = templates.skills[seed % len(templates.skills)]
-    skills = shared.format(skills=_list(slots.skills[:3])) if slots.skills else ""
+    skills = ""
+    if chosen:
+        many = len(chosen) > 1
+        skills = " " + " ".join(
+            shared.format(
+                skills=_list(chosen),
+                are="are" if many else "is",
+                stack="this stack" if many else "it",
+            ).split()
+        )
     fit = templates.fit[track]
     p2 = fit[seed % len(fit)].format(skills_sentence=skills)
     p3 = templates.close[seed % len(templates.close)].format(employer=employer)

@@ -29,11 +29,10 @@ from app.cover.templates import (
 )
 
 HOOK = "designs, builds and operates its own satellite constellations"
-STAKES = "A mistake in orbit cannot be patched by hand once the satellite is up."
 
 
 def _domain(sector: str = "space", skills: tuple[str, ...] = ("Python", "Docker")) -> Slots:
-    return Slots(Family.DOMAIN, HOOK, sector, STAKES, skills=skills)
+    return Slots(Family.DOMAIN, HOOK, sector, skills=skills)
 
 
 def test_a_domain_letter_tells_the_story_of_moving_into_the_field() -> None:
@@ -44,8 +43,12 @@ def test_a_domain_letter_tells_the_story_of_moving_into_the_field() -> None:
         "Muon Space designs, builds and operates its own satellite constellations."
     )
     assert "worked in energy and in education" in p1 and "which happens to be space" in p1
-    assert STAKES in p1 and p1.endswith("My mind works that way.")
-    assert "Initech" in p2 and "Python and Docker are what you ask for" in p2
+    assert "Work in space is critical, and it has to be done right the first time." in p1
+    assert p1.endswith("I love working on things that actually matter, and this is one of them.")
+    assert "satellite" not in p1.split("constellations.")[-1]  # nothing more about the field
+    assert "Initech" in p2
+    assert "Python and Docker are required for this role" in p2
+    assert "worked in this stack extensively" in p2 and "take ownership of projects quickly" in p2
     assert p3.startswith("Thank you for your time. I hope to hear from you soon")
 
 
@@ -63,6 +66,15 @@ def test_a_field_the_applicant_has_worked_in_is_not_a_new_challenge() -> None:
     )
     assert past_sector("space", EXAMPLE) is None and past_sector("finance", EXAMPLE) is None
     assert past_sector("renewable energy", EXAMPLE) is not None
+
+
+def test_a_company_whose_work_is_not_critical_gets_the_things_people_use_line() -> None:
+    slots = Slots(Family.EVERYDAY, "makes vacuum cleaners and kitchen appliances")
+    letter = compose(slots, EXAMPLE, employer="Homeware Inc.", track=Track.SDE, seed=0)
+    p1 = letter.paragraphs[0]
+    assert p1.startswith("Homeware makes vacuum cleaners and kitchen appliances.")
+    assert "I love working on things that people actually use" in p1
+    assert "critical" not in p1 and "next challenge" in p1  # no claim that it is critical
 
 
 def test_a_technology_company_gets_the_applied_work_to_the_technology_story() -> None:
@@ -90,7 +102,7 @@ def test_the_project_follows_the_kind_of_role() -> None:
 
 def test_the_tools_are_named_only_when_there_are_some() -> None:
     none = compose(_domain(skills=()), EXAMPLE, employer="Acme", track=Track.SDE, seed=0)
-    assert "what you ask for" not in none.paragraphs[1]
+    assert "required for this role" not in none.paragraphs[1]
     three = compose(
         _domain(skills=("Python", "Go", "Rust", "Docker")),
         EXAMPLE,
@@ -98,7 +110,12 @@ def test_the_tools_are_named_only_when_there_are_some() -> None:
         track=Track.SDE,
         seed=0,
     )
-    assert "Python, Go and Rust are what you ask for" in three.paragraphs[1]  # three at most
+    assert "Python, Go and Rust are required for this role" in three.paragraphs[1]  # three at most
+    one = compose(_domain(skills=("Java",)), EXAMPLE, employer="A", track=Track.SDE, seed=0)
+    assert "Java is required for this role" in one.paragraphs[1]
+    assert "worked in it extensively" in one.paragraphs[1]  # "it", not "this stack"
+    other = compose(_domain(), EXAMPLE, employer="A", track=Track.SDE, seed=1)
+    assert "The role requires Python and Docker" in other.paragraphs[1]
 
 
 def test_a_job_always_gets_the_same_variant_and_other_jobs_can_differ() -> None:
@@ -114,7 +131,7 @@ def test_a_job_always_gets_the_same_variant_and_other_jobs_can_differ() -> None:
 
 def _slots(family: Family) -> Slots:
     if family is Family.DOMAIN:
-        return Slots(family, HOOK, "space", STAKES, skills=("Python",))
+        return Slots(family, HOOK, "space", skills=("Python",))
     return Slots(family, HOOK, product="Atlas", skills=("Python",))
 
 
@@ -128,6 +145,7 @@ SEEDS = range(
     max(
         len(EXAMPLE.domain_new),
         len(EXAMPLE.domain_same),
+        len(EXAMPLE.everyday),
         len(EXAMPLE.tech),
         len(EXAMPLE.close),
         len(EXAMPLE.skills),
@@ -142,6 +160,7 @@ TYPICAL = [
     Slots(Family.TECH, "builds a cloud database used by developers", product="Atlas",
           skills=("Go", "Python")),
     Slots(Family.TECH, "builds developer tools"),
+    Slots(Family.EVERYDAY, "makes vacuum cleaners and kitchen appliances", skills=("Python",)),
 ]  # fmt: skip
 
 
@@ -207,10 +226,12 @@ def _broken(**changes: object) -> dict[str, object]:
     ("changes", "message"),
     [
         (
-            {"domain_new": ["{employer} {hook}. {sector} {stakes} {mystery}"]},
+            {"domain_new": ["{employer} {hook}. {sector} {mystery}"]},
             "unknown blank {mystery}",
         ),
-        ({"domain_new": ["{employer} {hook}. {stakes}"]}, "every variant must have {sector}"),
+        ({"domain_new": ["{employer} {hook}. {stakes}"]}, "unknown blank {stakes}"),
+        ({"domain_new": ["{employer} {hook}."]}, "every variant must have {sector}"),
+        ({"everyday": []}, "everyday: needs a list"),
         ({"tech": []}, "tech: needs a list"),
         ({"close": "Thank you."}, "close: needs a list"),
         ({"skills": ["I work in tools."]}, "every variant must have {skills}"),

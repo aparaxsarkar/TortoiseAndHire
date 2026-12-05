@@ -13,7 +13,7 @@
 The letter is your own sentences with blanks, kept in your private folder (`cover-letter.yml`,
 next to `profile.yml`: it says where you have worked, so it is never in the repo). Per job,
 best-ranked first: the company is looked up on the web (once per company) and the model fills only
-the blanks - what the company does, the sector, why mistakes in that field matter, a product -
+the blanks - what the company does, the sector, a product -
 each checked in code. Your resume, notes, name and contact details are never sent: the
 letterhead and sign-off are added here, on the laptop.
 

@@ -41,7 +41,6 @@ GOOD = {
     "hook_source": "research",
     "hook_quote": EVIDENCE,
     "sector": "logistics",
-    "stakes": "A mistake in a warehouse stops every order behind it, so the code must be right.",
     "product": "",
 }
 COVER_Q = {
@@ -143,7 +142,7 @@ def test_a_letter_is_researched_filled_checked_composed_and_stored(
     assert row.salutation.startswith("Dear ") and row.salutation.endswith("Hiring Team,")
     p1, p2, p3 = row.paragraphs
     assert "designs, builds and operates its own warehouse robots" in p1
-    assert "which happens to be logistics" in p1 or "logistics is the challenge" in p1
+    assert "Work in logistics is critical" in p1 and "things that actually matter" in p1
     assert "Initech" in p2 and "Fixture Labs" not in p2  # an SDE role: the internship
     assert "Python" in p2 and "Docker" in p2  # the tools the resume and the job text share
     assert "I hope to hear" in p3
@@ -179,7 +178,7 @@ def test_a_stock_word_in_a_blank_is_caught_after_the_letter_is_composed(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    stock = {**GOOD, "stakes": "Warehouse software is an exciting field with a unique opportunity."}
+    stock = {**GOOD, "sector": "exciting logistics"}
     model = _Model([stock, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 1}
     assert "stock words" in model.of(Purpose.COVER)[1].prompt
@@ -214,17 +213,27 @@ def test_a_field_already_worked_in_is_not_a_new_challenge(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    energy = {**GOOD, "sector": "energy", "stakes": "Energy is what everything else runs on."}
+    energy = {**GOOD, "sector": "energy"}
     _run(_service(session_factory, _Model([energy])))
     p1 = _row(db_session, job).paragraphs[0]
     assert "already worked in energy, at Initech" in p1 and "next challenge" not in p1
+
+
+def test_a_company_that_makes_everyday_things_gets_the_things_people_use_line(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    everyday = {**GOOD, "family": "everyday", "sector": ""}
+    _run(_service(session_factory, _Model([everyday])))
+    p1 = _row(db_session, job).paragraphs[0]
+    assert "things that people actually use" in p1 and "critical" not in p1
 
 
 def test_a_technology_company_gets_the_story_about_the_technology(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    tech = {**GOOD, "family": "tech", "sector": "", "stakes": "", "product": "Atlas OS"}
+    tech = {**GOOD, "family": "tech", "sector": "", "product": "Atlas OS"}
     _run(_service(session_factory, _Model([tech])))
     p1 = _row(db_session, job).paragraphs[0]
     assert "technology" in p1 and "energy, in education" in p1  # the applied-work story

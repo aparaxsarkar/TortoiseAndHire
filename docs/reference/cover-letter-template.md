@@ -22,11 +22,10 @@ fills a few short blanks, and code checks each before the letter is assembled:
 
 | blank | what it is | how it is checked |
 |---|---|---|
-| `family` | `domain` (a field with real stakes: space, finance, energy, health, logistics, defense, education ...) or `tech` (technology is the product) | must be one of the two |
+| `family` | `domain` (a field where mistakes are costly: space, finance, energy, health, defense ...), `everyday` (things people use daily: consumer products, retail, food, travel) or `tech` (technology is the product) | must be one of the three |
 | `hook` | what the company makes or does, as a phrase after its name ("designs, builds and operates satellite constellations") | at most 18 words; its quote must be **really in** a cited company page or the job text; the passage around the quote must contain most of its content words |
-| `sector` | the field, 1-3 words ("space", "finance") | short, not the company's name |
-| `stakes` | one sentence on why mistakes in that field matter | one sentence, at most 25 words, no numbers, not about the company |
-| `product` | a named product or platform (tech only) | at most 4 words; must appear in the evidence |
+| `sector` | the field, 1-3 words ("space", "finance"); `domain` only | short, not the company's name |
+| `product` | a named product or platform (`tech` only) | at most 4 words; must appear in the evidence |
 | tools | the tools both the resume and the job text name | **chosen by code**, never by the model |
 
 The model **never sees the applicant's resume, notes, name or contact details**: it gets the
@@ -40,14 +39,20 @@ have their own sentences about the internship and projects to mention.
 version: "example.1"            # change it after editing; `make cover a=--redraft` redoes old letters
 past_sectors:                   # fields already worked in: the letter says so instead of "new challenge"
   - {name: energy, pattern: '\b(energy|oil|gas|power)\b', where: at Initech}
-domain_new:                     # a field with stakes, not yet worked in
+domain_new:                     # a field where mistakes are costly, not yet worked in
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge, which happens to be {sector}. {stakes} My mind works that way.
+    next challenge, which happens to be {sector}. Work in {sector} is critical, and it has to be
+    done right the first time. I love working on things that actually matter, and this is one of them.
 domain_same:                    # one already worked in ({past}, {where})
   - >-
     {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    {stakes} My mind works that way.
+    Work in {sector} is critical, and it has to be done right the first time. I love working on
+    things that actually matter, and this is one of them.
+everyday:                       # things people use every day
+  - >-
+    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
+    next challenge. I love working on things that people actually use, and this is one of them.
 tech:                           # a technology company ({where_tech}: the product, else the company)
   - >-
     {employer} {hook}. My internships and hackathons have been the applied work, in energy, in
@@ -57,7 +62,7 @@ fit:                            # paragraph 2, by kind of role
   sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
   ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
 skills:                         # named only when the resume and the job text share tools
-  - " {skills} are what you ask for, and that is the stack I already work in."
+  - " {skills} {are} required for this role, and I have worked in {stack} extensively, so I will be able to take ownership of projects quickly."
 close:
   - "Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role."
 ```
@@ -71,14 +76,15 @@ added by code from the profile.
 > Dear Muon Space Hiring Team,
 >
 > Muon Space designs, builds, and operates satellite constellations. I have already worked in energy
-> and in education, and I am looking for my next challenge, which happens to be space. A satellite
-> cannot be repaired once it is in orbit, so the software around it has to be right the first time.
-> My mind works that way.
+> and in education, and I am looking for my next challenge, which happens to be space. Work in
+> space is critical, and it has to be done right the first time. I love working on things that
+> actually matter, and this is one of them.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
 > company hackathon won third place. Since then I have won two more hackathons, so I know how to
 > work in a team and ship something that runs by the deadline. Python, TypeScript and PostgreSQL are
-> what you ask for, and that is the stack I already work in.
+> required for this role, and I have worked in this stack extensively, so I will be able to take
+> ownership of projects quickly.
 >
 > Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role.
 
@@ -97,8 +103,8 @@ fails is kept as `review` and **never sent**.
 
 The only claims about the company are the `hook` (and `product`), and they must be backed by a
 passage of a cited https page - or of the job text - that code finds. The claims about the applicant
-are in the fixed sentences, which the applicant wrote and approved. The `stakes` sentence is about
-the field in general, never the company. One web search call per company (cheap model, at most three
+are in the fixed sentences, which the applicant wrote and approved. The sentence about the
+field ("Work in {sector} is critical ...") is fixed text with only the sector filled in. One web search call per company (cheap model, at most three
 searches), kept 30 days; a company nothing was found about gets its hook from the job text.
 
 ## Cost
