@@ -71,7 +71,7 @@ schedule-status:
 schedule-run-now:
 	$(PYTHON) -m scripts.schedule run-now
 
-# The scheduled apply worker (roadmap 3.7): `make apply-schedule-install a="--hours 9-21 --every 3"`.
+# The scheduled apply worker (roadmap 3.7): `make apply-schedule-install a="--hours 0-23 --every 4"`.
 # `apply-schedule-check` proves launchd can run it (reads everything, fills nothing).
 apply-schedule-install:
 	$(PYTHON) -m scripts.schedule install --agent apply $(a)

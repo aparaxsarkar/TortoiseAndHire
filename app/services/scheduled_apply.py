@@ -1,11 +1,15 @@
 """One unattended run of the apply worker (roadmap 3.7): what a scheduled `launchd` start does.
 
 In order: capture the confirmation pages of forms I submitted since the last run (that is what
-counts clean runs, 3.6); stop if too many filled forms are already waiting for me (fill-and-stop
-leaves a tab per form, and a week away must not leave a hundred of them); then, per ATS, fill the
-next few forms - pressing Submit only for an ATS that has earned auto-submit (20 clean runs),
-which the service decides from the numbers, never from a switch. One ATS failing doesn't stop
-the others. The outcome becomes one summary notification, only when something happened.
+counts clean runs, 3.6); run the preparation `steps` (score the new postings, read their forms,
+draft the answers - the AI part bounded by its own daily and monthly caps); stop if too many
+filled forms are already waiting for me (fill-and-stop leaves a tab per form, and a week away
+must not leave a hundred of them); then fill the **best-ranked** forms across all ATSs, up to
+the run's budget - so each run spends its share on the best forms there are *now*, and a better
+posting found later in the day isn't shut out by an early run. Submit is pressed only for an ATS
+that has earned auto-submit (20 clean runs), which is decided from the numbers, never from a
+switch. A preparation step failing doesn't stop the run. The outcome becomes one summary
+notification, only when something happened.
 
 Everything here is counts and job labels ("Company - Title"); no personal value is read.
 """
@@ -13,7 +17,7 @@ Everything here is counts and job labels ("Company - Title"); no personal value 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -24,9 +28,13 @@ ATSES: tuple[str, ...] = ("lever", "greenhouse", "ashby")
 
 @dataclass(frozen=True)
 class SchedulePolicy:
-    per_ats: int = 2  # forms to fill per ATS per run
-    max_open: int = 12  # filled forms waiting for my Submit, at most (then the run only collects)
+    per_run: int = 20  # forms a run handles, across all ATSs (6 runs a day: 120)
+    max_open: int = 30  # filled forms waiting for my Submit, at most (then the run only collects)
     open_hours: float = 48.0  # ... counted over the last two days: an older tab is a forgotten one
+
+
+# a preparation step: its name, and what it did (None: nothing worth saying)
+Step = tuple[str, Callable[[], str | None]]
 
 
 @dataclass
@@ -37,13 +45,19 @@ class Outcome:
     submitted: int = 0  # auto-submitted (only ever for an ATS that earned it)
     needs_review: int = 0
     skipped: str | None = None
+    notes: list[str] = field(default_factory=list)  # what the preparation steps did
     problems: list[str] = field(default_factory=list)
 
     @property
     def quiet(self) -> bool:
         return (
             not (
-                self.captured or self.filled or self.submitted or self.needs_review or self.problems
+                self.captured
+                or self.filled
+                or self.submitted
+                or self.needs_review
+                or self.notes
+                or self.problems
             )
             and self.skipped is None
         )
@@ -58,6 +72,7 @@ class Outcome:
             parts.append(f"{self.needs_review} need you")
         if self.captured:
             parts.append(f"{self.captured} of your submissions captured")
+        parts += self.notes
         if self.skipped:
             parts.append(self.skipped)
         parts += self.problems
@@ -65,7 +80,7 @@ class Outcome:
 
 
 class _Auto(Protocol):
-    def run(self, *, ats: str, limit: int, submit: bool) -> _RunLike: ...
+    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool) -> _RunLike: ...
 
 
 class _RunLike(Protocol):
@@ -88,8 +103,6 @@ class _Apply(Protocol):
 
     def open_forms(self, within_hours: float) -> int: ...
 
-    def earned(self, ats: str) -> str | None: ...
-
 
 class ScheduledApplyService:
     def __init__(
@@ -98,40 +111,48 @@ class ScheduledApplyService:
         apply: _Apply,
         policy: SchedulePolicy | None = None,
         notifier: Notifier | None = None,
+        steps: Sequence[Step] = (),
     ) -> None:
         self._auto = auto
         self._apply = apply
         self._policy = policy or SchedulePolicy()
         self._notifier = notifier
+        self._steps = tuple(steps)
 
     def run(self, *, atses: Sequence[str] = ATSES, notify: bool = True) -> Outcome:
         out = Outcome()
+        browser_ok = True
         try:
             out.captured = len(self._apply.collect_confirmations())
-        except Exception as exc:  # the browser isn't reachable: say so, still try nothing else
+        except Exception as exc:  # the browser isn't reachable: nothing can be filled
             out.problems.append(f"browser: {type(exc).__name__}")
-            return self._finish(out, notify)
+            browser_ok = False
+        for name, step in self._steps:  # preparing is worth doing even without a browser
+            try:
+                if note := step():
+                    out.notes.append(note)
+            except Exception as exc:  # one step failing doesn't stop the run
+                out.problems.append(f"{name}: {type(exc).__name__}")
         out.open_forms = self._apply.open_forms(self._policy.open_hours)
-        if out.open_forms >= self._policy.max_open:
+        if not browser_ok or self._policy.per_run <= 0:  # (0: collect only, `--check`)
+            return self._finish(out, notify)
+        room = self._policy.max_open - out.open_forms
+        if room <= 0:
             out.skipped = f"{out.open_forms} filled forms are waiting for you - not filling more"
             return self._finish(out, notify)
-        for ats in atses if self._policy.per_ats > 0 else ():  # 0: collect only (`--check`)
-            room = self._policy.max_open - out.open_forms
-            limit = min(self._policy.per_ats, room)
-            if limit <= 0:
-                out.skipped = "the limit of forms waiting for you was reached"
-                break
-            try:
-                run = self._auto.run(ats=ats, limit=limit, submit=self._apply.earned(ats) is None)
-            except Exception as exc:  # this ATS failed; the others still run
-                out.problems.append(f"{ats}: {type(exc).__name__}")
-                continue
-            for _, result in run.attempts:
-                status = result.status.value
-                out.filled += status == "filled"
-                out.submitted += status == "submitted"
-                out.needs_review += status == "needs_review"
-            out.open_forms += sum(r.status.value == "filled" for _, r in run.attempts)
+        try:
+            run = self._auto.run_ranked(
+                atses=atses, limit=min(self._policy.per_run, room), submit=True
+            )
+        except Exception as exc:
+            out.problems.append(f"filling: {type(exc).__name__}")
+            return self._finish(out, notify)
+        for _, result in run.attempts:
+            status = result.status.value
+            out.filled += status == "filled"
+            out.submitted += status == "submitted"
+            out.needs_review += status == "needs_review"
+        out.open_forms += out.filled
         return self._finish(out, notify)
 
     def _finish(self, out: Outcome, notify: bool) -> Outcome:
@@ -139,3 +160,41 @@ class ScheduledApplyService:
             with contextlib.suppress(Exception):  # a failed notification must not fail the run
                 self._notifier.notify("TortoiseAndHire: applications", out.summary())
         return out
+
+
+@dataclass(frozen=True)
+class DraftSummary:
+    """What a drafting pass did (counts and money; never an answer)."""
+
+    postings: int = 0
+    cost_usd: float = 0.0
+    stopped: str | None = None  # why it stopped early: the AI spend cap, failures in a row
+
+
+def prepare_step(prepare: Callable[[], int]) -> Step:
+    """Score the postings discovery found since the last run (no AI, no network): without a
+    packet a posting is not in the queue at all, so a better one found this afternoon would
+    otherwise never be considered."""
+
+    def run() -> str | None:
+        scored = prepare()
+        return f"{scored} new posting(s) scored" if scored else None
+
+    return "prepare", run
+
+
+def draft_step(draft: Callable[[], DraftSummary]) -> Step:
+    """Read the forms of new postings and draft their open questions, best-ranked first, until
+    the AI client's own daily ($5) or monthly cap says stop - that is what keeps the spend
+    bounded, not this step."""
+
+    def run() -> str | None:
+        done = draft()
+        parts = []
+        if done.postings:
+            parts.append(f"drafted {done.postings} posting(s) (${done.cost_usd:.2f})")
+        if done.stopped:
+            parts.append(f"drafting stopped: {done.stopped}")
+        return "; ".join(parts) or None
+
+    return "drafts", run

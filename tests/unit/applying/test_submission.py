@@ -37,17 +37,17 @@ def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form()
     assert not detect_confirmation(_page("", "https://boards.example/acme/jobs/1"))
 
 
-def test_auto_submit_is_earned_per_ats_and_capped_a_day_and_per_company() -> None:
-    policy = SubmitPolicy(clean_needed=20, daily_cap=10, per_company_cap=3)
+def test_auto_submit_is_earned_per_ats_and_capped_a_day_with_no_company_limit() -> None:
+    policy = SubmitPolicy(clean_needed=20, daily_cap=10)
 
-    def why(clean: int = 20, today: int = 0, company: int = 0) -> str | None:
-        return refusal(policy, SubmitStats(clean, today, company), "lever")
+    def why(clean: int = 20, today: int = 0) -> str | None:
+        return refusal(policy, SubmitStats(clean, today), "lever")
 
     assert why() is None
     assert "19 of 20" in (why(clean=19) or "")
     assert "cap of 10" in (why(today=10) or "")
-    assert "3 applications to this company" in (why(company=3) or "")
-    assert why(today=9, company=2) is None
+    assert why(today=9) is None
+    assert SubmitPolicy().daily_cap == 120  # six scheduled runs of 20
 
 
 def test_an_emailed_code_step_is_a_pause_for_me_not_a_robot_check() -> None:

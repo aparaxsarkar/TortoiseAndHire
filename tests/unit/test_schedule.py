@@ -10,6 +10,8 @@ from scripts.schedule import (
     APPLY_LABEL,
     APPLY_WRAPPER,
     CHECK_LABEL,
+    DEFAULT_EVERY,
+    DEFAULT_HOURS,
     DOCKER_APP_BIN,
     INTERVAL_SECONDS,
     LABEL,
@@ -66,6 +68,8 @@ def test_paths_are_under_the_users_library(tmp_path: Path) -> None:
 
 def test_hours_become_the_slots_the_apply_worker_starts_at() -> None:
     assert parse_hours("9-21", 3) == [9, 12, 15, 18, 21]
+    assert parse_hours("0-23", 4) == [0, 4, 8, 12, 16, 20]  # the default: six runs a day
+    assert (DEFAULT_HOURS, DEFAULT_EVERY) == ("0-23", 4)
     assert parse_hours("8-9", 1) == [8, 9]
     assert parse_hours("14", 2) == [14]  # a single hour
     for bad in ("", "x-y", "21-9", "0-24", "-3"):

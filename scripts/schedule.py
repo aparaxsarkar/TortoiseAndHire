@@ -5,15 +5,15 @@
     python -m scripts.schedule status    # make schedule-status
     python -m scripts.schedule run-now   # make schedule-run-now
 
-    python -m scripts.schedule install --agent apply [--hours 9-21] [--every 3]
+    python -m scripts.schedule install --agent apply [--hours 0-23] [--every 4]
                                          # make apply-schedule-install (the apply worker)
     python -m scripts.schedule remove|status|run-now --agent apply
     python -m scripts.schedule check --agent apply      # make apply-schedule-check
 
 The discovery agent runs `scripts/scheduled_ingest.sh` every 4 hours and once at login.
-The apply agent runs `scripts/scheduled_apply.sh` at the top of the chosen hours (default 9 to
-21, every 3 hours: 9, 12, 15, 18, 21), not at login; `check` proves launchd can run it and read
-everything it needs by running one `--check` pass (nothing is filled) in a temporary agent.
+The apply agent runs `scripts/scheduled_apply.sh` at the top of the chosen hours (default: every
+4 hours all day, six runs: 0, 4, 8, 12, 16, 20), not at login; `check` proves launchd can run it
+and read everything it needs by running one `--check` pass (nothing is filled) in a temporary agent.
 launchd catches up after sleep: an interval missed while the lid was closed
 fires on wake (once, not once per missed interval), and it never starts a
 second copy while one is still running. Logs: ~/Library/Logs/TortoiseAndHire/.
@@ -36,8 +36,8 @@ LABEL = "com.tortoiseandhire.ingest"
 APPLY_LABEL = "com.tortoiseandhire.apply"
 CHECK_LABEL = "com.tortoiseandhire.apply-check"  # the temporary agent `check` runs
 INTERVAL_SECONDS = 4 * 60 * 60
-DEFAULT_HOURS = "9-21"
-DEFAULT_EVERY = 3
+DEFAULT_HOURS = "0-23"
+DEFAULT_EVERY = 4
 REPO = Path(__file__).resolve().parent.parent
 WRAPPER = REPO / "scripts" / "scheduled_ingest.sh"
 APPLY_WRAPPER = REPO / "scripts" / "scheduled_apply.sh"
@@ -256,7 +256,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Manage the scheduled runs.")
     parser.add_argument("action", choices=["install", "remove", "status", "run-now", "check"])
     parser.add_argument("--agent", choices=["ingest", "apply"], default="ingest")
-    parser.add_argument("--hours", default=DEFAULT_HOURS, help="apply: first-last hour, 9-21")
+    parser.add_argument("--hours", default=DEFAULT_HOURS, help="apply: first-last hour, e.g. 0-23")
     parser.add_argument("--every", type=int, default=DEFAULT_EVERY, help="apply: every N hours")
     args = parser.parse_args()
     if args.action == "check":

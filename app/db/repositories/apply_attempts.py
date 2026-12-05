@@ -101,24 +101,6 @@ class ApplyAttemptRepository:
             self.session.scalar(select(func.count()).where(ApplyAttempt.submitted_at >= since)) or 0
         )
 
-    def company_ids(self, job_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
-        rows = self.session.execute(
-            select(Job.id, Job.company_id).where(Job.id.in_(list(job_ids)))
-        ).all()
-        return {row[0]: row[1] for row in rows}
-
-    def company_submitted_since(self, job_id: uuid.UUID, since: dt.datetime) -> int:
-        company = select(Job.company_id).where(Job.id == job_id).scalar_subquery()
-        return int(
-            self.session.scalar(
-                select(func.count())
-                .select_from(ApplyAttempt)
-                .join(Job, Job.id == ApplyAttempt.job_id)
-                .where(Job.company_id == company, ApplyAttempt.submitted_at >= since)
-            )
-            or 0
-        )
-
     def for_job(self, job_id: uuid.UUID) -> list[ApplyAttempt]:
         return list(
             self.session.scalars(

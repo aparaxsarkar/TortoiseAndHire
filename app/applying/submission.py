@@ -59,15 +59,13 @@ def detect_confirmation(signals: PageSignals) -> bool:
 @dataclass(frozen=True)
 class SubmitPolicy:
     clean_needed: int = CLEAN_RUNS_NEEDED
-    daily_cap: int = 100  # applications a day, all companies (100: in practice no limit)
-    per_company_cap: int = 3  # applications a day to one company
+    daily_cap: int = 120  # applications a day (6 scheduled runs x 20); no per-company limit
 
 
 @dataclass(frozen=True)
 class SubmitStats:
     clean_runs: int  # this ATS's clean runs so far
     submitted_today: int  # applications submitted today, all ATSs
-    company_today: int  # ... to this job's company
 
 
 def refusal(policy: SubmitPolicy, stats: SubmitStats, ats: str) -> str | None:
@@ -79,6 +77,4 @@ def refusal(policy: SubmitPolicy, stats: SubmitStats, ats: str) -> str | None:
         )
     if stats.submitted_today >= policy.daily_cap:
         return f"today's cap of {policy.daily_cap} applications is reached"
-    if stats.company_today >= policy.per_company_cap:
-        return f"already {policy.per_company_cap} applications to this company today"
     return None

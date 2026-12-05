@@ -12,7 +12,7 @@ Logs carry ids and counts, never a value.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -95,13 +95,39 @@ class AutoApplyService:
             raise ValueError("redo needs a job_id")
         if submit and (why := self._apply.earned(ats)):
             raise SubmitRefused(why)
-        run = Run()
         plans = self._fill.plans(ats=ats)
         if job_id is not None:
             plans = [p for p in plans if p.job_id == job_id]
+        return self._run(
+            plans, limit=limit, include_incomplete=include_incomplete, redo=redo, submit=submit
+        )
+
+    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool = False) -> Run:
+        """The `limit` best-ranked complete forms **across** these ATSs, one batch (3.7: a
+        scheduled run's budget is spent on the best forms there are, whichever ATS they are on).
+        `submit` is a wish: Submit is pressed only for jobs whose ATS has earned it and while
+        today's cap allows - every other job is filled and left for me, never refused."""
+        plans = [p for p in self._fill.plans() if p.ats in atses]
+        return self._run(plans, limit=limit, include_incomplete=False, redo=False, submit=submit)
+
+    def _run(
+        self,
+        plans: Sequence[JobPlan],
+        *,
+        limit: int,
+        include_incomplete: bool,
+        redo: bool,
+        submit: bool,
+    ) -> Run:
+        run = Run()
         with self._session_factory() as session:
             done = ApplyAttemptRepository(session).attempted_jobs()
-            payloads = DraftRepository(session).payloads([p.job_id for p in plans], ats)
+            drafts = DraftRepository(session)
+            payloads = {
+                ats: drafts.payloads([p.job_id for p in plans if p.ats == ats], ats)
+                for ats in {p.ats for p in plans}
+            }
+        earned: dict[str, bool] = {}
         chosen: list[tuple[JobPlan, ApplyJob]] = []
         for plan in plans:
             if len(chosen) >= limit:
@@ -113,15 +139,16 @@ class AutoApplyService:
             if plan.review and not include_incomplete:
                 run.incomplete += 1
                 continue
-            url = _apply_url(ats, payloads.get(plan.job_id, {}))
+            ats = plan.ats
+            url = _apply_url(ats, payloads[ats].get(plan.job_id, {}))
             if url is None:
                 run.no_link += 1
                 continue
             fields, unanswered = plan_fields(plan, self._fill.profile)
-            press = submit
-            if submit and self._apply.submit_refusal(
-                ats, plan.job_id, batch=[p.job_id for p, j in chosen if j.submit]
-            ):
+            if ats not in earned:
+                earned[ats] = self._apply.earned(ats) is None
+            press = submit and earned[ats]
+            if press and self._apply.submit_refusal(ats, chosen=sum(j.submit for _, j in chosen)):
                 press, run.capped = False, run.capped + 1  # filled, left for me to submit
             chosen.append(
                 (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered, press))

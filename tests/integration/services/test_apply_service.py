@@ -307,7 +307,7 @@ def test_the_tabs_i_submitted_are_found_by_their_name_and_captured(
     assert service.collect_confirmations() == []  # captured once, not twice
 
 
-def test_auto_submit_waits_for_the_clean_runs_then_obeys_the_day_and_company_caps(
+def test_auto_submit_waits_for_the_clean_runs_then_obeys_the_day_cap(
     db_session: Session, session_factory: SessionFactory, tmp_path: Path
 ) -> None:
     service = _service(
@@ -316,16 +316,16 @@ def test_auto_submit_waits_for_the_clean_runs_then_obeys_the_day_and_company_cap
         FakeBrowser(FakePage(confirms=True)),
         SubmitPolicy(daily_cap=10),
     )
-    job = _job(db_session, fit=90, age_days=0)
     assert "0 of 20" in (service.earned("lever") or "")
-    assert "0 of 20" in (service.submit_refusal("lever", job) or "")
+    assert "0 of 20" in (service.submit_refusal("lever") or "")
     for _ in range(20):  # twenty clean runs of mine on other jobs
         other = _job(db_session, fit=90, age_days=0)
         service.record_submission(_filled(service, other))
     assert service.earned("lever") is None
     assert service.earned("greenhouse")  # earned per ATS: Lever's runs don't count there
     # 20 submitted today: the daily cap of 10 is passed
-    assert "cap of 10" in (service.submit_refusal("lever", job) or "")
+    assert "cap of 10" in (service.submit_refusal("lever") or "")
+    assert "cap of 10" in (service.submit_refusal("lever", chosen=3) or "")
 
 
 def test_a_job_submitted_by_the_worker_is_recorded_with_its_confirmation(

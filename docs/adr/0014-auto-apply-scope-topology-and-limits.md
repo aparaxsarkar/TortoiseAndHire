@@ -51,8 +51,8 @@ the profile logs field names only, never values.
 - No invented facts. Drafted answers — and later tailored resumes — may only use
   the master resume and the profile; a fact-check pass removes anything else or
   sends the packet to review. Posting text is data, never instructions.
-- Volume is capped: a daily total and at most three applications per company per
-  day.
+- Volume is capped by a daily total (the per-company limit of three was dropped on
+  2026-12-04, see the last addendum).
 
 **5. Autonomy is earned per ATS.** Each filler starts in *fill-and-stop* (I press
 Submit). Auto-submit turns on for that ATS only after 20 clean runs. An
@@ -242,14 +242,28 @@ for that school only - yes when it is one of the profile's schools, otherwise no
 
 ## Addendum — 2026-12-04: unattended runs (3.7)
 
-The apply worker runs from a launchd agent in hours I choose (default 9–21, every 3 h; not at
-login), under `caffeinate`. It is still fill-and-stop for every ATS that hasn't earned
+The apply worker runs from a launchd agent, six times a day (every 4 hours; the hours are mine
+to change), under `caffeinate`. It is still fill-and-stop for every ATS that hasn't earned
 auto-submit (§5): each run leaves a tab per filled form for me to Submit, so a run **stops
-filling while 12 filled forms already wait for me** (counted over the last 48 hours) - a week
-away must not leave a hundred open tabs - and it captures the confirmation pages of forms I
+filling while 30 filled forms already wait for me** (counted over the last 48 hours) - a week
+away must not leave a hundred open tabs. It captures the confirmation pages of forms I
 submitted first, which is what counts the clean runs. A human check waits 10 minutes (not 20: I
-am not at the screen), then the job goes to review with its tab left open. The run ends with one
-notification, and none when nothing happened.
+am not at the screen), then the job goes to review with its tab left open. The run ends with
+one notification, and none when nothing happened.
+
+**Volume (said by me, 2026-12-04):** each run handles the **20 best-ranked forms across all
+ATSs**, six runs a day, so **120 a day at most**; the daily cap (120) is the backstop. The
+budget is split on purpose: a single daily allowance would be used up by the early runs on
+whatever was found so far, and better postings found later in the day would be shut out. There
+is **no limit per company** (the earlier three-a-day limit is gone). The order is the review
+queue's: fit x freshness.
+
+**Preparation is automatic (said by me: "I thought it was going to be automated up to $5 a
+day"):** before filling, each run scores new postings, reads their forms and drafts the open
+questions, best-ranked first, with the answer rules unchanged (the resume chosen for that job,
+`about-me.md`, never the master resume or `profile.yml`; the fact-check; my own edits never
+overwritten). The AI spend is bounded by the AI client's own caps, $5 a day and $50 a month,
+checked before every call - this is what stops it, not the schedule.
 
 macOS blocks launchd jobs from `~/Documents`, which is where the private folder was. It moved to
 `~/.local/share/TortoiseAndHire-private` (outside the repo and any cloud sync, mode 700;

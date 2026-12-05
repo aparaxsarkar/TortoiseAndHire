@@ -335,20 +335,16 @@ class ApplyService:
         with self._session_factory() as session:
             return ApplyAttemptRepository(session).clean_runs()
 
-    def submit_refusal(
-        self, ats: str, job_id: uuid.UUID, *, batch: Sequence[uuid.UUID] = ()
-    ) -> str | None:
-        """Why this job may not be auto-submitted now - or None when it may (3.6). `batch` is
-        the jobs already chosen for this run: they count toward today's caps."""
+    def submit_refusal(self, ats: str, *, chosen: int = 0) -> str | None:
+        """Why a job of this ATS may not be auto-submitted now - or None when it may (3.6).
+        `chosen` is how many jobs this run already set to be submitted: they count toward
+        today's cap."""
         today = _start_of_day(self._clock(), self._timezone)
         with self._session_factory() as session:
             repo = ApplyAttemptRepository(session)
-            companies = repo.company_ids([job_id, *batch])
-            same = sum(companies.get(j) == companies.get(job_id) for j in batch)
             stats = SubmitStats(
                 clean_runs=repo.clean_runs().get(ats, 0),
-                submitted_today=repo.submitted_since(today) + len(batch),
-                company_today=repo.company_submitted_since(job_id, today) + same,
+                submitted_today=repo.submitted_since(today) + chosen,
             )
         return refusal(self._submit_policy, stats, ats)
 

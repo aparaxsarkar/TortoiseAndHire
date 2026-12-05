@@ -5,8 +5,10 @@
                                                  # browser, confirmations - for testing the setup
 
 Starts the dedicated browser in the background if it isn't up (no focus stolen), captures the
-confirmation pages of forms I submitted, fills the next few forms of each ATS (fill-and-stop;
-Submit is pressed only for an ATS that earned it, 3.6) and ends with one notification. A
+confirmation pages of forms I submitted, scores the new postings, reads their forms and drafts
+the answers (the AI spend stops at its own daily $5 / monthly caps), fills the 20 best-ranked
+forms across all ATSs (fill-and-stop; Submit is pressed only for an ATS that earned it, 3.6)
+and ends with one notification. A
 human check waits 10 minutes (not 20: I'm not at the screen), then the job goes to review with
 its tab left open. The wrapper `scripts/scheduled_apply.sh` adds Docker / Postgres and
 `caffeinate`. Output is counts and job labels - never a personal value.
@@ -21,16 +23,63 @@ from pathlib import Path
 from app.applying import HumanCheckPolicy
 from app.applying.submission import SubmitPolicy
 from app.browser import ChromeError, ChromeLauncher, MacNotifier, PlaywrightBrowser
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.profile import ProfileError, load_profile
+from app.profile import LoadedProfile, ProfileError, load_profile
 from app.services.apply import ApplyService
 from app.services.autoapply import AutoApplyService
 from app.services.filling import FillService
-from app.services.scheduled_apply import ScheduledApplyService, SchedulePolicy
+from app.services.scheduled_apply import (
+    DraftSummary,
+    ScheduledApplyService,
+    SchedulePolicy,
+    Step,
+    draft_step,
+    prepare_step,
+)
 from scripts.apply import PROFILE_DIR
 
 WAIT_MINUTES = 10.0
+FETCH_FORMS = 100  # new postings per ATS whose form is read (no AI) each run
+DRAFT_POSTINGS = 20  # postings drafted per run, best-ranked first (the AI caps bound the spend)
+
+
+def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pragma: no cover
+    """Scoring and drafting, as steps that may fail without stopping the run."""
+    from app.llm import MissingAPIKeyError
+    from app.packets import PacketProfile
+    from app.profile.resume_text import area_resumes, load_notes
+    from app.services.drafting import DraftService
+    from app.services.llm import build_llm_client
+    from app.services.prepare import PrepareService
+    from app.sources.ashby import AshbySource
+    from app.sources.greenhouse import GreenhouseSource
+    from app.sources.lever import LeverSource
+
+    def prepare() -> int:
+        return PrepareService(PacketProfile.from_profile(loaded.profile)).prepare().prepared
+
+    def draft() -> DraftSummary:
+        try:
+            client = build_llm_client(settings)
+        except MissingAPIKeyError:
+            return DraftSummary(stopped="no AI key is set")
+        service = DraftService(
+            area_resumes(loaded),
+            client,
+            form_sources={
+                "greenhouse": GreenhouseSource,
+                "lever": LeverSource,
+                "ashby": AshbySource,
+            },
+            notes=load_notes(loaded),
+        )
+        service.reclassify()
+        service.fetch_forms(limit=FETCH_FORMS)
+        report = service.run(limit=DRAFT_POSTINGS)
+        return DraftSummary(len(report.jobs), float(report.cost_usd), report.stopped)
+
+    return [prepare_step(prepare), draft_step(draft)]
 
 
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the profile, the DB
@@ -50,7 +99,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
         notifier.notify("TortoiseAndHire: apply run failed", "The browser didn't start.")
         return 1
     print(f"browser: {'started' if started else 'already running'}")
-    policy = SchedulePolicy(per_ats=0 if args.check else args.per_ats, max_open=args.max_open)
+    policy = SchedulePolicy(per_run=0 if args.check else args.per_run, max_open=args.max_open)
     with PlaywrightBrowser.connect(launcher.endpoint) as browser:
         apply = ApplyService(
             lambda: browser,
@@ -63,7 +112,9 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
             mailbox=browser.mailbox(),
         )
         auto = AutoApplyService(FillService(loaded), apply)
-        outcome = ScheduledApplyService(auto, apply, policy, notifier).run(notify=not args.check)
+        steps = [] if args.check else preparation(loaded, settings)  # --check spends nothing
+        service = ScheduledApplyService(auto, apply, policy, notifier, steps)
+        outcome = service.run(notify=not args.check)
     print(f"profile: ok; summary: {outcome.summary()}")
     print(f"open forms waiting for you: {outcome.open_forms}")
     return 1 if outcome.problems else 0
@@ -72,7 +123,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
 def main() -> None:  # pragma: no cover - argument plumbing
     parser = argparse.ArgumentParser(description="One unattended run of the apply worker.")
     parser.add_argument("--check", action="store_true", help="fill nothing: test the setup")
-    parser.add_argument("--per-ats", type=int, default=SchedulePolicy().per_ats)
+    parser.add_argument("--per-run", type=int, default=SchedulePolicy().per_run)
     parser.add_argument("--max-open", type=int, default=SchedulePolicy().max_open)
     args = parser.parse_args()
     configure_logging(get_settings())
