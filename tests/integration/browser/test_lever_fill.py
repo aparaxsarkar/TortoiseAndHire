@@ -117,7 +117,7 @@ def test_a_complete_form_is_filled_read_back_and_left_open_for_me_to_submit(
         assert page.input_value('[name="name"]') == "Ada Lovelace-Fixture"
         assert page.locator('input[name="cards[c1][field1]"][value="Yes"]').is_checked()
         assert page.input_value('[name="eeo[gender]"]') == "Female"
-        assert page.input_value('[name="cards[c2][field1]"]') == "Job board"
+        assert page.input_value('[name="cards[c2][field1]"]') == "LinkedIn"  # how you heard
         assert page.input_value(f'[name="{ESSAY_KEY}"]').startswith("I debugged")
         assert page.input_value('[name="comments"]') == ""  # left empty, as designed
         page.close()

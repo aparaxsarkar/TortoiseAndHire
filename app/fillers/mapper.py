@@ -711,7 +711,12 @@ def _employment_history(q: Question, c: FillContext, label: str) -> Decision | N
     return got or _previous(q, c, label)  # a plain "Have you ever worked at X?" is a yes / no
 
 
+# "How did you hear about this job?": LinkedIn whenever the form has it (said by me,
+# 2026-12-05), then the other job sites, then the generic ones, then "Other"
 _HEARD_CANDIDATES = (
+    "LinkedIn",
+    "Indeed",
+    "Handshake",
     "Job board",
     "Online job board",
     "Job site",
@@ -724,6 +729,12 @@ _HEARD_CANDIDATES = (
     "Online",
     "Other",
 )
+# an option that names a person or an occasion, not a place I saw the posting: never ticked
+# as a last resort, because it would be untrue
+_NOT_A_SOURCE = re.compile(
+    r"referr|employee|friend|recruit|event|fair|campus|universit|school|agency|professor"
+    r"|family|colleague|alumni|networking"
+)
 
 
 @rule(
@@ -735,11 +746,13 @@ def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
     wanted = [said] if said else list(_HEARD_CANDIDATES)
     source = "profile:logistics.how_heard" if said else "constant:how_heard"
     if not q.options:
-        return _fill(q, source, said or "Job board")
+        return _fill(q, source, said or "LinkedIn")
     hit = choose(q.options, wanted)
     if hit is None and not said:  # "Zoox Careers Page", "Company Career Site", "Indeed Job Board"
         hit = choose_containing(q.options, ("careers page", "career site", "career page",
             "company website", "job board", "job site", "website", "online"))  # fmt: skip
+    if hit is None and not said:  # still a required question: any place I could have seen it
+        hit = next((o for o in q.options if not _NOT_A_SOURCE.search(norm(o))), None)
     return _fill(q, source, hit) if hit else None
 
 

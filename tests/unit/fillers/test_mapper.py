@@ -489,10 +489,11 @@ def test_how_you_heard_never_claims_a_referral() -> None:
         "How did you hear about this internship?",
         options=("LinkedIn", "Referral", "Job board", "Other"),
     )
-    assert _fill(q)[0] == "Job board"
-    assert _fill(_q("Where did you hear about us?", Kind.PROFILE))[0] == "Job board"
-    only_referral = _q("How did you hear about us?", options=("Referral", "Event", "Social"))
-    assert decide(only_referral, _ctx()).outcome is Outcome.REVIEW
+    assert _fill(q)[0] == "LinkedIn"  # whenever the form has it (said by me, 2026-12-05)
+    assert _fill(_q("Where did you hear about us?", Kind.PROFILE))[0] == "LinkedIn"
+    people_and_events = ("Referral", "Event", "Campus Recruiting", "Employee Referral")
+    only_people = _q("How did you hear about us?", options=people_and_events)
+    assert decide(only_people, _ctx()).outcome is Outcome.REVIEW  # never a false referral
     assert _fill(_q("Were you referred by an employee?", options=YN))[0] == "No"
     c = _ctx(logistics={"how_heard": "LinkedIn"})
     assert (
@@ -609,9 +610,19 @@ def test_field_of_study_may_be_a_broad_category_containing_the_major() -> None:
     assert _fill(_q("Please select your field of study:", options=opts))[0] == opts[1]
 
 
-def test_how_you_heard_may_be_a_careers_page_with_the_companys_name() -> None:
-    opts = ("Acme Careers Page", "Employee Referral", "Indeed / Glassdoor", "LinkedIn")
-    assert _fill(_q("How did you hear about us?", options=opts))[0] == "Acme Careers Page"
+def test_how_you_heard_is_linkedin_then_other_job_sites_then_anything_that_is_not_a_person() -> (
+    None
+):
+    def pick(*options: str) -> str:
+        return _fill(_q("How did you hear about us?", options=options))[0]
+
+    assert pick("Acme Careers Page", "Employee Referral", "Indeed", "LinkedIn") == "LinkedIn"
+    assert pick("Acme Careers Page", "Employee Referral", "Handshake", "Indeed") == "Indeed"
+    assert pick("Employee Referral", "Handshake", "Other") == "Handshake"
+    assert pick("Acme Careers Page", "Employee Referral", "Glassdoor") == "Acme Careers Page"
+    assert pick("Employee Referral", "Other") == "Other"
+    # nothing named, but a place that isn't a person or an occasion: still a required question
+    assert pick("Employee Referral", "Networking/Industry Event", "Instagram") == "Instagram"
 
 
 def test_residency_is_compared_with_the_address_state() -> None:

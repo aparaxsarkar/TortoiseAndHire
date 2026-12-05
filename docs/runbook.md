@@ -489,7 +489,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   employer behind your OPT / CPT); a question that offers OPT / CPT, or asks about visa or
   employment-authorization sponsorship in general, is answered by the fields above; with no
   stored answer it goes to review, never inferred. `City and State` gets "City, ST", a plain
-  City box just the city. `work_authorization.status_note` is the sentence written into a box that asks you to
+  City box just the city. "How did you hear about this job?" is **LinkedIn** whenever the form
+  has it, else Indeed, Handshake, the generic job-board / careers-page wordings, "Other", and
+  last any option that isn't a person or an occasion (never a referral, event or recruiter); a
+  free-text box gets "LinkedIn"; `logistics.how_heard` in the profile overrides all of this.
+  Greenhouse draws some multi-selects as a group of ticks (a fieldset) rather than a dropdown;
+  the filler ticks exactly the wanted boxes there too. `work_authorization.status_note` is the sentence written into a box that asks you to
   explain your work authorization or sponsorship need. `embargoed_country_ties` answers the "national, citizen or permanent resident
   of Cuba, Iran, North Korea, Syria ..." question (yes only if it names your own country).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every

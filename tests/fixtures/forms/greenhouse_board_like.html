@@ -17,6 +17,19 @@
   <div id="question_1-box"></div>
   <textarea id="question_2" class="input"></textarea>
   <div id="question_3-box"></div>
+  <!-- a multi-select Greenhouse draws as a group of ticks, not a dropdown -->
+  <fieldset class="checkbox" id="question_4[]" aria-required="true">
+    <legend class="label checkbox__description">How did you hear about this job?</legend>
+    <div class="checkbox__wrapper"><div class="checkbox__input">
+      <input type="checkbox" id="question_4[]_1" name="question_4[]" value="1"></div>
+      <label for="question_4[]_1" class="checkbox__label">Employee Referral</label></div>
+    <div class="checkbox__wrapper"><div class="checkbox__input">
+      <input type="checkbox" id="question_4[]_2" name="question_4[]" value="2"></div>
+      <label for="question_4[]_2" class="checkbox__label">LinkedIn</label></div>
+    <div class="checkbox__wrapper"><div class="checkbox__input">
+      <input type="checkbox" id="question_4[]_3" name="question_4[]" value="3"></div>
+      <label for="question_4[]_3" class="checkbox__label">Other</label></div>
+  </fieldset>
   <div id="gender-box"></div>
   <div id="hispanic_ethnicity-box"></div>
   <div id="veteran_status-box"></div>

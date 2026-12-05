@@ -97,6 +97,20 @@ API_FORM = {
                 }
             ],
         },
+        {
+            "label": "How did you hear about this job?",
+            "required": True,
+            "fields": [
+                {
+                    "name": "question_4[]",
+                    "type": "multi_value_multi_select",
+                    "values": [
+                        {"label": n, "value": i}
+                        for i, n in enumerate(["Employee Referral", "LinkedIn", "Other"])
+                    ],
+                }
+            ],
+        },
     ]
 }
 
@@ -210,6 +224,9 @@ def test_a_greenhouse_form_is_filled_through_its_custom_widgets_and_read_back(
             assert page.input_value("#phone") == "+1 555-010-7777"
             assert _shown(page, "#question_1") == "Yes"
             assert page.locator(".select__multi-value__label").all_inner_texts() == ["Python", "Go"]
+            # "how did you hear" drawn as ticks: LinkedIn, and only LinkedIn
+            ticked = page.locator('[id="question_4[]"] input:checked')
+            assert ticked.count() == 1 and ticked.first.get_attribute("value") == "2"
             # the standard extras the page has were filled, from the profile
             city = _shown(page, "#candidate-location")
             assert city == "Testville, New Jersey, United States"

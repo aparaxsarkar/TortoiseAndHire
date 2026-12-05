@@ -329,6 +329,12 @@ class PlaywrightFormPage:
         checked = block.locator("input:checked")
         return self._box_name(checked.first).strip() if checked.count() else ""
 
+    def _is_group(self, plan: PlanField) -> bool:
+        """Is the question's element a fieldset of ticks (Greenhouse draws some multi-selects
+        that way) rather than a dropdown?"""
+        box = self._page.locator(plan.selector).first
+        return box.count() > 0 and str(box.evaluate("el => el.tagName")) == "FIELDSET"
+
     def _read_picks(self, plan: PlanField) -> str | None:
         block = self._page.locator(plan.selector).first
         if block.count() == 0:
@@ -386,7 +392,8 @@ class PlaywrightFormPage:
         if plan.kind == "combobox":
             return self._combobox(plan)
         if plan.kind == "comboboxes":
-            return self._comboboxes(plan)
+            # a multi-select the page draws as a group of ticks (a fieldset), not a dropdown
+            return self._picks(plan) if self._is_group(plan) else self._comboboxes(plan)
         if plan.kind == "autocomplete":
             return self._autocomplete(plan)
         if plan.kind == "choice":
@@ -413,6 +420,8 @@ class PlaywrightFormPage:
             return self._read_picks(plan)
         if plan.kind in ("choice", "choices"):
             return self._read_choice(plan)
+        if plan.kind == "comboboxes" and self._is_group(plan):
+            return self._read_picks(plan)
         if plan.kind in ("combobox", "comboboxes"):
             box = self._page.locator(plan.selector).first
             if box.count() == 0:
