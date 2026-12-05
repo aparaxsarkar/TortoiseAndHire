@@ -18,6 +18,8 @@ from dataclasses import dataclass
 
 # a sender is allowed when its address ends with one of these domains
 SENDERS: tuple[str, ...] = ("greenhouse-mail.io", "greenhouse.io")
+# Workday's own mail (3.8): the verification of an account the worker created
+WORKDAY_SENDERS: tuple[str, ...] = ("myworkday.com", "myworkdayjobs.com", "workday.com")
 
 CODE_WAIT = 120.0  # seconds to wait for the email: it usually takes seconds, sometimes a minute
 CODE_POLL = 5.0
@@ -55,14 +57,19 @@ def about_company(subject: str, company: str) -> bool:
     return not wanted or bool(wanted & _tokens(subject))
 
 
-def fresh(rows: Sequence[MailRow], seen: Collection[str], company: str) -> list[MailRow]:
+def fresh(
+    rows: Sequence[MailRow],
+    seen: Collection[str],
+    company: str,
+    senders: Sequence[str] = SENDERS,
+) -> list[MailRow]:
     """The rows that came after Submit, from an allowed sender, about this company - newest
     first (the order the mailbox listed them in)."""
     return [
         row
         for row in rows
         if row.key not in seen
-        and sender_allowed(row.sender)
+        and sender_allowed(row.sender, senders)
         and about_company(row.subject, company)
     ]
 

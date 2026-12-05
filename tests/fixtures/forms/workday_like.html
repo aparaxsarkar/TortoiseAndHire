@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Acme Careers (a made-up Workday-shaped page for tests)</title>
+<style>.wrap{position:relative;display:inline-block} .click-filter{position:absolute;inset:0;cursor:pointer}</style>
+</head><body>
+<!-- modes: ?mode=verify (default) | direct | exists | rules | check ; ?activate=1 is the emailed link -->
+<div data-automation-id="legalNotice">
+  <button data-automation-id="legalNoticeDeclineButton">Decline</button>
+  <button data-automation-id="legalNoticeAcceptButton">Accept Cookies</button>
+</div>
+<div id="job" data-automation-id="jobPostingPage">
+  <button data-automation-id="adventureButton">Apply</button>
+</div>
+<div id="popup" hidden data-automation-id="wd-popup-frame">
+  <a data-automation-id="autofillWithResume" href="#">Autofill with Resume</a>
+  <a data-automation-id="applyManually" href="#">Apply Manually</a>
+  <a data-automation-id="useMyLastApplication" href="#">Use My Last Application</a>
+</div>
+<div id="flow" hidden data-automation-id="applyFlowPage"></div>
+<div id="done" hidden>Your account has been verified. You can sign in now.</div>
+<script>
+var q = new URLSearchParams(location.search), mode = q.get('mode') || 'verify';
+var db = JSON.parse(localStorage.getItem('wd') || '{"verified":false,"pw":null,"tries":0}');
+function save() { localStorage.setItem('wd', JSON.stringify(db)); }
+function $(id) { return document.querySelector('[data-automation-id="' + id + '"]'); }
+function show(el, on) { el.hidden = !on; }
+
+if (mode === 'check') {
+  document.title = 'Just a moment...';
+  document.body.innerHTML = '<h1>Verifying you are human. This may take a few seconds.</h1>';
+} else if (q.get('activate')) {
+  db.verified = true; save();
+  document.getElementById('job').hidden = true;
+  show(document.getElementById('done'), true);
+}
+
+function field(name, type) {
+  return '<div data-automation-id="formField-' + name + '"><label>' + name + '*</label>' +
+         '<input data-automation-id="' + name + '" type="' + type + '"></div>';
+}
+function wrapped(button, label) {  // the button sits under an overlay that takes the click
+  return '<div class="wrap"><button data-automation-id="' + button + '" type="button">' + label +
+         '</button><div class="click-filter" data-automation-id="click_filter"></div></div>';
+}
+function signInPage(message) {
+  var f = document.getElementById('flow');
+  f.innerHTML = '<div data-automation-id="signInContent">' +
+    '<button data-automation-id="GoogleSignInButton">Sign in with Google</button>' +
+    '<button data-automation-id="SignInWithEmailButton">Sign in with email</button>' +
+    '<div id="forms"></div><div id="msg">' + (message || '') + '</div></div>';
+  $('SignInWithEmailButton').onclick = function () { emailForm(); };
+  show(f, true);
+}
+function honeypot() { return '<input data-automation-id="beecatcher" type="text" style="position:absolute;left:-9999px" tabindex="-1">'; }
+function emailForm() {
+  document.getElementById('forms').innerHTML = field('email', 'text') + field('password', 'password') +
+    honeypot() + wrapped('signInSubmitButton', 'Sign In') +
+    '<a data-automation-id="createAccountLink" href="#">Create Account</a>';
+  document.querySelector('.click-filter').onclick = signIn;
+  $('createAccountLink').onclick = function (e) { e.preventDefault(); createForm(); };
+}
+function createForm() {
+  document.getElementById('forms').innerHTML = field('email', 'text') + field('password', 'password') +
+    field('verifyPassword', 'password') +
+    '<label><input data-automation-id="createAccountCheckbox" type="checkbox"> I agree</label>' +
+    honeypot() + wrapped('createAccountSubmitButton', 'Create Account') +
+    '<a data-automation-id="signInLink" href="#">Sign In</a>';
+  document.querySelector('.click-filter').onclick = createAccount;
+  $('signInLink').onclick = function (e) { e.preventDefault(); emailForm(); };
+}
+function error(text) {
+  document.getElementById('msg').innerHTML = '<div data-automation-id="errorMessage" role="alert"></div>';
+  $('errorMessage').textContent = text;
+}
+function wizard() {
+  document.getElementById('flow').innerHTML = '<div data-automation-id="myInformationPage">My Information</div>';
+}
+function bot() { return $('beecatcher').value !== ''; }
+function signIn() {
+  if (bot()) return error('Something went wrong.');
+  if (db.pw === null || $('password').value !== db.pw) return error('The email or password you entered is incorrect.');
+  if (!db.verified) return error('Your account has not been verified. Please check your email to verify your account.');
+  wizard();
+}
+function createAccount() {
+  if (bot()) return error('Something went wrong.');
+  if ($('password').value !== $('verifyPassword').value || !$('createAccountCheckbox').checked)
+    return error('Please accept the terms and repeat the password.');
+  if (mode === 'exists') return error('An account with this email address already exists.');
+  if (mode === 'rules' && db.tries++ === 0) { save(); return error('The password does not meet the requirements: it must contain a symbol.'); }
+  db.pw = $('password').value; db.verified = (mode === 'direct'); save();
+  if (mode === 'direct') return wizard();
+  document.getElementById('msg').textContent = 'Account created. Check your email: we sent a verification link to confirm your account.';
+  document.getElementById('forms').innerHTML = '';
+}
+$('adventureButton') && ($('adventureButton').onclick = function () { show(document.getElementById('popup'), true); });
+$('applyManually') && ($('applyManually').onclick = function (e) {
+  e.preventDefault(); show(document.getElementById('popup'), false);
+  document.getElementById('job').hidden = true; signInPage();
+});
+</script></body></html>

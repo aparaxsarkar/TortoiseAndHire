@@ -13,6 +13,7 @@ from typing import Protocol
 from app.applying.challenge import PageSignals
 from app.applying.mail import MailRow
 from app.applying.types import PlanField
+from app.applying.workday import Result, Stage
 
 
 class FormPage(Protocol):
@@ -79,6 +80,10 @@ class Mailbox(Protocol):
     def body(self, row: MailRow) -> str:
         """The text of one of those messages."""
 
+    def links(self, row: MailRow) -> list[str]:
+        """The addresses of the links in one of those messages (3.8: a verification link).
+        Opening a message replaces the list: use `body` or `links` once per `recent`."""
+
 
 class SecretStore(Protocol):
     """Where the passwords the worker makes live (3.8): the macOS Keychain, nowhere else."""
@@ -88,6 +93,28 @@ class SecretStore(Protocol):
     def get(self, account: str) -> str | None: ...
 
     def has(self, account: str) -> bool: ...
+
+    def delete(self, account: str) -> None: ...
+
+
+class WorkdaySession(Protocol):
+    """One tab at an employer's Workday apply page (3.8b): the account steps, nothing else.
+    It types only what it is given and never touches "Sign in with Google" or the page's
+    hidden honeypot field."""
+
+    def open(self, url: str) -> Stage:
+        """Go to the job's apply flow and say where it ended up."""
+
+    def sign_in(self, email: str, password: str) -> Result: ...
+
+    def create_account(self, email: str, password: str) -> Result: ...
+
+    def visit(self, url: str) -> None:
+        """Open an address in this tab (the emailed verification link)."""
+
+    def screenshot(self, path: Path) -> None: ...
+
+    def close(self) -> None: ...
 
 
 class Notifier(Protocol):

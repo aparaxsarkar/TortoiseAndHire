@@ -443,6 +443,15 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `~/Documents/TortoiseAndHire-private` is a symlink to it, so dropping a re-exported resume
   there still works. Giving Python Full Disk Access instead would have let any script run by
   that Python read everything.
+- **Get signed in at a Workday employer** (roadmap 3.8b) — `make apply a="--workday-account JOB_ID"`:
+  opens that job's apply page in the dedicated browser and settles the account there - signs in
+  with the password in your Keychain, or creates the account with your profile email and a
+  random password (saved in the Keychain *first*; service "TortoiseAndHire", account
+  `<tenant>/<site>`), then verifies it from Workday's emailed link in the Gmail tab (Workday's own
+  sender only; nothing else in the mailbox is read). It prints statuses only. The tab stays open:
+  signed in, or on whatever stopped it (a human check, an account that already exists for that
+  email - mine to sort out, a link it couldn't find): you get a notification. A password Workday
+  refuses is never replaced. Read a password in the Keychain app (search "TortoiseAndHire").
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is

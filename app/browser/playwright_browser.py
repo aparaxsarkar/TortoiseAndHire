@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from urllib.parse import urlparse
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
@@ -21,10 +21,14 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.driver import TAG_PREFIX
+from app.applying.mail import WORKDAY_SENDERS
 from app.applying.ports import FormPage
 from app.applying.types import PlanField
 from app.browser.gmail import GmailMailbox
 from app.browser.window import raise_chrome
+
+if TYPE_CHECKING:
+    from app.browser.workday import PlaywrightWorkdaySession
 
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
@@ -545,6 +549,16 @@ class PlaywrightBrowser:
     def mailbox(self) -> GmailMailbox:
         """The Gmail tab, for the emailed security code (nothing is opened until it is used)."""
         return GmailMailbox(self._context)
+
+    def workday_mailbox(self) -> GmailMailbox:
+        """The same Gmail tab, for Workday's verification link: Workday's own sender only."""
+        return GmailMailbox(self._context, senders=WORKDAY_SENDERS)
+
+    def workday_session(self) -> PlaywrightWorkdaySession:
+        """A new tab for one employer's Workday apply flow."""
+        from app.browser.workday import PlaywrightWorkdaySession  # (it imports this module)
+
+        return PlaywrightWorkdaySession(self._context().new_page(), self._port)
 
     def _context(self) -> BrowserContext:
         return self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()

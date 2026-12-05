@@ -174,6 +174,12 @@ class FakeMailbox:
         self.opened.append(row.key)
         return {r.key: text for r, text in self._all()}[row.key]
 
+    def links(self, row: MailRow) -> list[str]:
+        """The links of a message: those written in its text (a fake has no real anchors)."""
+        self.opened.append(row.key)
+        text = {r.key: t for r, t in self._all()}[row.key]
+        return [word for word in text.split() if word.startswith("https://")]
+
 
 class FakeNotifier:
     def __init__(self, *, broken: bool = False) -> None:

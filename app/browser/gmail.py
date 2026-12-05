@@ -13,7 +13,7 @@ listing is empty and the job falls back to me - it never guesses.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -24,7 +24,6 @@ from app.applying.mail import SENDERS, MailRow, MailUnavailable, sender_allowed
 
 GMAIL = "https://mail.google.com/mail/u/0/"
 GMAIL_HOST = "mail.google.com"
-QUERY = "from:(" + " OR ".join(SENDERS) + ") newer_than:1d"
 ROW = "tr.zA"
 BODY = "div.a3s"
 LIST_WAIT_MS = 8_000
@@ -47,6 +46,9 @@ _ROWS = """rows => rows.slice(0, MAX).map((row, i) => {
   };
 })""".replace("MAX", str(MAX_ROWS))
 _LAST_BODY = "els => els.length ? els[els.length - 1].innerText : ''"
+_LAST_LINKS = (
+    "els => els.length ? [...els[els.length - 1].querySelectorAll('a[href]')].map(a => a.href) : []"
+)
 
 
 class GmailMailbox:
@@ -56,8 +58,11 @@ class GmailMailbox:
         *,
         home: str = GMAIL,
         host: str = GMAIL_HOST,
+        senders: Sequence[str] = SENDERS,
     ) -> None:
         self._context = context
+        self._senders = tuple(senders)  # the only addresses this mailbox lists or opens
+        self._query = "from:(" + " OR ".join(self._senders) + ") newer_than:1d"
         self._home = home  # (tests point these at a made-up Gmail-shaped page)
         self._host = host
         self._page: Page | None = None
@@ -77,7 +82,7 @@ class GmailMailbox:
     def recent(self) -> list[MailRow]:
         page = self._tab()
         try:
-            page.goto(self._home + "#search/" + quote(QUERY))
+            page.goto(self._home + "#search/" + quote(self._query))
             page.reload()  # a search shown before is not refreshed by going to it again
             if urlparse(page.url).hostname != self._host:
                 raise MailUnavailable("the dedicated browser is not signed in to Gmail")
@@ -94,16 +99,18 @@ class GmailMailbox:
         rows = [
             MailRow(str(f["key"]), str(f["sender"]), str(f["subject"]))
             for f in found
-            if sender_allowed(str(f["sender"]))  # any other sender is dropped here
+            if sender_allowed(str(f["sender"]), self._senders)  # any other sender is dropped here
         ]
         self._listed = {
-            str(f["key"]): int(f["index"]) for f in found if sender_allowed(f["sender"])
+            str(f["key"]): int(f["index"])
+            for f in found
+            if sender_allowed(f["sender"], self._senders)
         }
         return rows
 
     def body(self, row: MailRow) -> str:
         index = self._listed.get(row.key)
-        if index is None or not sender_allowed(row.sender):
+        if index is None or not sender_allowed(row.sender, self._senders):
             raise MailUnavailable("not a message this tab listed")
         page = self._tab()
         try:
@@ -115,3 +122,18 @@ class GmailMailbox:
                 f"the message could not be opened ({type(exc).__name__})"
             ) from exc
         return str(text)
+
+    def links(self, row: MailRow) -> list[str]:
+        index = self._listed.get(row.key)
+        if index is None or not sender_allowed(row.sender, self._senders):
+            raise MailUnavailable("not a message this tab listed")
+        page = self._tab()
+        try:
+            page.locator(ROW).nth(index).locator("span.bog").click()
+            page.wait_for_selector(BODY, timeout=BODY_WAIT_MS)
+            found = page.locator(BODY).evaluate_all(_LAST_LINKS)
+        except Exception as exc:
+            raise MailUnavailable(
+                f"the message could not be opened ({type(exc).__name__})"
+            ) from exc
+        return [str(link) for link in found]

@@ -387,6 +387,9 @@ first - so a reader that learns to see more of a page re-reads what it read shor
 | `applying.workday.account_key(url)` | `<tenant>/<site>` from a `myworkdayjobs.com` or `myworkdaysite.com` link; None for anything else. |
 | `applying.workday.generate_password()` | 24 random characters, at least two each of upper, lower, digits and `!#%*+-=?@^_` (nothing that needs quoting). |
 | `workday_accounts` / `WorkdayAccountRepository` | site + `pending` / `verified` / `failed` + a note; no password, no email. |
+| `services.workday_accounts.WorkdayAccountService` | `ensure(tab, url)` -> `AccountResult(key, READY \| BLOCKED, reason, created)`: the account steps above; reasons are kinds (`human_check`, `unknown_page`, `exists`, `password_rejected`, `password_rules`, `verify_by_hand`, `no_verification_email`, `still_unverified`, `unknown_result`), never a value. Depends on the ports `SecretStore`, `WorkdaySession`, `Mailbox`. |
+| `browser.workday.PlaywrightWorkdaySession` | the `WorkdaySession` port over one tab: `open` (popup -> Apply Manually -> where it ended: `SIGN_IN` / `SIGNED_IN` / `CHECK` / `UNKNOWN`), `sign_in`, `create_account` (-> `Result`), `visit`; clicks the `click_filter` overlay; never Google sign-in, never `beecatcher`. |
+| `Mailbox.links(row)` / `GmailMailbox(senders=WORKDAY_SENDERS)` | the links of one message from Workday's own sender; `applying.workday.verification_link(links, key)` takes only an https activation link on a Workday domain naming this employer. |
 
 ### `services/scheduled_apply` + `scripts/scheduled_apply` + `scripts/schedule` (roadmap 3.7)
 

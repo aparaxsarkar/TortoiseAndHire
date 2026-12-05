@@ -1,0 +1,177 @@
+"""One tab at an employer's Workday apply page (roadmap 3.8b): the account steps.
+
+Written from what a real tenant's page shows (read 2026-12-05, nothing typed): a job page with
+`adventureButton` (Apply), a popup with `applyManually`, then a sign-in page (`signInContent`)
+that may offer "Sign in with Google" (never touched) and `SignInWithEmailButton`, an email form
+(`email`, `password`, `signInSubmitButton`, `createAccountLink`) and a create-account form (`email`,
+`password`, `verifyPassword`, `createAccountCheckbox`, `createAccountSubmitButton`).
+
+Two things on those pages are left alone on purpose: "Sign in with Google", and `beecatcher`, a
+hidden input that only a robot fills. The submit buttons sit under a `click_filter` overlay that
+takes the click, as it does for a person with a mouse; that is clicked. A human check
+(Cloudflare's "Just a moment", a CAPTCHA) is reported, never worked around.
+
+The class only types what it is given and returns what the page answered as a `Result`; it
+keeps no password and writes none anywhere.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from pathlib import Path
+
+from playwright.sync_api import Locator, Page
+
+from app.applying.challenge import detect
+from app.applying.workday import Result, Stage
+from app.browser.playwright_browser import PlaywrightFormPage
+
+OPEN_WAIT = 45.0  # seconds for a job page to reach its sign-in page
+ANSWER_WAIT = 25.0  # seconds for a sign-in / sign-up to be answered
+POLL = 0.5
+
+_ERRORS = '[data-automation-id="errorMessage"], [role="alert"]'
+_UNVERIFIED = re.compile(r"verif|activat|confirm your (email|account)")
+_BAD_PASSWORD = re.compile(r"incorrect|invalid|did not match|doesn.t match|wrong|not recogni[sz]ed")
+_EXISTS = re.compile(r"already (exists?|have an account|registered|in use)|account with this email")
+_RULES = re.compile(r"password.*(requirement|must|rules|at least|character|complex|symbol)")
+_SENT = re.compile(
+    r"verif|check your (e-?mail|inbox)|confirmation (e-?mail|link)|link .*sent|sent .*e-?mail"
+)
+
+
+class PlaywrightWorkdaySession:
+    def __init__(self, page: Page, port: int | None = None) -> None:
+        self._page = page
+        self._form = PlaywrightFormPage(page, port)  # for `signals` (the human-check look)
+
+    # -- looking -------------------------------------------------------------------------
+
+    def _aid(self, name: str) -> Locator:
+        return self._page.locator(f'[data-automation-id="{name}"]')
+
+    def _shown(self, name: str) -> bool:
+        try:
+            return self._aid(name).first.is_visible()
+        except Exception:  # the page is navigating
+            return False
+
+    def _check(self) -> bool:
+        try:
+            return detect(self._form.signals()) is not None
+        except Exception:
+            return False
+
+    def _stage(self) -> Stage | None:
+        """Where the page is now, or None while it is still loading."""
+        if self._check():
+            return Stage.CHECK
+        if self._shown("signInContent"):
+            return Stage.SIGN_IN
+        if self._shown("applyFlowPage") and not self._shown("signInContent"):
+            return Stage.SIGNED_IN
+        return None
+
+    def _text(self, selector: str) -> str:
+        try:
+            return " ".join(self._page.locator(selector).all_inner_texts()).lower()
+        except Exception:
+            return ""
+
+    # -- the port ------------------------------------------------------------------------
+
+    def open(self, url: str) -> Stage:
+        self._page.goto(url, wait_until="load")
+        declined = clicked = False
+        deadline = time.monotonic() + OPEN_WAIT
+        while time.monotonic() < deadline:
+            stage = self._stage()
+            if stage is not None:
+                return stage
+            if not declined and self._shown("legalNoticeDeclineButton"):
+                self._aid("legalNoticeDeclineButton").first.click()  # optional cookies: no
+                declined = True
+            if self._shown("applyManually"):
+                self._aid("applyManually").first.click()
+            elif not clicked and self._shown("adventureButton"):
+                self._aid("adventureButton").first.click()
+                clicked = True
+            time.sleep(POLL)
+        return Stage.UNKNOWN
+
+    def _show_email_form(self) -> None:
+        """Some tenants offer "Sign in with Google" and "Sign in with email": the second."""
+        if not self._shown("email") and self._shown("SignInWithEmailButton"):
+            self._aid("SignInWithEmailButton").first.click()
+            self._page.wait_for_selector('[data-automation-id="email"]', timeout=10_000)
+
+    def _submit(self, button: str) -> None:
+        if self._shown("click_filter"):
+            self._aid("click_filter").first.click()  # the overlay over the button takes the click
+        else:
+            self._aid(button).first.click()
+
+    def sign_in(self, email: str, password: str) -> Result:
+        self._show_email_form()
+        self._aid("email").first.fill(email)
+        self._aid("password").first.fill(password)
+        self._submit("signInSubmitButton")
+        deadline = time.monotonic() + ANSWER_WAIT
+        while time.monotonic() < deadline:
+            stage = self._stage()
+            if stage is Stage.CHECK:
+                return Result.CHECK
+            if stage is Stage.SIGNED_IN:
+                return Result.OK
+            errors = self._text(_ERRORS)
+            if errors:
+                if _UNVERIFIED.search(errors):
+                    return Result.UNVERIFIED
+                if _BAD_PASSWORD.search(errors):
+                    return Result.BAD_CREDENTIALS
+                return Result.UNKNOWN
+            time.sleep(POLL)
+        return Result.UNKNOWN
+
+    def create_account(self, email: str, password: str) -> Result:
+        self._show_email_form()
+        if self._shown("createAccountLink"):
+            self._aid("createAccountLink").first.click()
+            self._page.wait_for_selector('[data-automation-id="verifyPassword"]', timeout=10_000)
+        self._aid("email").first.fill(email)
+        self._aid("password").first.fill(password)
+        self._aid("verifyPassword").first.fill(password)
+        if self._shown("createAccountCheckbox"):  # the employer's terms: part of making an account
+            self._aid("createAccountCheckbox").first.set_checked(True)
+        self._submit("createAccountSubmitButton")
+        deadline = time.monotonic() + ANSWER_WAIT
+        while time.monotonic() < deadline:
+            stage = self._stage()
+            if stage is Stage.CHECK:
+                return Result.CHECK
+            if stage is Stage.SIGNED_IN:
+                return Result.OK
+            errors = self._text(_ERRORS)
+            page_text = self._text('[data-automation-id="signInContent"]')
+            if _EXISTS.search(errors) or _EXISTS.search(page_text):
+                return Result.EXISTS
+            if errors and _RULES.search(errors):
+                return Result.RULES
+            if errors:
+                return Result.UNKNOWN
+            if _SENT.search(page_text) and not self._shown("verifyPassword"):
+                return Result.NEEDS_VERIFICATION
+            time.sleep(POLL)
+        return Result.UNKNOWN
+
+    def visit(self, url: str) -> None:
+        self._page.goto(url, wait_until="load")
+        time.sleep(2.0)
+
+    def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._page.screenshot(path=str(path), full_page=True)
+
+    def close(self) -> None:
+        self._page.close()

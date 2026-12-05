@@ -11,7 +11,34 @@ from __future__ import annotations
 import random
 import re
 import string
+from collections.abc import Sequence
+from enum import StrEnum
 from urllib.parse import urlparse
+
+from app.applying.mail import WORKDAY_SENDERS
+
+
+class Stage(StrEnum):
+    """Where an employer's Workday apply page is."""
+
+    SIGN_IN = "sign_in"  # the sign-in / create-account page
+    SIGNED_IN = "signed_in"  # past it: the application wizard (a session was still good)
+    CHECK = "check"  # a human check (Cloudflare "Just a moment", a CAPTCHA): mine
+    UNKNOWN = "unknown"  # something this code has not seen
+
+
+class Result(StrEnum):
+    """What a sign-in or a sign-up came to. Never carries a value."""
+
+    OK = "ok"  # signed in
+    NEEDS_VERIFICATION = "needs_verification"  # created: Workday emailed a link
+    UNVERIFIED = "unverified"  # sign-in refused: the account isn't verified yet
+    BAD_CREDENTIALS = "bad_credentials"
+    EXISTS = "exists"  # an account with this email is already there
+    RULES = "rules"  # the password broke the site's rules
+    CHECK = "check"  # a human check
+    UNKNOWN = "unknown"
+
 
 _LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2})?$")
 SPECIALS = "!#%*+-=?@^_"  # characters every sign-up form accepts, none that need quoting
@@ -51,3 +78,25 @@ def generate_password(rng: random.Random | None = None) -> str:
     chars += [rng.choice(everything) for _ in range(PASSWORD_LENGTH - len(chars))]
     rng.shuffle(chars)
     return "".join(chars)
+
+
+_VERIFY_HINT = re.compile(r"activat|verif|confirm|validate")
+
+
+def verification_link(links: Sequence[str], key: str) -> str | None:
+    """The link in Workday's email that verifies *this* account, or None when it isn't clearly
+    there (then the job pauses for me, never a guess): on a Workday domain, naming this employer
+    (`key` is `<tenant>/<site>`), and looking like an activation (not "unsubscribe", not a
+    privacy page)."""
+    tenant = key.split("/")[0]
+    for link in links:
+        parts = urlparse(link)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not any(
+            host == d or host.endswith("." + d) for d in WORKDAY_SENDERS
+        ):
+            continue
+        where = (parts.path + "?" + parts.query).lower()
+        if tenant in host + where and _VERIFY_HINT.search(where):
+            return link
+    return None

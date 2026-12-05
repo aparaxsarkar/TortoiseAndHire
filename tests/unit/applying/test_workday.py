@@ -53,3 +53,24 @@ def test_passwords_have_every_character_class_and_nothing_that_needs_quoting() -
 
 def test_passwords_are_random_and_differ_every_time() -> None:
     assert len({generate_password() for _ in range(50)}) == 50
+
+
+def test_only_a_clear_activation_link_for_this_employer_is_chosen() -> None:
+    from app.applying.workday import verification_link
+
+    key = "acme/external"
+    good = "https://acme.wd5.myworkdayjobs.com/External/activate/abc"
+    links = [
+        "https://www.workday.com/privacy",  # Workday, but not this employer, not an activation
+        "https://other.wd5.myworkdayjobs.com/External/activate/xyz",  # another employer
+        "https://acme.wd5.myworkdayjobs.com/External/unsubscribe",  # this one, not an activation
+        "http://acme.wd5.myworkdayjobs.com/External/activate/abc",  # not https
+        "https://evil.example/acme/activate/abc",  # not a Workday domain
+        "https://acme.wd5.myworkdayjobs.com.evil.example/activate/abc",  # lookalike host
+        good,
+    ]
+    assert verification_link(links, key) == good
+    assert verification_link(links[:-1], key) is None
+    assert verification_link([], key) is None
+    site_style = "https://wd5.myworkday.com/acme/activate?token=1"  # employer in the path
+    assert verification_link([site_style], key) == site_style

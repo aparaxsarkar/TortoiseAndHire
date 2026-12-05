@@ -124,6 +124,15 @@ class DraftRepository:
         ).all()
         return {job_id: dict(payload) for job_id, payload in rows}
 
+    def canonical_url(self, job_id: uuid.UUID, slug: str) -> str | None:
+        """The posting's own page on this source (for Workday, the job page the Apply is on)."""
+        return self.session.scalar(
+            select(SourcePosting.canonical_url)
+            .join(Source, Source.id == SourcePosting.source_id)
+            .where(Source.slug == slug, SourcePosting.job_id == job_id)
+            .limit(1)
+        )
+
     def forms_not_at(self, version: str) -> list[tuple[uuid.UUID, list[dict[str, Any]]]]:
         """Stored forms whose questions were classified by an older classifier."""
         rows = self.session.execute(

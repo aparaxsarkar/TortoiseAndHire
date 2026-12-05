@@ -10,6 +10,7 @@
     python -m scripts.apply --status        # attempts so far, by status; clean runs per ATS
     python -m scripts.apply --confirm       # capture the confirmation pages of forms you submitted
     python -m scripts.apply --flag JOB_ID   # a submitted job had a wrong field: not a clean run
+    python -m scripts.apply --workday-account JOB_ID   # Workday: this job's employer account
     python -m scripts.apply --skip JOB_ID [--reason "..."]   # closed, not applying: skip it
     python -m scripts.apply --lever --auto-submit   # (refused until Lever has 20 clean runs)
 
@@ -206,6 +207,59 @@ def run_lever(
     return 0
 
 
+def run_workday_account(
+    job_id: uuid.UUID, launcher: ChromeLauncher, private: Path
+) -> int:  # pragma: no cover - Chrome, the Keychain, the mailbox, the DB
+    """Open one Workday job's apply page in the dedicated browser and settle the account there
+    (roadmap 3.8b): sign in, or create the account and verify it from Workday's email. The tab
+    is left open - signed in for the wizard, or on whatever stopped it for me. Prints statuses
+    only: never the password, never the email."""
+    from app.db.repositories.drafts import DraftRepository
+    from app.db.session import session_scope
+    from app.keystore import Keychain
+    from app.services.workday_accounts import Status, WorkdayAccountService
+
+    settings = get_settings()
+    try:
+        loaded = load_profile(settings.private_dir)
+    except ProfileError as exc:
+        print(f"profile: NOT OK\n{exc}", file=sys.stderr)
+        return 1
+    with session_scope() as session:
+        url = DraftRepository(session).canonical_url(job_id, "workday")
+    if url is None:
+        print("apply: that job has no Workday posting", file=sys.stderr)
+        return 1
+    try:
+        started = launcher.start()
+    except ChromeError as exc:
+        print(f"apply: {exc}", file=sys.stderr)
+        return 1
+    print(f"Browser: {launcher.endpoint} - {'started' if started else 'already running'}")
+    with PlaywrightBrowser.connect(launcher.endpoint) as browser:
+        service = WorkdayAccountService(
+            Keychain(),
+            email=loaded.profile.personal.email,
+            mailbox=browser.workday_mailbox(),
+            shots=private / "apply" / "workday",
+        )
+        tab = browser.workday_session()
+        result = service.ensure(tab, url)
+    print(
+        f"account {result.key}: {result.status.value}"
+        + (f" ({result.reason})" if result.reason else "")
+    )
+    print("created now" if result.created else "no new account was made")
+    print(
+        "The tab is left open" + (" - signed in." if result.status is Status.READY else " for you.")
+    )
+    if result.status is not Status.READY:
+        MacNotifier().notify(
+            "TortoiseAndHire: a Workday account needs you", f"{result.key}: {result.reason}"
+        )
+    return 0 if result.status is Status.READY else 2
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the profile, the DB
     settings = get_settings()
     private = Path(settings.private_dir).expanduser()
@@ -238,6 +292,8 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
             return 1
         print("flagged: that run no longer counts as clean")
         return 0
+    if args.workday_account:
+        return run_workday_account(uuid.UUID(args.workday_account), launcher, private)
     if args.skip:
         from app.services.apply import ApplyError, ApplyService
 
@@ -354,6 +410,12 @@ def main() -> None:  # pragma: no cover - argument plumbing
     )
     parser.add_argument(
         "--flag", default=None, metavar="JOB_ID", help="a submitted job had a wrong field"
+    )
+    parser.add_argument(
+        "--workday-account",
+        default=None,
+        metavar="JOB_ID",
+        help="Workday: open this job's apply page and get signed in (creating the account)",
     )
     parser.add_argument(
         "--skip",
