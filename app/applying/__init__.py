@@ -18,7 +18,7 @@ from app.applying.driver import (
 )
 from app.applying.fill import fill_form
 from app.applying.mail import MailRow, MailUnavailable
-from app.applying.ports import Browser, FormPage, Mailbox, Notifier
+from app.applying.ports import Browser, FormPage, Mailbox, Notifier, SecretStore
 from app.applying.types import (
     AttemptStatus,
     FieldAudit,
@@ -47,6 +47,7 @@ __all__ = [
     "Notifier",
     "PageSignals",
     "PlanField",
+    "SecretStore",
     "can_move",
     "detect",
     "fill_form",

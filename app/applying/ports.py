@@ -80,6 +80,16 @@ class Mailbox(Protocol):
         """The text of one of those messages."""
 
 
+class SecretStore(Protocol):
+    """Where the passwords the worker makes live (3.8): the macOS Keychain, nowhere else."""
+
+    def set(self, account: str, secret: str) -> None: ...
+
+    def get(self, account: str) -> str | None: ...
+
+    def has(self, account: str) -> bool: ...
+
+
 class Notifier(Protocol):
     def notify(self, title: str, message: str) -> None:
         """Tell me something on the desktop (a notification and a sound). Best effort."""

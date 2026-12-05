@@ -24,6 +24,7 @@ TABLES = {
     "queue_skips",
     "judge_labels",
     "apply_attempts",
+    "workday_accounts",
 }
 
 

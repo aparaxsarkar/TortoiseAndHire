@@ -379,6 +379,15 @@ reader version read a form; `DraftService.fetch_forms` reads new forms, then
 `DraftRepository.stale_forms` - forms an older reader read (`READER_VERSIONS`), best-ranked
 first - so a reader that learns to see more of a page re-reads what it read short.
 
+### `keystore/` + `applying/workday` + `workday_accounts` (roadmap 3.8a)
+
+| Name | Behaviour |
+|---|---|
+| `keystore.Keychain` | the `SecretStore` port over macOS's `security`: `set` (the secret goes in over `security -i`'s stdin, `-U` replaces), `get` (None when missing), `has`, `delete`; an error carries the exit code, never the secret; quotes / backslashes / line breaks are refused. A leaf package (import-linter). Service name "TortoiseAndHire", account `<tenant>/<site>`. |
+| `applying.workday.account_key(url)` | `<tenant>/<site>` from a `myworkdayjobs.com` or `myworkdaysite.com` link; None for anything else. |
+| `applying.workday.generate_password()` | 24 random characters, at least two each of upper, lower, digits and `!#%*+-=?@^_` (nothing that needs quoting). |
+| `workday_accounts` / `WorkdayAccountRepository` | site + `pending` / `verified` / `failed` + a note; no password, no email. |
+
 ### `services/scheduled_apply` + `scripts/scheduled_apply` + `scripts/schedule` (roadmap 3.7)
 
 | Name | Behaviour |

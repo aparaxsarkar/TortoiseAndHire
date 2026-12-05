@@ -279,3 +279,19 @@ and any list that offers OPT / CPT keep the earlier answers. Drafted answers are
 **matter-of-fact**: curious about the company's work and sure of the fit, said plainly - no
 flattery, no deference, no performed modesty ("with humility about what they know that I do
 not" is the kind of line this rules out).
+
+## Addendum — 2026-12-05: Workday accounts (3.8)
+
+Said by me, 2026-12-05 (Workday needs one candidate account per employer site):
+- **The worker creates the accounts**, with my work email (the profile's) and a **random
+  password per site**, kept **only in the macOS Keychain** (service "TortoiseAndHire", account
+  `<tenant>/<site>`): never the repo, the database, a log, a model or a test. The database holds
+  only `workday_accounts` (the site and `pending` / `verified` / `failed`). I can read any
+  password in the Keychain app. "Sign in with Google" is never used.
+- **The verification email is read**, as the security code is (3.6): only mail from Workday's own
+  sender, only mail that arrived after the sign-up, only the one link that verifies the account;
+  nothing else in the mailbox is read, nothing is kept. Unreadable or unclear: the job pauses for me.
+- A tenant that shows a human check (Cloudflare "Just a moment", a CAPTCHA) pauses that job as any
+  check does (§4); nothing is solved or worked around.
+- **First pass: a pilot on 5 companies**, fill-and-stop, results shown to me before widening.
+  Workday earns auto-submit like the other three: 20 clean runs of its own.

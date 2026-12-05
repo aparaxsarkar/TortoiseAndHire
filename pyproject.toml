@@ -213,7 +213,7 @@ forbidden_modules = [
   "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
   "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",
   "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.llm", "app.drafting",
-  "app.review", "app.browser", "playwright",
+  "app.review", "app.browser", "app.keystore", "playwright",
 ]
 
 [[tool.importlinter.contracts]]
@@ -225,6 +225,17 @@ forbidden_modules = [
   "app.exports", "app.deduplication", "app.discovery", "app.core", "app.eligibility",
   "app.resume_choice", "app.fit", "app.packets", "app.llm", "app.review", "app.browser",
   "app.applying", "playwright", "httpx", "sqlalchemy",
+]
+
+[[tool.importlinter.contracts]]
+name = "keystore/ is a leaf: it talks to the macOS Keychain and imports nothing from the app (roadmap 3.8)"
+type = "forbidden"
+source_modules = ["app.keystore"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",
+  "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.llm", "app.drafting",
+  "app.review", "app.browser", "app.applying", "app.fillers", "playwright", "httpx", "sqlalchemy",
 ]
 
 [[tool.importlinter.contracts]]

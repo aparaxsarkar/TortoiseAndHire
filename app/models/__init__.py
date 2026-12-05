@@ -22,6 +22,7 @@ from app.models.queue_skip import QueueSkip
 from app.models.source import Source
 from app.models.source_posting import SourcePosting
 from app.models.target_scan import TargetScan
+from app.models.workday_account import WorkdayAccount
 
 __all__ = [
     "AnswerDraft",
@@ -42,4 +43,5 @@ __all__ = [
     "Source",
     "SourcePosting",
     "TargetScan",
+    "WorkdayAccount",
 ]
