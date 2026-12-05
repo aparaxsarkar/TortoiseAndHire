@@ -95,6 +95,9 @@ class WorkdayAccountService:
         if key is None:
             raise ValueError("not a Workday link")
         stage = session.open(url)
+        if stage is Stage.UNAVAILABLE:  # Workday is down: no fault, nothing to do, try later
+            session.close()
+            return AccountResult(key, Status.BLOCKED, "workday_unavailable")
         if stage is Stage.CHECK:
             return self._blocked(session, key, "human_check")
         if stage is Stage.SIGNED_IN:

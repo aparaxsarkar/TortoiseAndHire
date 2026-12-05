@@ -24,6 +24,7 @@ class Stage(StrEnum):
     SIGN_IN = "sign_in"  # the sign-in / create-account page
     SIGNED_IN = "signed_in"  # past it: the application wizard (a session was still good)
     CHECK = "check"  # a human check (Cloudflare "Just a moment", a CAPTCHA): mine
+    UNAVAILABLE = "unavailable"  # Workday's own maintenance page: nobody's fault, try later
     UNKNOWN = "unknown"  # something this code has not seen
 
 
@@ -38,6 +39,17 @@ class Result(StrEnum):
     RULES = "rules"  # the password broke the site's rules
     CHECK = "check"  # a human check
     UNKNOWN = "unknown"
+
+
+# Workday's maintenance page ("Workday is currently unavailable") lives on its own static host
+MAINTENANCE_HOST = "static.community.workday.com"
+
+
+def is_maintenance(url: str, title: str = "") -> bool:
+    """Is this Workday's own "we're down" page? (A closed job redirects elsewhere; this is the
+    whole service being away, usually a weekend window.)"""
+    host = (urlparse(url).hostname or "").lower()
+    return host == MAINTENANCE_HOST or "currently unavailable" in title.lower()
 
 
 _LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2})?$")

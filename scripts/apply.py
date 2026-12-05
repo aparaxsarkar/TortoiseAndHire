@@ -249,6 +249,9 @@ def run_workday_account(
         f"account {result.key}: {result.status.value}"
         + (f" ({result.reason})" if result.reason else "")
     )
+    if result.reason == "workday_unavailable":
+        print("Workday is down for maintenance (usually a weekend window): try again later.")
+        return 3
     print("created now" if result.created else "no new account was made")
     print(
         "The tab is left open" + (" - signed in." if result.status is Status.READY else " for you.")

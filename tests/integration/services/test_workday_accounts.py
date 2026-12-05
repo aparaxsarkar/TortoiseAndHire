@@ -323,3 +323,16 @@ def test_the_status_table_is_what_the_service_wrote(session_factory: SessionFact
     _service(secrets, session_factory)[0].ensure(_Tab(secrets, create=[Result.OK]), URL)
     with session_factory() as session:
         assert WorkdayAccountRepository(session).counts() == {"verified": 1}
+
+
+def test_workday_being_down_is_nobodys_fault_nothing_is_made_and_the_tab_is_closed(
+    session_factory: SessionFactory,
+) -> None:
+    secrets = _Secrets()
+    tab = _Tab(secrets, stage=Stage.UNAVAILABLE)
+    closed: list[bool] = []
+    tab.close = lambda: closed.append(True)  # type: ignore[method-assign]
+    result = _service(secrets, session_factory)[0].ensure(tab, URL)
+    assert result == AccountResult(KEY, Status.BLOCKED, "workday_unavailable", created=False)
+    assert closed == [True] and secrets.items == {} and tab.shots == 0
+    assert _status(session_factory) == (None, None)  # not recorded as a failure

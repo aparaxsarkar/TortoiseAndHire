@@ -24,7 +24,7 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page
 
 from app.applying.challenge import detect
-from app.applying.workday import Result, Stage
+from app.applying.workday import Result, Stage, is_maintenance
 from app.browser.playwright_browser import PlaywrightFormPage
 
 OPEN_WAIT = 45.0  # seconds for a job page to reach its sign-in page
@@ -63,8 +63,16 @@ class PlaywrightWorkdaySession:
         except Exception:
             return False
 
+    def _maintenance(self) -> bool:
+        try:
+            return is_maintenance(self._page.url, self._page.title())
+        except Exception:
+            return False
+
     def _stage(self) -> Stage | None:
         """Where the page is now, or None while it is still loading."""
+        if self._maintenance():
+            return Stage.UNAVAILABLE
         if self._check():
             return Stage.CHECK
         if self._shown("signInContent"):

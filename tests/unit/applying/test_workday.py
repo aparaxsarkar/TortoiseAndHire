@@ -74,3 +74,14 @@ def test_only_a_clear_activation_link_for_this_employer_is_chosen() -> None:
     assert verification_link([], key) is None
     site_style = "https://wd5.myworkday.com/acme/activate?token=1"  # employer in the path
     assert verification_link([site_style], key) == site_style
+
+
+def test_workdays_own_maintenance_page_is_recognised() -> None:
+    from app.applying.workday import is_maintenance
+
+    assert is_maintenance("https://static.community.workday.com/maintenance-page.html")
+    assert is_maintenance(
+        "https://acme.wd5.myworkdayjobs.com/x", "Workday is currently unavailable."
+    )
+    assert not is_maintenance("https://acme.wd5.myworkdayjobs.com/External/job/x", "Engineer")
+    assert not is_maintenance("https://www.acme.edu/", "Home - Acme University")  # a closed job
