@@ -64,6 +64,8 @@ def test_a_field_the_applicant_has_worked_in_is_not_a_new_challenge() -> None:
         "I have already worked in education, as a lecturer at Springfield College"
         in school.paragraphs[0]
     )
+    assert "Work in education is crucial, and it has to be done well." in school.paragraphs[0]
+    assert "critical" not in school.paragraphs[0]  # education is crucial, not critical
     assert past_sector("space", EXAMPLE) is None and past_sector("finance", EXAMPLE) is None
     assert past_sector("renewable energy", EXAMPLE) is not None
 
@@ -170,7 +172,9 @@ def test_every_variant_passes_the_wording_check_for_typical_blanks(
     slots: Slots, seed: int, track: Track
 ) -> None:
     letter = compose(slots, EXAMPLE, employer="Muon Space", track=track, seed=seed)
-    assert lint(letter, company="Muon Space", templated=True) == [], letter.body
+    assert lint(letter, company="Muon Space", templated=True, voice=EXAMPLE.voice) == [], (
+        letter.body
+    )
 
 
 def test_every_sentence_of_every_variant_exists_for_both_tracks() -> None:
@@ -237,6 +241,10 @@ def _broken(**changes: object) -> dict[str, object]:
         ({"fit": {"sde": ["{skills_sentence}"]}}, "fit.ml"),
         ({"fit": {"sde": ["no blank"], "ml": ["{skills_sentence}"]}}, "{skills_sentence}"),
         ({"past_sectors": [{"name": "x", "pattern": "(", "where": "y"}]}, "past_sectors"),
+        (
+            {"past_sectors": [{"name": "x", "pattern": "x", "where": "y", "matters": "{oops}"}]},
+            "may only use",
+        ),
     ],
 )
 def test_each_mistake_in_the_file_is_named(changes: dict[str, object], message: str) -> None:

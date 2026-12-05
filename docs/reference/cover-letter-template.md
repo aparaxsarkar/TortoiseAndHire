@@ -39,6 +39,8 @@ have their own sentences about the internship and projects to mention.
 version: "example.1"            # change it after editing; `make cover a=--redraft` redoes old letters
 past_sectors:                   # fields already worked in: the letter says so instead of "new challenge"
   - {name: energy, pattern: '\b(energy|oil|gas|power)\b', where: at Initech}
+  - {name: education, pattern: '\b(educat\w+|school\w*)\b', where: as a lecturer at Springfield College,
+     matters: "Work in {sector} is crucial, and it has to be done well."}  # its own line; default: "... is critical ..."
 domain_new:                     # a field where mistakes are costly, not yet worked in
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my
@@ -47,8 +49,7 @@ domain_new:                     # a field where mistakes are costly, not yet wor
 domain_same:                    # one already worked in ({past}, {where})
   - >-
     {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    Work in {sector} is critical, and it has to be done right the first time. I love working on
-    things that actually matter, and this is one of them.
+    {matters} I love working on things that actually matter, and this is one of them.
 everyday:                       # things people use every day
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my

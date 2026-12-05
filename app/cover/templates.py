@@ -69,6 +69,10 @@ class Slots:
     skills: tuple[str, ...] = ()  # tools in both the resume and the job text (chosen by code)
 
 
+# the sentence on why work in a field matters, unless the field has its own (`matters:`)
+MATTERS = "Work in {sector} is critical, and it has to be done right the first time."
+
+
 @dataclass(frozen=True)
 class PastSector:
     """A field the applicant has already worked in, and where."""
@@ -76,6 +80,7 @@ class PastSector:
     name: str
     pattern: re.Pattern[str]
     where: str  # "at Initech"
+    matters: str = MATTERS  # ("critical" fits space; education is "crucial")
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,14 @@ class TemplateSet:
     skills: tuple[str, ...]  # the sentence naming the shared tools
     close: tuple[str, ...]
 
+    @property
+    def voice(self) -> str:
+        """All of the applicant's own sentences: a word in them is theirs, not a stock word."""
+        parts = [*self.domain_new, *self.domain_same, *self.everyday, *self.tech, *self.skills]
+        parts += [*self.close, *(p.matters for p in self.past)]
+        parts += [text for texts in self.fit.values() for text in texts]
+        return "\n".join(parts)
+
 
 class TemplateError(ValueError):
     """The template file is missing or wrong; the message says what to fix."""
@@ -98,7 +111,7 @@ class TemplateError(ValueError):
 # the blanks each kind of sentence may use
 _ALLOWED: dict[str, frozenset[str]] = {
     "domain_new": frozenset({"employer", "hook", "sector"}),
-    "domain_same": frozenset({"employer", "hook", "sector", "past", "where"}),
+    "domain_same": frozenset({"employer", "hook", "sector", "past", "where", "matters"}),
     "everyday": frozenset({"employer", "hook"}),
     "tech": frozenset({"employer", "hook", "where_tech"}),
     "fit": frozenset({"skills_sentence"}),
@@ -107,7 +120,7 @@ _ALLOWED: dict[str, frozenset[str]] = {
 }
 _REQUIRED: dict[str, frozenset[str]] = {
     "domain_new": frozenset({"hook", "sector"}),
-    "domain_same": frozenset({"hook", "sector", "past"}),
+    "domain_same": frozenset({"hook", "past"}),
     "everyday": frozenset({"hook"}),
     "tech": frozenset({"hook"}),
     "fit": frozenset({"skills_sentence"}),
@@ -148,7 +161,10 @@ def parse_templates(data: object) -> TemplateSet:
     for item in data.get("past_sectors") or []:
         try:
             pattern = re.compile(str(item["pattern"]), re.I)
-            past.append(PastSector(str(item["name"]), pattern, str(item["where"])))
+            matters = str(item.get("matters") or MATTERS)
+            if {n for _, n, _, _ in string.Formatter().parse(matters) if n} - {"sector"}:
+                raise TemplateError("past_sectors: `matters` may only use {sector}")
+            past.append(PastSector(str(item["name"]), pattern, str(item["where"]), matters))
         except (KeyError, TypeError, re.error) as exc:
             raise TemplateError(f"past_sectors: each needs name, pattern, where ({exc})") from exc
     sections = {
@@ -194,7 +210,8 @@ past_sectors:
   - {name: energy, pattern: '\\b(energy|oil|gas|power|utilit\\w+|renewable\\w*|grid|solar)\\b',
      where: at Initech}
   - {name: education, pattern: '\\b(educat\\w+|edtech|school\\w*|teaching|universit\\w+)\\b',
-     where: as a lecturer at Springfield College}
+     where: as a lecturer at Springfield College,
+     matters: "Work in {sector} is crucial, and it has to be done well."}
 domain_new:
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my
@@ -208,12 +225,10 @@ domain_new:
 domain_same:
   - >-
     {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    Work in {sector} is critical, and it has to be done right the first time. I love working on
-    things that actually matter, and this is one of them.
+    {matters} I love working on things that actually matter, and this is one of them.
   - >-
-    Work in {sector} is critical, and it has to be done right the first time. I have already
-    worked in {past}, {where}, and I love working on things that actually matter. {employer}
-    {hook}, and I would like to be part of that.
+    {matters} I have already worked in {past}, {where}, and I love working on things that
+    actually matter. {employer} {hook}, and I would like to be part of that.
 everyday:
   - >-
     {employer} {hook}. I have already worked in energy and in education, and I am looking for my
@@ -287,11 +302,11 @@ def role_name(title: str) -> str:
     return " ".join(short.split()).strip(" ,-") or title
 
 
-def past_sector(sector: str, templates: TemplateSet) -> tuple[str, str] | None:
-    """(the field, where) if the sector is one the applicant has already worked in."""
+def past_sector(sector: str, templates: TemplateSet) -> PastSector | None:
+    """The field, if the sector is one the applicant has already worked in."""
     for item in templates.past:
         if item.pattern.search(sector):
-            return item.name, item.where
+            return item
     return None
 
 
@@ -306,7 +321,7 @@ def compose(
     employer = employer_name(employer)
     sector = slots.sector.strip().lower()
     where_tech = slots.product.strip() or employer
-    past: tuple[str, str] | None = None
+    past: PastSector | None = None
     if slots.family is Family.DOMAIN:
         past = past_sector(sector, templates)
         variants = templates.domain_same if past else templates.domain_new
@@ -318,8 +333,9 @@ def compose(
         employer=employer,
         hook=slots.hook.strip().rstrip("."),
         sector=sector,
-        past=past[0] if past else "",
-        where=past[1] if past else "",
+        past=past.name if past else "",
+        where=past.where if past else "",
+        matters=past.matters.format(sector=sector) if past else "",
         where_tech=where_tech,
     )
     chosen = slots.skills[:3]  # always three when the resume has them: two reads thin

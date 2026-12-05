@@ -295,7 +295,7 @@ class CoverLetterService:
                     letter,
                     company=employer,
                     posting=excerpt,
-                    voice=self._notes,
+                    voice=f"{self._notes}\n{self._templates.voice}",
                     aliases=aliases,
                     templated=True,
                 )
