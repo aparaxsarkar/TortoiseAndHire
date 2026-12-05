@@ -383,12 +383,13 @@ first - so a reader that learns to see more of a page re-reads what it read shor
 
 | Name | Behaviour |
 |---|---|
-| `cover.letter` | `Letter` (greeting + three paragraphs), `Header` (letterhead, date, role), `render_text` / `render_html`; the length ranges. Pure. |
-| `cover.style.lint(letter, company, posting, voice, aliases)` | the machine-writing check, returning instructions for a rewrite; a stock word the applicant uses in their own notes is allowed once. |
-| `cover.brief` | `Fact` (a sentence + the page + the page's own words), `CompanyBrief`, `facts_from(segments)` (keeps only cited https sentences). |
-| `cover.prompts` | `research_request` (Haiku + `web_search_20250305`, max 3), `write_request` (JSON schema), `check_request`, `parse_letter`, `parse_claims`, `ground_letter` (a claim's quote must be in the source it names; a number in no source is unsupported). |
-| `services.cover_letters.CoverLetterService` | `pending()` (ranked jobs with a cover letter box and no letter), `run(limit, redraft, retry_review, job_id)`: research (cached in `company_research` 30 days, 7 if thin) -> write -> lint -> fact-check -> up to `MAX_ROUNDS`=3 writes; stores `cover_letters` (`ok` / `review` / `failed`; never over a letter I wrote); `render` / `finished` add the letterhead from the profile. |
-| `llm` | `LLMRequest.tools`, `Citation` / `Segment` in the result, `Usage.web_searches` ($0.01 each, in `cost` and the cap `estimate`), `Purpose.RESEARCH` (Haiku) / `COVER` (Sonnet); a request with tools is never served from the text cache; the Anthropic adapter resumes `pause_turn`. |
+| `cover.templates` | the engine for the applicant's approved sentences with blanks: `TemplateSet` (`domain_new`, `domain_same`, `tech`, `fit` per `Track`, `skills`, `close`, `past`), `parse_templates` / `load_templates(private dir)` (validated: unknown or missing `{blank}` is named), `EXAMPLE` (a fictional applicant), `Slots`, `compose(slots, templates, employer, track, seed)` -> `Letter`; `track_for`, `past_sector`, `employer_name`, `role_name`. The real sentences are in the private folder, never in the repo. Pure. |
+| `cover.letter` | `Letter`, `Header`, `render_text` / `render_html`. |
+| `cover.style.lint(letter, company, posting, voice, aliases, templated)` | the wording check (dashes, stock words, contractions, "not just X but Y", documents, copying the posting, repeats, the company named); `templated=True` skips the rhythm and length rules that police free prose. |
+| `cover.brief` | `Fact` (a sentence + the page + the page's own words), `CompanyBrief`, `facts_from(segments)` (cited https sentences only). |
+| `cover.prompts` | `research_request` (Haiku + `web_search_20250305`, max 3), `fill_request` (Sonnet, JSON schema of the blanks, no resume / notes / name), `parse_slots`, `check_slots` (hook quote really in the evidence, the passage around it supports the hook, short plain blanks), `common_skills(resume, posting)`. |
+| `services.cover_letters.CoverLetterService` | `pending()` (ranked jobs with a cover letter box and no letter), `run(limit, redraft, retry_review, job_id)`: research (cached in `company_research`) -> fill -> check -> compose -> lint, up to `MAX_ROUNDS`=3; stores `cover_letters` (`ok` / `review` / `failed`; never over a letter I wrote); `render` / `finished` add the letterhead from the profile. |
+| `llm` | `LLMRequest.tools`, `Citation` / `Segment`, `Usage.web_searches` ($0.01 each, in `cost` and the cap `estimate`), `Purpose.RESEARCH` (Haiku) / `COVER` (Sonnet); tool requests are never served from the text cache; the Anthropic adapter resumes `pause_turn`. |
 
 ### `keystore/` + `applying/workday` + `workday_accounts` (roadmap 3.8a)
 

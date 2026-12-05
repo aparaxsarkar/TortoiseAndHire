@@ -19,7 +19,7 @@ it is [`docs/runbook.md`](docs/runbook.md); the code's shape is
 | Python | venv `~/.venvs/tortoiseandhire` (3.12, made by `uv`, **has no pip**). The system `python3` / `pip` are 3.9 — wrong. Reinstall: `uv pip install --python ~/.venvs/tortoiseandhire/bin/python --no-deps -e .` |
 | Database | Docker Compose service `postgres`, data in the named volume `tortoiseandhire_tortoiseandhire-postgres-data` (not in the repo). `docker compose exec -T postgres psql -U tortoiseandhire -d tortoiseandhire` |
 | Tests' database | always a `*_test` database, auto-created; tests can never touch the personal one |
-| Personal data | `~/.local/share/TortoiseAndHire-private/` (`profile.yml`, `resumes/`) — outside the repo. Moved out of `~/Documents` on 2026-12-04 because macOS blocks launchd jobs from reading it; `~/Documents/TortoiseAndHire-private` is a symlink to it. `make check-profile` validates it without printing values |
+| Personal data | `~/.local/share/TortoiseAndHire-private/` (`profile.yml`, `resumes/`, `cover-letter.yml`) — outside the repo. Moved out of `~/Documents` on 2026-12-04 because macOS blocks launchd jobs from reading it; `~/Documents/TortoiseAndHire-private` is a symlink to it. `make check-profile` validates it without printing values |
 | Scheduled discovery | launchd agent `com.tortoiseandhire.ingest`, every 4 h + at login; `make schedule-status`; logs in `~/Library/Logs/TortoiseAndHire/` |
 | Scheduled applying | launchd agent `com.tortoiseandhire.apply` (3.7), at the chosen hours, not at login; `make apply-schedule-install` / `-status` / `-check`; logs `apply-*.log` next to the discovery ones |
 | Secrets | `.env` (git-ignored — never commit it) |

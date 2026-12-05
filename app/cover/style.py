@@ -70,6 +70,7 @@ _WORD = re.compile(r"[a-z0-9']+")
 SHORT, LONG, TOO_LONG = 9, 18, 38  # words: a short sentence, a long one, too long to follow
 RUN = 7  # that many words in a row copied from the posting is an echo
 SENTENCES = ((2, 4), (3, 5), (2, 3))  # per paragraph
+TEMPLATED_WORDS = (80, 260)  # a letter made of approved sentences is short on purpose
 
 
 def _sentences(text: str) -> list[str]:
@@ -98,12 +99,17 @@ def lint(
     posting: str = "",
     voice: str = "",
     aliases: Sequence[str] = (),
+    templated: bool = False,
 ) -> list[str]:
     """What is wrong with the letter, as instructions. Empty: it passes.
 
     `voice` is the applicant's own notes: a stock word they use themselves ("genuinely") is
     their word, not a tell - allowed once in a letter, never twice. `aliases` are other names the
-    employer goes by (a posting under a program, whose title says "ProFound Therapeutics: ...")."""
+    employer goes by (a posting under a program, whose title says "ProFound Therapeutics: ...").
+
+    `templated`: the letter is the applicant's approved sentences with a few blanks filled
+    (`templates.compose`). The rules about wording stay - they are what the blanks can break -
+    but the ones about rhythm and length, which police free prose, are skipped."""
     found: list[str] = []
     text = letter.body
 
@@ -130,35 +136,45 @@ def lint(
         found.append("At most one parenthetical aside.")
 
     sentences = [s for p in letter.paragraphs for s in _sentences(p)]
-    lengths = [len(s.split()) for s in sentences]
-    if lengths:
-        if min(lengths) > SHORT:
-            found.append(f"Every sentence is long: include at least one of {SHORT} words or fewer.")
-        if max(lengths) < LONG:
-            found.append(f"Every sentence is short: include at least one of {LONG} words or more.")
-        if max(lengths) > TOO_LONG:
-            found.append(f"Split the sentence of {max(lengths)} words: none over {TOO_LONG}.")
-    if sum(_is_list_of_three(s) for s in sentences) > 2:
-        found.append("At most two lists of three things in the whole letter; vary the shape.")
-    starts = [s.split()[0].lower() if s.split() else "" for s in sentences]
-    if starts.count("i") > max(2, len(starts) * 0.4):
-        found.append("Too many sentences start with 'I': start some with the thing itself.")
-    if any(a == b == "i" for a, b in zip(starts, starts[1:], strict=False)):
-        found.append("Do not start two sentences in a row with 'I'.")
+    if not templated:
+        lengths = [len(s.split()) for s in sentences]
+        if lengths:
+            if min(lengths) > SHORT:
+                found.append(
+                    f"Every sentence is long: include at least one of {SHORT} words or fewer."
+                )
+            if max(lengths) < LONG:
+                found.append(
+                    f"Every sentence is short: include at least one of {LONG} words or more."
+                )
+            if max(lengths) > TOO_LONG:
+                found.append(f"Split the sentence of {max(lengths)} words: none over {TOO_LONG}.")
+        if sum(_is_list_of_three(s) for s in sentences) > 2:
+            found.append("At most two lists of three things in the whole letter; vary the shape.")
+        starts = [s.split()[0].lower() if s.split() else "" for s in sentences]
+        if starts.count("i") > max(2, len(starts) * 0.4):
+            found.append("Too many sentences start with 'I': start some with the thing itself.")
+        if any(a == b == "i" for a, b in zip(starts, starts[1:], strict=False)):
+            found.append("Do not start two sentences in a row with 'I'.")
     if any(_OPENER.match(s) for s in sentences):
         found.append(NO_OPENER)
 
-    for number, (paragraph, (low, high), (few, many)) in enumerate(
-        zip(letter.paragraphs, PARAGRAPH_WORDS, SENTENCES, strict=True), start=1
-    ):
-        n, count = len(paragraph.split()), len(_sentences(paragraph))
-        if not low <= n <= high:
-            found.append(f"Paragraph {number} is {n} words: make it {low} to {high}.")
-        if not few <= count <= many:
-            found.append(f"Paragraph {number} has {count} sentences: make it {few} to {many}.")
-    low, high = TOTAL_WORDS
-    if not low <= letter.words <= high:
-        found.append(f"The letter is {letter.words} words: make it {low} to {high}.")
+    if templated:
+        low, high = TEMPLATED_WORDS
+        if not low <= letter.words <= high:
+            found.append(f"The letter is {letter.words} words: make it {low} to {high}.")
+    else:
+        for number, (paragraph, (low, high), (few, many)) in enumerate(
+            zip(letter.paragraphs, PARAGRAPH_WORDS, SENTENCES, strict=True), start=1
+        ):
+            n, count = len(paragraph.split()), len(_sentences(paragraph))
+            if not low <= n <= high:
+                found.append(f"Paragraph {number} is {n} words: make it {low} to {high}.")
+            if not few <= count <= many:
+                found.append(f"Paragraph {number} has {count} sentences: make it {few} to {many}.")
+        low, high = TOTAL_WORDS
+        if not low <= letter.words <= high:
+            found.append(f"The letter is {letter.words} words: make it {low} to {high}.")
     if company and not _names(letter.paragraphs[0], [company, *aliases]):
         wanted = " or ".join(dict.fromkeys([company, *aliases]))
         found.append(f"Paragraph 1 must name {wanted}.")

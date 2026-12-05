@@ -8,12 +8,14 @@
     python -m scripts.cover --read            # print every usable stored letter; no AI
     python -m scripts.cover --redraft         # redo letters made under an older prompt
     python -m scripts.cover --retry-review    # try again the letters that did not pass
+    python -m scripts.cover --init-template   # start your private cover-letter.yml (an example)
 
-Per job, best-ranked first: the company is looked up on the web (once per company), the letter
-is written from the resume chosen for the job (contact header removed) and your notes, checked by
-code for the tells of machine-made writing, fact-checked with every quote verified in code, and
-rewritten up to twice with exactly what was wrong. Your name and contact details are never sent:
-the letterhead and sign-off are added here, on the laptop.
+The letter is your own sentences with blanks, kept in your private folder (`cover-letter.yml`,
+next to `profile.yml`: it says where you have worked, so it is never in the repo). Per job,
+best-ranked first: the company is looked up on the web (once per company) and the model fills only
+the blanks - what the company does, the sector, why mistakes in that field matter, a product -
+each checked in code. Your resume, notes, name and contact details are never sent: the
+letterhead and sign-off are added here, on the laptop.
 
 Prints counts and costs; the letters themselves only with --show / --read (they are for you to
 read, not for logs). The spend stops at the AI client's own daily and monthly caps.
@@ -28,6 +30,7 @@ import uuid
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.cover.templates import EXAMPLE_YAML, TEMPLATE_FILE, TemplateError, load_templates
 from app.llm import MissingAPIKeyError
 from app.profile import ProfileError, load_profile
 from app.profile.resume_text import area_resumes, load_notes
@@ -57,6 +60,20 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
     except ProfileError as exc:
         print(f"profile: NOT OK\n{exc}", file=sys.stderr)
         return 1
+    if args.init_template:
+        target = loaded.base_dir / TEMPLATE_FILE
+        if target.exists():
+            print(f"{target} already exists: not overwritten", file=sys.stderr)
+            return 1
+        target.write_text(EXAMPLE_YAML, encoding="utf-8")
+        target.chmod(0o600)
+        print(f"wrote {target}: a fictional example. Replace it with your own experience.")
+        return 0
+    try:
+        templates = load_templates(loaded.base_dir)
+    except TemplateError as exc:
+        print(f"cover: {exc}", file=sys.stderr)
+        return 1
     client = None
     if not (args.plan or args.read):
         try:
@@ -65,7 +82,9 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
             print(f"cover: {exc}", file=sys.stderr)
             return 1
     try:
-        service = CoverLetterService(area_resumes(loaded), client, notes=load_notes(loaded))
+        service = CoverLetterService(
+            area_resumes(loaded), client, templates, notes=load_notes(loaded)
+        )
     except ValueError as exc:  # notes that failed the contact check
         print(f"cover: {exc}", file=sys.stderr)
         return 1
@@ -104,6 +123,9 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--plan", action="store_true", help="what needs a letter; no AI")
     parser.add_argument("--show", action="store_true", help="print this run's letters")
     parser.add_argument("--read", action="store_true", help="print every usable letter; no AI")
+    parser.add_argument(
+        "--init-template", action="store_true", help="create cover-letter.yml from the example"
+    )
     parser.add_argument("--redraft", action="store_true", help="redo letters under an old prompt")
     parser.add_argument(
         "--retry-review", action="store_true", help="try again the letters that did not pass"

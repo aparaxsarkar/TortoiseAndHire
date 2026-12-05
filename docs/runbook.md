@@ -453,14 +453,18 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   email - mine to sort out, a link it couldn't find): you get a notification. A password Workday
   refuses is never replaced. Read a password in the Keychain app (search "TortoiseAndHire").
 - **Cover letters** (roadmap 3.9) — `make cover` writes a cover letter for the best-ranked jobs whose
-  form has a cover letter box (3 by default; `a="--limit 20"`, `a="--job JOB_ID"`): it looks the
-  company up on the web once, writes the greeting and three paragraphs from your resume (contact
-  header removed) and your notes, checks the writing and every claim, and rewrites up to twice. It
-  prints counts and costs (about 5-10 cents a letter); `a=--show` prints this run's finished
-  letters (with your letterhead, added here on the laptop) for you to read, `a=--read` every usable
-  letter, `a=--plan` what still needs one (no AI), `a=--redraft` redoes letters written under an
-  older prompt, `a=--retry-review` tries again the ones that did not pass. A letter that fails its
-  checks is kept as `review` and is never sent. The template, the voice and the checks:
+  form has a cover letter box (3 by default; `a="--limit 20"`, `a="--job JOB_ID"`). The letter is
+  your own approved sentences with blanks, in **`cover-letter.yml` in your private folder** (it says
+  where you have worked, so it is never in the repo; `a=--init-template` starts one from a fictional
+  example, and the file is checked when it is read). The model fills a few short blanks (what the
+  company does, the sector, why mistakes in that field matter, a product) after a web search about
+  the company, and never sees your resume, notes, name or contact details. Code checks every blank and
+  the finished letter, asking again with what was wrong (up to three tries); one that still fails is
+  kept as `review` and is never sent. About 2-3 cents a letter. `a=--show` prints this run's
+  finished letters (with your letterhead, added here on the laptop) for you to read, `a=--read`
+  every usable letter, `a=--plan` what still needs one (no AI), `a=--redraft` redoes letters written
+  under an older version (change `version` in your file after editing it), `a=--retry-review` tries
+  again the ones that did not pass. The template, the voice and the checks:
   `docs/reference/cover-letter-template.md`. Not yet wired into the forms (3.9b).
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`

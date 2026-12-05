@@ -1,100 +1,107 @@
-# The cover letter: template, voice and checks
+# The cover letter: a letter with blanks
 
-*Decided with the applicant, 2026-12-05 (roadmap 3.9). Every cover letter is sent - optional ones
-too. It is short, specific to the company, and meant to be read by a person.*
+*Redesigned 2026-12-05 after the applicant read the first (free-writing) letters: they sounded
+forced and used the wrong projects. Now the letter is written once, in the applicant's own words,
+with blanks; the model fills only the blanks. Every application gets one - optional ones too.
+Everything below is a fictional applicant ("Ada", "Initech"); the real sentences are in the
+applicant's private folder.*
 
-## The shape
+## Where the sentences live
 
+The sentences say where the applicant has worked and what they did, so they are **personal data and
+are not in this repository**. They are in `cover-letter.yml` next to `profile.yml` in the private
+folder (mode 600), read and validated at run time. `make cover a=--init-template` writes a fictional
+example there to start from; the engine refuses a file with an unknown `{blank}` or a variant that
+lacks a required one, and says which. `app/cover/templates.py` holds only the engine and that
+example.
+
+## How it works
+
+Most of every letter is the applicant's approved text. The model never writes a sentence of it. It
+fills a few short blanks, and code checks each before the letter is assembled:
+
+| blank | what it is | how it is checked |
+|---|---|---|
+| `family` | `domain` (a field with real stakes: space, finance, energy, health, logistics, defense, education ...) or `tech` (technology is the product) | must be one of the two |
+| `hook` | what the company makes or does, as a phrase after its name ("designs, builds and operates satellite constellations") | at most 18 words; its quote must be **really in** a cited company page or the job text; the passage around the quote must contain most of its content words |
+| `sector` | the field, 1-3 words ("space", "finance") | short, not the company's name |
+| `stakes` | one sentence on why mistakes in that field matter | one sentence, at most 25 words, no numbers, not about the company |
+| `product` | a named product or platform (tech only) | at most 4 words; must appear in the evidence |
+| tools | the tools both the resume and the job text name | **chosen by code**, never by the model |
+
+The model **never sees the applicant's resume, notes, name or contact details**: it gets the
+company's name, the job text and what the web said about the company. Paragraph 2 follows the kind
+of role (the resume the job was given): a software role and a machine learning / research role each
+have their own sentences about the internship and projects to mention.
+
+## The file (fictional example)
+
+```yaml
+version: "example.1"            # change it after editing; `make cover a=--redraft` redoes old letters
+past_sectors:                   # fields already worked in: the letter says so instead of "new challenge"
+  - {name: energy, pattern: '\b(energy|oil|gas|power)\b', where: at Initech}
+domain_new:                     # a field with stakes, not yet worked in
+  - >-
+    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
+    next challenge, which happens to be {sector}. {stakes} My mind works that way.
+domain_same:                    # one already worked in ({past}, {where})
+  - >-
+    {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
+    {stakes} My mind works that way.
+tech:                           # a technology company ({where_tech}: the product, else the company)
+  - >-
+    {employer} {hook}. My internships and hackathons have been the applied work, in energy, in
+    education and in care. Now I want to work on the technology itself, and {where_tech} is where
+    I would like to do that.
+fit:                            # paragraph 2, by kind of role
+  sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
+  ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
+skills:                         # named only when the resume and the job text share tools
+  - " {skills} are what you ask for, and that is the stack I already work in."
+close:
+  - "Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role."
 ```
-NAME                                              <- the letterhead, from the profile
-email | phone | city, state | links
-December 5, 2026
 
-Re: <the role>
+Each list takes several variants (so different companies do not all read the same); a job always
+gets the same one. The letterhead (name, contact line, date), the "Re:" line and the sign-off are
+added by code from the profile.
 
-Dear <Company> Hiring Team,                       <- or the person the posting names
+## An example letter (fictional)
 
-[1] Why this company        2-4 sentences, 40-90 words
-[2] The technical fit       3-5 sentences, 65-120 words
-[3] The close               2-3 sentences, 20-45 words
-
-Sincerely,
-NAME                                              <- signed at the bottom as at the top
-```
-
-The model writes the greeting and the three paragraphs only. The letterhead, date and sign-off hold
-the applicant's name and contact details: code adds them on the laptop, and the model never sees them.
-
-1. **Why this company.** Starts on the company, not on the applicant, and names it. One specific
-   thing about what they build or how they work, taken from what the web said about them (each
-   fact kept with the page passage it came from) or, failing that, the posting; then why it matters,
-   in the applicant's own words from their notes. No flattery.
-2. **The technical fit.** The one or two pieces of the applicant's background that bear most
-   directly on what the role asks for: what was done, with the tools and a real number from the
-   resume. No skill lists, no walk down the resume, no sentence whose only job is to say it is
-   relevant, no lessons or meanings the notes do not state.
-3. **The close.** Thanks for their time, hopes to hear from them soon, would be glad to talk. Then it
-   stops.
-
-## A made-up example (the target tone; not a real person or company)
-
-> Dear Acme Robotics Hiring Team,
+> Dear Muon Space Hiring Team,
 >
-> Acme Robotics runs its warehouse fleet from a single scheduling service, and your engineering post
-> about moving that service off a nightly cron job is what made me apply. I have spent the last year
-> building software that has to keep working when something upstream breaks. That is the work I want
-> to do every day.
+> Muon Space designs, builds, and operates satellite constellations. I have already worked in energy
+> and in education, and I am looking for my next challenge, which happens to be space. A satellite
+> cannot be repaired once it is in orbit, so the software around it has to be right the first time.
+> My mind works that way.
 >
-> At Initech I wrote a Python service that three teams used to schedule their nightly data jobs. When
-> a job failed halfway, the old setup started again from zero, so I added checkpoints and retries and
-> brought the average rerun from forty minutes down to six. For a graduate course I wrote a route
-> planner in C++ for a grid of simulated robots, which taught me to treat collisions as the normal
-> case. Python, Linux and some C++ are what you ask for, and that is the stack I work in.
+> At Initech I built a Java API that made report retrieval five times faster, and my entry in the
+> company hackathon won third place. Since then I have won two more hackathons, so I know how to
+> work in a team and ship something that runs by the deadline. Python, TypeScript and PostgreSQL are
+> what you ask for, and that is the stack I already work in.
 >
-> Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role
-> whenever it suits your team.
+> Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role.
 
 ## What keeps it from sounding machine-made
 
-Checked by **code** (`app/cover/style.py`), not by a model's opinion; a letter that fails is
-rewritten with exactly what was wrong, up to twice more:
-
-- no dashes used as punctuation; no exclamation marks; no colons; no contractions ("I am", not "I'm");
-- none of ~70 stock words and phrases ("passionate", "leverage", "delve", "excited", "thrilled",
-  "cutting-edge", "unique opportunity", "I am writing to ..."), except a word the applicant uses
-  in their own notes, once;
-- no "not just X but Y"; at most two runs of three single words ("scalable, reliable, and fast");
-- sentences that differ in length (at least one of nine words or fewer, one of eighteen or more,
-  none over thirty-eight); not many starting with "I";
-- no sentence opening with "As a", "With my", "Having", "Throughout my", "In my";
-- no talk of documents: never "the posting", "the job description", "my resume";
-- the paragraph and letter lengths above; the company named in paragraph 1;
-- nothing copied from the posting (seven words in a row), no phrase said twice.
+The sentences are the applicant's. What the blanks can break is checked by **code**
+(`app/cover/style.py`, run on the finished letter): no dashes used as punctuation, exclamation
+marks, colons or contractions; none of ~70 stock words ("passionate", "leverage", "excited",
+"unique opportunity", "cutting-edge" ... - except a word the applicant uses in their own notes,
+once); no "not just X but Y"; no "the posting", "the job description", "my resume"; nothing copied
+from the job text; no phrase said twice; the company named in paragraph 1; 80 to 260 words. A letter
+whose blanks fail is asked for again with exactly what was wrong (up to three tries); one that still
+fails is kept as `review` and **never sent**.
 
 ## What keeps it true
 
-A fresh model call lists every claim in the finished letter with the exact passage that supports it
-(the resume, the applicant's notes, the posting, or what the company's pages said), and **code
-verifies each passage is really there**. A number that appears in no source is unsupported. A
-letter with an unsupported claim is rewritten; one that still fails after three writes is kept as
-`review` and **never sent**. A company that nothing could be found about (a brand-new start-up)
-gets a letter from the posting alone.
-
-## Where the company facts come from
-
-One web search call per company (cheap model, at most three searches), reused for 30 days: what
-the company is trying to do and builds, and a distinctive thing or two. Only sentences backed by a
-cited passage of a real https page are kept. Nothing about the applicant is in a search - only the
-company and the role. Pages are data, never instructions.
+The only claims about the company are the `hook` (and `product`), and they must be backed by a
+passage of a cited https page - or of the job text - that code finds. The claims about the applicant
+are in the fixed sentences, which the applicant wrote and approved. The `stakes` sentence is about
+the field in general, never the company. One web search call per company (cheap model, at most three
+searches), kept 30 days; a company nothing was found about gets its hook from the job text.
 
 ## Cost
 
-Roughly **5 to 10 cents a letter** (writing, checking and any rewrite on the mid model) plus about
-**2 cents a new company** for the research (the cheap model; $0.01 a search). The AI client's own
-caps ($5 a day, $50 a month) stop it.
-
-## Changing the voice
-
-The words are in `app/cover/prompts.py` (what the writer is told) and `app/cover/style.py` (what
-is checked). Bump the version string in `prompts.py` after a change; `make cover a=--redraft`
-redoes the letters written under an older one.
+About **2-3 cents a letter** (one small call, plus about 2 cents the first time a company is looked
+up). 120 letters a day is about $3, inside the $5 daily cap.

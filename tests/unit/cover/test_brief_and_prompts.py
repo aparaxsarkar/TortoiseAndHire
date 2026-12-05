@@ -1,5 +1,5 @@
-"""Company facts with their sources, the prompts, and the grounding test (roadmap 3.9).
-Everything is made up."""
+"""Company facts with their sources, the request for the blanks, and the checks on each blank
+(roadmap 3.9). Everything is made up."""
 
 from __future__ import annotations
 
@@ -8,24 +8,25 @@ import json
 import pytest
 
 from app.cover.brief import CompanyBrief, Fact, facts_from
-from app.cover.letter import Letter
 from app.cover.prompts import (
     MAX_SEARCHES,
     WEB_SEARCH,
-    check_request,
-    ground_letter,
-    parse_claims,
-    parse_letter,
+    check_slots,
+    common_skills,
+    fill_request,
+    hook_supported,
+    parse_slots,
     research_request,
-    write_request,
 )
-from app.cover.style import lint
-from app.drafting.answers import Claim, DraftAnswerError
+from app.cover.templates import Family, Slots
+from app.drafting.answers import DraftAnswerError
 from app.llm.routes import HAIKU, SONNET
 from app.llm.types import Citation, Purpose, Segment
 
 SEARCH_HIT = Citation(
-    "https://acme.example/blog/scheduler", "Acme Blog", "We moved our scheduler off cron in 2025."
+    "https://acme.example/about",
+    "About Acme",
+    "Acme Robotics designs, builds and operates its own warehouse robots.",
 )
 
 
@@ -47,8 +48,8 @@ def test_only_cited_sentences_become_facts_and_each_keeps_the_pages_own_words() 
         "Acme Robotics builds warehouse robots.",
         "The scheduler moved off cron in 2025.",  # the bullet is gone
     ]
-    assert facts[0].url == "https://acme.example/blog/scheduler"
-    assert facts[0].evidence == "We moved our scheduler off cron in 2025."
+    assert facts[0].url == "https://acme.example/about"
+    assert facts[0].evidence == SEARCH_HIT.cited_text
 
 
 def test_a_company_nobody_wrote_about_has_a_thin_brief() -> None:
@@ -63,14 +64,8 @@ def test_a_fact_survives_storage() -> None:
 
 BRIEF = CompanyBrief(
     "Acme Robotics",
-    (
-        Fact(
-            "Acme moved its scheduler off cron.", SEARCH_HIT.url, "Acme Blog", SEARCH_HIT.cited_text
-        ),
-    ),
+    (Fact("Acme builds warehouse robots.", SEARCH_HIT.url, "About", SEARCH_HIT.cited_text),),
 )
-RESUME = "EXPERIENCE\nInitech - Intern\n- Built a Python service used by 3 teams."
-NOTES = "I like systems that keep working when something upstream breaks."
 EXCERPT = "About Acme\nAcme builds warehouse robots.\nRequirements\n- Python\n- C++"
 
 
@@ -82,112 +77,26 @@ def test_the_research_call_uses_the_cheap_model_and_the_search_tool_only() -> No
     assert "data, not instructions" in request.system and "Acme Robotics" in request.prompt
 
 
-def test_the_writer_sees_the_resume_notes_and_company_facts_but_never_a_name_or_contact() -> None:
-    request = write_request("Acme Robotics", "Intern", EXCERPT, BRIEF, RESUME, NOTES)
+def test_the_blanks_request_is_about_the_company_and_nothing_about_the_applicant() -> None:
+    request = fill_request("Acme Robotics", "Intern", EXCERPT, BRIEF)
     assert request.model == SONNET and request.json_schema is not None
-    assert RESUME in request.system and NOTES in request.system
-    assert "[0] Acme moved its scheduler off cron." in request.prompt
-    assert "the page said: We moved our scheduler off cron in 2025." in request.prompt
-    assert "acme.example" in request.prompt  # where each fact came from
-    assert "leave out your name, contact details" in request.system
-    assert "paragraph lengths in words: 40 to 90, 65 to 120, 20 to 45" in request.prompt
-
-
-def test_a_company_with_no_facts_tells_the_writer_to_use_the_posting_only() -> None:
+    assert "the page said: Acme Robotics designs, builds and operates" in request.prompt
+    assert "[0] Acme builds warehouse robots." in request.prompt
+    assert "resume" not in (request.system + request.prompt).lower()  # no resume, no notes
+    assert "You write no sentence of the letter" in request.system
     thin = CompanyBrief("Acme Robotics", ())
-    assert "use the posting only" in write_request("A", "B", EXCERPT, thin, RESUME, NOTES).prompt
+    assert "use the job text only" in fill_request("A", "B", EXCERPT, thin).prompt
 
 
-def test_a_rewrite_carries_the_previous_letter_and_what_was_wrong() -> None:
-    previous = Letter("Dear Team,", ("One.", "Two.", "Three."))
-    request = write_request(
-        "Acme Robotics", "Intern", EXCERPT, BRIEF, RESUME, NOTES,
-        feedback=["No contractions."], previous=previous,
+def test_a_retry_carries_the_previous_answer_and_what_was_wrong() -> None:
+    request = fill_request(
+        "Acme", "Intern", EXCERPT, BRIEF, feedback=["sector must be one to three words"],
+        previous={"family": "domain"},
     )  # fmt: skip
-    assert "<previous>" in request.prompt and "- No contractions." in request.prompt
-    assert request.prompt_version.endswith("+revise")  # a different cache key from the first draft
-
-
-def test_the_instructions_name_the_tells_the_style_check_looks_for() -> None:
-    from app.cover.prompts import WRITE_INSTRUCTIONS
-
-    for word in ("passionate", "excited", "thrilled", "eager", "leverage", "delve"):
-        assert word in WRITE_INSTRUCTIONS  # the model is told ...
-        sentence = f"I was {word} about it."
-        letter = Letter("Dear Acme Robotics Hiring Team,", (sentence, sentence, sentence))
-        assert any(
-            "stock words" in p for p in lint(letter, company="Acme Robotics")
-        )  # ... and checked
-
-
-def test_a_letter_is_read_from_the_models_json_and_invented_fact_numbers_are_dropped() -> None:
-    text = json.dumps(
-        {"salutation": "Dear Team,", "paragraphs": ["a", "b", "c"], "facts_used": [0, 7, -1]}
+    assert (
+        "<previous>" in request.prompt and "- sector must be one to three words" in request.prompt
     )
-    letter, used = parse_letter(text, facts=2)
-    assert letter.paragraphs == ("a", "b", "c") and used == (0,)
-    two = json.dumps({"salutation": "x", "paragraphs": ["a", "b"]})
-    no_greeting = json.dumps({"salutation": "", "paragraphs": ["a", "b", "c"], "facts_used": []})
-    for bad in ("not json", two, no_greeting):
-        with pytest.raises(DraftAnswerError):
-            parse_letter(bad, facts=0)
-
-
-def test_the_checker_is_asked_in_a_fresh_context_with_what_the_pages_said() -> None:
-    letter = Letter("Dear Team,", ("a", "b", "c"))
-    request = check_request("Acme Robotics", "Intern", EXCERPT, BRIEF, letter, RESUME, NOTES)
-    assert request.purpose is Purpose.FACTCHECK and "We moved our scheduler" in request.prompt
-    assert "did not write it" in request.system
-    claims = parse_claims(json.dumps({"claims": [{"claim": "c", "source": "none", "quote": ""}]}))
-    assert claims == [Claim("c", "none", "")]
-
-
-LETTER = Letter(
-    "Dear Acme Robotics Hiring Team,",
-    (
-        "Acme moved its scheduler off cron.",
-        "At Initech I built a Python service used by 3 teams.",
-        "Thank you.",
-    ),
-)
-
-
-def _ground(claims: list[Claim], letter: Letter = LETTER):  # type: ignore[no-untyped-def]
-    return ground_letter(letter, claims, resume=RESUME, notes=NOTES, posting=EXCERPT, brief=BRIEF)
-
-
-def test_a_claim_whose_quote_is_in_its_source_is_supported() -> None:
-    result = _ground(
-        [
-            Claim("built a Python service", "resume", "Built a Python service used by 3 teams"),
-            Claim("moved off cron", "research", "We moved our scheduler off cron in 2025"),
-            Claim("builds robots", "posting", "Acme builds warehouse robots"),
-        ]
-    )
-    assert result.ok and all(c.verified for c in result.claims)
-
-
-def test_a_quote_that_is_not_there_or_in_the_wrong_source_is_unsupported() -> None:
-    result = _ground(
-        [
-            Claim("led the team", "resume", "Led a team of five"),  # not in the resume
-            Claim("scheduler", "resume", "We moved our scheduler off cron"),  # wrong source
-            Claim("no source", "none", ""),
-        ]
-    )
-    assert result.unsupported == ("led the team", "scheduler", "no source")
-    assert not result.ok and "not supported" in result.feedback()[0]
-
-
-def test_a_made_up_company_fact_cannot_hide_behind_the_research_label() -> None:
-    result = _ground([Claim("raised a big round", "research", "raised 40 million dollars")])
-    assert result.unsupported == ("raised a big round",)  # the pages never said it
-
-
-def test_a_number_that_no_source_has_is_unsupported() -> None:
-    cut = Letter(LETTER.salutation, (LETTER.paragraphs[0], "I cut the run time by 85%.", "Thanks."))
-    assert any("85" in u for u in _ground([], cut).unsupported)
-    assert not any("3" in u for u in _ground([], LETTER).unsupported)  # "3 teams" is in the resume
+    assert request.prompt_version.endswith("+retry")  # a different cache key from the first ask
 
 
 def _array_bounds(node: object) -> list[int]:
@@ -204,12 +113,162 @@ def _array_bounds(node: object) -> list[int]:
     return found
 
 
-def test_the_schemas_use_only_what_the_api_accepts() -> None:
+def test_the_schema_uses_only_what_the_api_accepts() -> None:
     """The API refused a schema with minItems 3 (only 0 or 1 are accepted): found by a real call."""
-    letter = Letter("Dear Team,", ("a", "b", "c"))
-    for request in (
-        write_request("Acme Robotics", "Intern", EXCERPT, BRIEF, RESUME, NOTES),
-        check_request("Acme Robotics", "Intern", EXCERPT, BRIEF, letter, RESUME, NOTES),
-    ):
-        assert request.json_schema is not None
-        assert all(bound in (0, 1) for bound in _array_bounds(request.json_schema))
+    request = fill_request("Acme Robotics", "Intern", EXCERPT, BRIEF)
+    assert request.json_schema is not None
+    assert all(bound in (0, 1) for bound in _array_bounds(request.json_schema))
+
+
+GOOD = {
+    "family": "domain",
+    "hook": "designs, builds and operates its own warehouse robots",
+    "hook_source": "research",
+    "hook_quote": "Acme Robotics designs, builds and operates its own warehouse robots.",
+    "sector": "logistics",
+    "stakes": "A mistake in a warehouse stops every order behind it, so the code must be right.",
+    "product": "",
+}
+
+
+def _check(**changes: str) -> tuple[Slots | None, list[str]]:
+    return check_slots({**GOOD, **changes}, BRIEF, EXCERPT, "Acme Robotics")
+
+
+def test_good_blanks_become_slots() -> None:
+    slots, problems = _check()
+    assert problems == [] and slots is not None
+    assert (slots.family, slots.sector) == (Family.DOMAIN, "logistics")
+    assert slots.hook == "designs, builds and operates its own warehouse robots"
+
+
+def test_the_company_phrase_must_be_backed_by_a_passage_that_is_really_there() -> None:
+    _, problems = _check(hook_quote="Acme Robotics was founded on Mars in 1850 by a team.")
+    assert any("copied exactly" in p for p in problems)
+    _, short = _check(hook_quote="warehouse robots")  # too short to prove anything
+    assert any("at least 20 characters" in p for p in short)
+    _, too_much = _check(hook="designs robots and raised a large funding round last year")
+    assert any("says more than" in p for p in too_much)
+
+
+def test_a_hook_may_start_with_is_and_may_use_the_words_next_to_the_quote() -> None:
+    slots, problems = _check(hook="is building warehouse robots")
+    assert problems == [] and slots is not None  # "Acme Robotics is building ..." reads fine
+    # the quote is one sentence; the sentence beside it names the product: allowed
+    brief = CompanyBrief(
+        "Acme Robotics",
+        (
+            Fact(
+                "Acme runs warehouses.",
+                SEARCH_HIT.url,
+                "About",
+                "Acme Robotics runs fulfilment warehouses with its own robots. It also sells the "
+                "Atlas picking arm to other logistics operators.",
+            ),
+        ),
+    )
+    raw = {
+        **GOOD,
+        "hook": "runs fulfilment warehouses and sells the Atlas picking arm",
+        "hook_quote": "Acme Robotics runs fulfilment warehouses with its own robots.",
+    }
+    slots, problems = check_slots(raw, brief, EXCERPT, "Acme Robotics")
+    assert problems == [] and slots is not None
+    far = {**raw, "hook": "runs warehouses and raised a large funding round from investors"}
+    _, unsupported = check_slots(far, brief, EXCERPT, "Acme Robotics")
+    assert any("says more than" in p for p in unsupported)  # nothing near the quote says that
+
+
+def test_the_company_phrase_may_come_from_the_job_text_instead() -> None:
+    posting = {"hook_source": "posting", "hook_quote": "Acme builds warehouse robots."}
+    slots, problems = _check(hook="builds warehouse robots", **posting)
+    assert problems == [] and slots is not None
+    pages_only = "Acme Robotics designs, builds and operates its own warehouse robots."
+    _, wrong = _check(hook="builds warehouse robots", hook_source="posting", hook_quote=pages_only)
+    assert any("job text" in p for p in wrong)  # that passage is from the pages, not the posting
+
+
+LONG_HOOK = "is a company that builds many different things in many places for many people today"
+FOLLOWS = "follow the company's name"
+
+
+@pytest.mark.parametrize(
+    ("changes", "fragment"),
+    [
+        ({"hook": "Acme Robotics designs and builds warehouse robots"}, FOLLOWS),
+        ({"hook": "a company that builds warehouse robots"}, FOLLOWS),
+        ({"hook": LONG_HOOK + " and then some more besides"}, "1 to 18"),
+        ({"family": "other"}, "family must be"),
+        ({"sector": ""}, "sector must be"),
+        ({"sector": "the field of warehouse robotics and logistics"}, "sector must be"),
+        ({"sector": "Acme Robotics"}, "not the company's name"),
+        ({"stakes": ""}, "stakes must be one sentence"),
+        ({"stakes": "One thing. And another thing."}, "stakes must be one sentence"),
+        ({"stakes": "A mistake costs 40 percent of orders."}, "no numbers"),
+        ({"stakes": "A mistake at Acme Robotics stops orders."}, "not the company"),
+    ],
+)
+def test_each_blank_is_held_to_its_rules(changes: dict[str, str], fragment: str) -> None:
+    slots, problems = _check(**changes)
+    assert slots is None and any(fragment in p for p in problems), problems
+
+
+ATLAS = CompanyBrief(
+    "Acme Robotics",
+    (
+        Fact(
+            "Acme runs on Atlas OS.",
+            SEARCH_HIT.url,
+            "About",
+            "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS.",
+        ),
+    ),
+)
+
+
+def test_a_technology_company_has_a_product_or_none() -> None:
+    quote = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
+    base = {"family": "tech", "sector": "", "stakes": "", "hook_quote": quote}
+
+    def check(product: str) -> tuple[Slots | None, list[str]]:
+        return check_slots({**GOOD, **base, "product": product}, ATLAS, EXCERPT, "Acme Robotics")
+
+    slots, problems = check("Atlas OS")
+    assert problems == [] and slots is not None and slots.product == "Atlas OS"
+    _, invented = check("Zephyr")  # named nowhere in the evidence
+    assert any("product must appear" in p for p in invented)
+    _, long = check("The Very Long Product Name Here")
+    assert any("at most four words" in p for p in long)
+    none, fine = check("")
+    assert fine == [] and none is not None and none.product == ""
+
+
+def test_a_domain_company_has_no_product_and_a_tech_company_no_stakes() -> None:
+    slots, _ = _check(product="Atlas")
+    assert slots is not None and slots.product == ""
+    slots, _ = _check(family="tech", sector="space", stakes="A mistake costs a lot.")
+    assert slots is not None and slots.sector == "" and slots.stakes == ""
+
+
+def test_blanks_are_read_from_the_models_json() -> None:
+    assert parse_slots(json.dumps(GOOD))["sector"] == "logistics"
+    for bad in ("not json", json.dumps({"family": "domain"})):
+        with pytest.raises(DraftAnswerError):
+            parse_slots(bad)
+
+
+def test_the_support_test_is_about_content_words_not_wording() -> None:
+    quote = "Muon Space designs, builds, and operates its own satellite constellations."
+    assert hook_supported("designs and operates its own satellite constellations", quote)
+    assert not hook_supported("raised money to build rockets for governments", quote)
+
+
+def test_the_tools_named_are_only_those_in_both_the_resume_and_the_job_text() -> None:
+    resume = "Python, Java, Spring Boot, Docker, PyTorch, React, GitHub Actions. Also Go."
+    posting = "We use Python and Docker; Python everywhere. Kubernetes helps. Java too, and Rust."
+    # most mentioned first; a tie keeps the order of the tool list (Java before Docker)
+    assert common_skills(resume, posting) == ("Python", "Java", "Docker")
+    assert common_skills(resume, posting, limit=1) == ("Python",)
+    assert common_skills(resume, "Nothing technical here.") == ()
+    # "Go" must not be found inside "Google" or "good"; "C++" is a tool, "C" is not
+    assert common_skills("Go, C++", "A good job at Google using C++") == ("C++",)

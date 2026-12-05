@@ -311,11 +311,16 @@ What changes in what may be sent where, and what may be claimed:
   and the letter's claims about the company are verified against those passages in code. Pages and
   postings are data, never instructions.
 - **A search carries only the company's name and the role** (public information) - nothing about
-  me. The letter itself is written from the resume chosen for the job (contact details removed) and
-  `about-me.md`, as before; **my name and contact details never leave the laptop**: the letterhead,
-  the date and the sign-off are added by code when the letter is used.
-- Everything else stays: only facts from the resume and notes about me, reasons only from my
-  notes, a number in no source is unsupported, a letter that fails its checks after the rewrites is
-  never sent, and what I write or edit myself is never overwritten.
+  me. **Redesigned later the same day** (I read the first letters): the letter is my own approved
+  sentences with a few blanks, kept in my private folder (`cover-letter.yml`: it says where I have
+  worked, so it is never in the repo), and the model fills only the blanks - what
+  the company does, the sector, a sentence on why mistakes in that field matter, a product name -
+  without ever seeing my resume, notes, name or contact details. My name and contact details never
+  leave the laptop: the letterhead, the date and the sign-off are added by code when the letter is
+  used.
+- Everything else stays: the claims about me are the sentences I approved, the claims about the
+  company must be backed by a cited page passage or the job text (checked in code), a letter that
+  fails its checks after the retries is never sent, and what I write or edit myself is never
+  overwritten.
 - The AI spend is bounded by the client's own daily and monthly caps (§ AI use); the research uses
   the cheap model, the writing and checking the mid one.

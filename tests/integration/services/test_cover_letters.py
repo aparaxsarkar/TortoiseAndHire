@@ -3,7 +3,6 @@ Everything here is made up."""
 
 from __future__ import annotations
 
-import dataclasses
 import datetime as dt
 import json
 import uuid
@@ -12,31 +11,39 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.cover.letter import Letter
 from app.cover.prompts import RESEARCH_VERSION
+from app.cover.templates import EXAMPLE
 from app.db.repositories.cover import CoverRepository
 from app.llm import Caps, LLMClient, LLMRequest, Outcome, ProviderResult, Purpose, Usage
 from app.llm.fake import FakeProvider, InMemoryLedger
 from app.llm.types import Citation, Segment
-from app.models import ApplicationForm, CompanyResearch, CoverLetter, Job
+from app.models import (
+    ApplicationForm,
+    ApplicationPacket,
+    CompanyResearch,
+    CoverLetter,
+    Job,
+)
 from app.profile.model import Profile
 from app.profile.resume_text import RedactedResume
-from app.services.cover_letters import VERSION, CoverLetterService, CoverReport, build_header
+from app.services.cover_letters import CoverLetterService, CoverReport, build_header
 from tests.integration.conftest import SessionFactory
 from tests.integration.services.test_drafting_service import DESCRIPTION, _seed
-from tests.unit.cover.test_style import GOOD, P1, P2, P3
 from tests.unit.fillers.test_mapper import ME
 
-RESUME = (
-    "EXPERIENCE\nInitech - Intern\n- I wrote a Python service that three teams used to schedule "
-    "their nightly data jobs.\n- Added checkpoints and retries to it."
-)
-NOTES = "I like systems that keep working when something upstream breaks."
-HIT = Citation("https://acme.example/blog", "Acme Blog", "We moved our scheduler off cron in 2025.")
-QUOTES = [
-    {"claim": "moved off cron", "source": "research", "quote": "We moved our scheduler off cron"},
-    {"claim": "wrote a service", "source": "resume", "quote": "wrote a Python service that three"},
-]
+RESUME = "EXPERIENCE\nInitech - Intern\n- Java and Spring Boot API in Docker on Linux, with Python."
+NOTES = "I genuinely like systems that keep working when something upstream breaks."
+EVIDENCE = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
+HIT = Citation("https://acme.example/about", "About Acme", EVIDENCE)
+GOOD = {
+    "family": "domain",
+    "hook": "designs, builds and operates its own warehouse robots",
+    "hook_source": "research",
+    "hook_quote": EVIDENCE,
+    "sector": "logistics",
+    "stakes": "A mistake in a warehouse stops every order behind it, so the code must be right.",
+    "product": "",
+}
 COVER_Q = {
     "key": "cover_letter",
     "label": "Cover Letter",
@@ -50,46 +57,26 @@ COVER_Q = {
 }
 
 
-def _json(letter: Letter, used: list[int] | None = None) -> str:
-    return json.dumps(
-        {
-            "salutation": letter.salutation,
-            "paragraphs": list(letter.paragraphs),
-            "facts_used": used or [],
-        }
-    )
-
-
 class _Model:
-    """A scripted model: the next write, the next check, and what the web found."""
+    """A scripted model: what the web found, and the blanks it fills, in order."""
 
-    def __init__(
-        self,
-        writes: list[Letter],
-        checks: list[list[dict[str, str]]] | None = None,
-        found: list[Segment] | None = None,
-    ) -> None:
-        self.writes, self.checks = list(writes), list(checks or [QUOTES] * 5)
-        self.found = (
-            [Segment("Acme moved its scheduler off cron.", (HIT,))] if found is None else found
-        )
+    def __init__(self, fills: list[dict[str, str]], found: list[Segment] | None = None) -> None:
+        self.fills = list(fills)
+        self.found = [Segment("Acme builds warehouse robots.", (HIT,))] if found is None else found
         self.calls: list[LLMRequest] = []
 
     def __call__(self, request: LLMRequest) -> ProviderResult:
         self.calls.append(request)
-        usage = Usage(input_tokens=2_000, output_tokens=400)
         if request.purpose is Purpose.RESEARCH:
             usage = Usage(input_tokens=3_000, output_tokens=300, web_searches=2)
             return ProviderResult(
                 Outcome.OK, "".join(s.text for s in self.found), request.model, "end_turn", usage,
                 segments=tuple(self.found),
             )  # fmt: skip
-        text = (
-            _json(self.writes.pop(0), [0])
-            if request.purpose is Purpose.COVER
-            else json.dumps({"claims": self.checks.pop(0)})
+        usage = Usage(input_tokens=1_500, output_tokens=150)
+        return ProviderResult(
+            Outcome.OK, json.dumps(self.fills.pop(0)), request.model, "end_turn", usage
         )
-        return ProviderResult(Outcome.OK, text, request.model, "end_turn", usage)
 
     def of(self, purpose: Purpose) -> list[LLMRequest]:
         return [c for c in self.calls if c.purpose is purpose]
@@ -98,32 +85,37 @@ class _Model:
 def _service(
     session_factory: SessionFactory, model: _Model, daily: str = "100"
 ) -> CoverLetterService:
-    client = LLMClient(
-        FakeProvider(answer=model), InMemoryLedger(), Caps(Decimal(daily), Decimal("1000"))
-    )
-    resumes = {"sde": RedactedResume(RESUME, 2, (), ()), "cv": RedactedResume("", 0, (), ("x",))}
+    caps = Caps(Decimal(daily), Decimal("1000"))
+    client = LLMClient(FakeProvider(answer=model), InMemoryLedger(), caps)
+    resumes = {
+        "sde": RedactedResume(RESUME, 2, (), ()),
+        "ml": RedactedResume(RESUME, 2, (), ()),
+        "cv": RedactedResume("", 0, (), ("x",)),
+    }
     return CoverLetterService(
-        resumes, client, notes=RedactedResume(NOTES, 1, (), ()), session_factory=session_factory
+        resumes,
+        client,
+        EXAMPLE,
+        notes=RedactedResume(NOTES, 1, (), ()),
+        session_factory=session_factory,
     )
 
 
-def _job(db: Session, *, cover: bool = True, resume: str = "sde") -> uuid.UUID:
+def _job(
+    db: Session, *, cover: bool = True, resume: str = "sde", title: str | None = None
+) -> uuid.UUID:
     job = _seed(db)
     questions = [COVER_Q] if cover else [dict(COVER_Q, key="why", kind="essay")]
     db.add(
         ApplicationForm(job_id=job, ats="greenhouse", questions=questions, classifier_version="v")
     )
-    from app.models import ApplicationPacket
-
-    db.execute(
-        ApplicationPacket.__table__.update()
-        .where(ApplicationPacket.job_id == job)
-        .values(resume_key=resume)
-    )
-    db.flush()
+    packet = ApplicationPacket.__table__
+    db.execute(packet.update().where(packet.c.job_id == job).values(resume_key=resume))
     found = db.get(Job, job)
     assert found is not None
-    found.description_text = DESCRIPTION
+    found.description_text = DESCRIPTION + "\nAcme builds warehouse robots."
+    if title:
+        found.title = title
     db.flush()
     return job
 
@@ -134,98 +126,129 @@ def _row(db: Session, job: uuid.UUID) -> CoverLetter:
     return row
 
 
-def _run(service: CoverLetterService, **kw: int) -> CoverReport:
-    return service.run(limit=kw.get("limit", 10))
+def _run(service: CoverLetterService, limit: int = 10) -> CoverReport:
+    return service.run(limit=limit)
 
 
-def test_a_letter_is_researched_written_checked_and_stored(
+def test_a_letter_is_researched_filled_checked_composed_and_stored(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
     model = _Model([GOOD])
-    report = _run(_service(session_factory, model))
+    service = _service(session_factory, model)
+    report = _run(service)
     assert report.counts == {"ok": 1} and report.searches == 2 and report.cost_usd > 0
     row = _row(db_session, job)
-    assert row.status == "ok" and row.paragraphs == [P1, P2, P3] and row.version == VERSION
-    assert row.problems == [] and all(c["verified"] for c in row.claims)
+    assert row.status == "ok" and row.version == service.version and row.problems == []
+    assert row.salutation.startswith("Dear ") and row.salutation.endswith("Hiring Team,")
+    p1, p2, p3 = row.paragraphs
+    assert "designs, builds and operates its own warehouse robots" in p1
+    assert "which happens to be logistics" in p1 or "logistics is the challenge" in p1
+    assert "Initech" in p2 and "Fixture Labs" not in p2  # an SDE role: the internship
+    assert "Python" in p2 and "Docker" in p2  # the tools the resume and the job text share
+    assert "I hope to hear" in p3
     assert len(model.of(Purpose.RESEARCH)) == len(model.of(Purpose.COVER)) == 1
     research = db_session.scalars(select(CompanyResearch)).one()
-    assert research.status == "ok" and research.facts[0]["evidence"] == HIT.cited_text
+    assert research.status == "ok" and research.facts[0]["evidence"] == EVIDENCE
+    assert row.facts_used == [0] and row.claims[0]["sector"] == "logistics"
 
 
-def test_a_letter_that_sounds_machine_made_is_rewritten_before_any_fact_check(
+def test_an_ml_role_gets_the_ml_internship_not_the_software_one(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session, resume="ml")
+    _run(_service(session_factory, _Model([GOOD])))
+    p2 = _row(db_session, job).paragraphs[1]
+    assert "Fixture Labs" in p2 and "LoRA" in p2 and "Initech" not in p2
+
+
+def test_a_blank_the_pages_do_not_back_is_asked_for_again_with_what_was_wrong(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    stock = dataclasses.replace(
-        GOOD, paragraphs=(P1.replace("made me apply", "thrilled me"), P2, P3)
-    )
-    model = _Model([stock, GOOD])
+    invented = {**GOOD, "hook_quote": "Acme Robotics was founded on Mars by a team of eleven."}
+    model = _Model([invented, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 1}
     first, second = model.of(Purpose.COVER)
-    assert "Your previous attempt" not in first.prompt
-    assert "Remove these stock words" in second.prompt and "thrill" in second.prompt
-    assert len(model.of(Purpose.FACTCHECK)) == 1  # only the clean letter was fact-checked
+    assert "previous answer" not in first.prompt
+    assert "hook_quote must be copied exactly" in second.prompt
     assert _row(db_session, job).rounds == 2
 
 
-def test_an_unsupported_claim_is_rewritten_then_the_letter_passes(
+def test_a_stock_word_in_a_blank_is_caught_after_the_letter_is_composed(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    unsupported = [{"claim": "led a team", "source": "resume", "quote": "Led a team of five"}]
-    rewritten = dataclasses.replace(GOOD, paragraphs=(P1, P2, P3.replace("I hope", "I do hope")))
-    model = _Model([GOOD, rewritten], checks=[QUOTES + unsupported, QUOTES])
+    stock = {**GOOD, "stakes": "Warehouse software is an exciting field with a unique opportunity."}
+    model = _Model([stock, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 1}
-    assert "not supported by your resume, notes, the posting or the company facts: led a team" in (
-        model.of(Purpose.COVER)[1].prompt
-    )
-    assert _row(db_session, job).rounds == 2
+    assert "stock words" in model.of(Purpose.COVER)[1].prompt
+    assert "exciting" not in " ".join(_row(db_session, job).paragraphs)
 
 
-def test_a_letter_that_keeps_failing_is_kept_for_review_and_never_used(
+def test_blanks_that_keep_failing_leave_a_letter_for_review_that_is_never_used(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    bad = dataclasses.replace(GOOD, paragraphs=(P1.replace("made me apply", "thrilled me"), P2, P3))
-    service = _service(session_factory, _Model([bad, bad, bad]))
-    assert _run(service).counts == {"review": 1}
+    bad = {**GOOD, "hook_quote": "nothing like the pages at all, none of it"}
+    assert _run(_service(session_factory, _Model([bad, bad, bad]))).counts == {"review": 1}
     row = _row(db_session, job)
-    assert row.status == "review" and row.rounds == 3 and "thrill" in " ".join(row.problems)
+    assert row.status == "review" and row.rounds == 3 and row.paragraphs == []
     with session_factory() as session:
         assert CoverRepository(session).usable() == {}  # a review letter is not sent
 
 
-def test_unverifiable_claims_are_not_taken_on_trust(
+def test_the_hook_may_come_from_the_job_text_when_the_web_had_nothing(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     _job(db_session)
-    model = _Model([GOOD, GOOD, GOOD], checks=[[], [], []])  # the checker lists nothing
-    assert _run(_service(session_factory, model)).counts == {"review": 1}
+    posting = {**GOOD, "hook_source": "posting", "hook_quote": "Acme builds warehouse robots.",
+               "hook": "builds warehouse robots"}  # fmt: skip
+    model = _Model([posting], found=[Segment("No pages were found.", ())])
+    assert _run(_service(session_factory, model)).counts == {"ok": 1}
+    assert db_session.scalars(select(CompanyResearch)).one().status == "thin"
+    assert "use the job text only" in model.of(Purpose.COVER)[0].prompt
+
+
+def test_a_field_already_worked_in_is_not_a_new_challenge(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    energy = {**GOOD, "sector": "energy", "stakes": "Energy is what everything else runs on."}
+    _run(_service(session_factory, _Model([energy])))
+    p1 = _row(db_session, job).paragraphs[0]
+    assert "already worked in energy, at Initech" in p1 and "next challenge" not in p1
+
+
+def test_a_technology_company_gets_the_story_about_the_technology(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    tech = {**GOOD, "family": "tech", "sector": "", "stakes": "", "product": "Atlas OS"}
+    _run(_service(session_factory, _Model([tech])))
+    p1 = _row(db_session, job).paragraphs[0]
+    assert "technology" in p1 and "energy, in education" in p1  # the applied-work story
+
+
+def test_a_posting_under_a_program_names_the_real_employer(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session, title="Acme Robotics: Platform Engineering - Co-Op")
+    _run(_service(session_factory, _Model([GOOD])))
+    assert _row(db_session, job).salutation == "Dear Acme Robotics Hiring Team,"
 
 
 def test_one_companys_research_serves_all_its_jobs(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
-    first, second = _job(db_session), _job(db_session)
+    first, second = _job(db_session), _job(db_session, title="Platform Engineer Intern")
     a, b = db_session.get(Job, first), db_session.get(Job, second)
     assert a is not None and b is not None
     b.company_id = a.company_id
-    b.title = "Platform Engineer Intern"  # a different role: its own letter
     db_session.flush()
     model = _Model([GOOD, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 2}
     assert len(model.of(Purpose.RESEARCH)) == 1 and len(model.of(Purpose.COVER)) == 2
-
-
-def test_a_company_nothing_is_found_about_still_gets_a_letter_from_the_posting(
-    db_session: Session, session_factory: SessionFactory
-) -> None:
-    _job(db_session)
-    model = _Model([GOOD], checks=[[QUOTES[1]]], found=[Segment("No pages were found.", ())])
-    assert _run(_service(session_factory, model)).counts == {"ok": 1}
-    assert db_session.scalars(select(CompanyResearch)).one().status == "thin"
-    assert "use the posting only" in model.of(Purpose.COVER)[0].prompt
 
 
 def test_old_research_is_looked_up_again(
@@ -241,11 +264,10 @@ def test_old_research_is_looked_up_again(
     db_session.execute(CoverLetter.__table__.delete().where(CoverLetter.job_id == job))
     db_session.flush()
     _run(service)
-    assert len(model.of(Purpose.RESEARCH)) == 2
-    assert row.version == RESEARCH_VERSION
+    assert len(model.of(Purpose.RESEARCH)) == 2 and row.version == RESEARCH_VERSION
 
 
-def test_the_model_never_sees_the_applicants_name_or_contact_details(
+def test_the_model_never_sees_the_applicant_their_resume_or_their_notes(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     _job(db_session)
@@ -253,8 +275,11 @@ def test_the_model_never_sees_the_applicants_name_or_contact_details(
     _run(_service(session_factory, model))
     seen = " ".join(f"{c.system} {c.prompt}" for c in model.calls)
     who = ME["personal"]
-    for secret in (who["email"], who["phone"], who["first_name"], who["last_name"]):
-        assert secret not in seen
+    for private in (
+        who["email"], who["phone"], who["first_name"], who["last_name"],  # who they are
+        "Initech", "Spring Boot", "keep working when something upstream",  # resume, notes
+    ):  # fmt: skip
+        assert private not in seen
 
 
 def test_forms_without_a_cover_letter_box_and_unsendable_resumes_are_left_alone(
@@ -271,16 +296,16 @@ def test_a_letter_i_wrote_myself_is_never_overwritten(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    service = _service(session_factory, _Model([GOOD, GOOD]))
-    _run(service)
+    _run(_service(session_factory, _Model([GOOD])))
     row = _row(db_session, job)
     row.final_paragraphs = ["mine one", "mine two", "mine three"]
     db_session.flush()
     with session_factory() as session:
-        assert CoverRepository(session).store_letter(
+        stored = CoverRepository(session).store_letter(
             job, status="ok", salutation="Dear X,", paragraphs=["a", "b", "c"], problems=[],
             claims=[], facts_used=[], rounds=1, cost=Decimal(0), resume_key="sde", version="new",
-        ) is False  # fmt: skip
+        )  # fmt: skip
+        assert stored is False
         assert CoverRepository(session).usable()[job][1] == ["mine one", "mine two", "mine three"]
 
 
@@ -308,10 +333,15 @@ def test_a_finished_letter_has_the_letterhead_the_date_and_the_sign_off(
     assert text is not None
     lines = text.splitlines()
     who = ME["personal"]
-    assert lines[0] == f"{who['first_name']} {who['last_name']}" or who["first_name"] in lines[0]
-    assert who["email"] in lines[1] and "December 5, 2026" in text
-    assert text.index(P1) < text.index(P2) < text.index(P3)
+    assert who["first_name"] in lines[0] and who["email"] in lines[1]
+    assert "December 5, 2026" in text and "Re: Software Engineer Intern" in text
     assert text.rstrip().endswith(lines[0])  # signed at the bottom as at the top
-    header = build_header(PROFILE, "Acme Robotics", "Intern", dt.date(2026, 1, 9))
-    assert header.date == "January 9, 2026"
+    row = _row(db_session, job)
+    assert (
+        text.index(row.paragraphs[0])
+        < text.index(row.paragraphs[1])
+        < text.index(row.paragraphs[2])
+    )
+    header = build_header(PROFILE, "Acme", "Intern (Summer 2027)", dt.date(2026, 1, 9))
+    assert header.date == "January 9, 2026" and header.role == "Intern"
     assert service.render(uuid.uuid4(), PROFILE, "A", "B", dt.date(2026, 12, 5)) is None
