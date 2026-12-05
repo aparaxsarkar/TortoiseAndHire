@@ -25,6 +25,8 @@ TABLES = {
     "judge_labels",
     "apply_attempts",
     "workday_accounts",
+    "company_research",
+    "cover_letters",
 }
 
 

@@ -124,6 +124,7 @@ def _settle(
         result.usage,
         price,
         error=result.error,
+        segments=result.segments,
     )
     return record, response
 
@@ -173,7 +174,9 @@ class LLMClient:
         self, request: LLMRequest, *, job_id: uuid.UUID | None = None, use_cache: bool = True
     ) -> LLMResponse:
         key = request.cache_key(self._provider.name)
-        if use_cache and (hit := self._from_cache(key)) is not None:
+        # a request with tools is answered by the web as it is now, with citations the text
+        # cache doesn't keep: never from the cache
+        if use_cache and not request.tools and (hit := self._from_cache(key)) is not None:
             return hit
         self._check_caps(estimate(request, batch=False))
         settle = partial(

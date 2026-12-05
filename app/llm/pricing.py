@@ -20,6 +20,10 @@ PRICES_AS_OF = "2026-11-27"
 PRICES_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
 MILLION = Decimal(1_000_000)
+WEB_SEARCH = Decimal("0.01")  # $10 per 1,000 searches, on top of the tokens (not batch-discounted)
+# What one search can add to the input: its results are read as input tokens. An upper bound,
+# for the cap check; the real number is billed from the usage.
+SEARCH_RESULT_TOKENS = 25_000
 BATCH_DISCOUNT = Decimal("0.5")
 
 
@@ -80,7 +84,8 @@ def cost(model: str, usage: Usage, *, batch: bool) -> Decimal:
         + usage.cache_read_tokens * price.cache_read
         + usage.output_tokens * price.output
     ) / MILLION
-    return total * BATCH_DISCOUNT if batch else total
+    total = total * BATCH_DISCOUNT if batch else total
+    return total + usage.web_searches * WEB_SEARCH
 
 
 # Fewer characters per token than any real text gets, so the estimate is an upper bound.
@@ -98,5 +103,8 @@ def estimate(request: LLMRequest, *, batch: bool) -> Decimal:
     price = entry.standard
     if entry.long_prompt is not None and prompt_tokens > entry.long_prompt_over:
         price = entry.long_prompt
+    searches = sum(int(t.get("max_uses") or 0) for t in request.tools)
+    prompt_tokens += searches * SEARCH_RESULT_TOKENS  # what the searches may read
     total = (prompt_tokens * price.cache_write + request.max_tokens * price.output) / MILLION
-    return total * BATCH_DISCOUNT if batch else total
+    total = total * BATCH_DISCOUNT if batch else total
+    return total + searches * WEB_SEARCH

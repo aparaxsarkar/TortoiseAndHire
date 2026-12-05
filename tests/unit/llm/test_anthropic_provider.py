@@ -230,3 +230,85 @@ def test_without_a_key_it_refuses_to_build_a_client() -> None:
         with pytest.raises(MissingAPIKeyError):
             AnthropicProvider(api_key=key)
     assert AnthropicProvider(client=_stub()).key_hint is None
+
+
+# --- web search (roadmap 3.9) -----------------------------------------------------------------
+
+SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3}
+
+
+def _searching(*, stop: str = "end_turn", searches: int = 2, cited: bool = True) -> SimpleNamespace:
+    """A reply that used the web: a server tool call, its results, and cited text blocks."""
+    cite = SimpleNamespace(
+        type="web_search_result_location",
+        url="https://acme.example/about",
+        title="About Acme",
+        cited_text="Acme builds warehouse robots.",
+    )
+    return SimpleNamespace(
+        content=[
+            SimpleNamespace(type="server_tool_use", name="web_search"),
+            SimpleNamespace(type="web_search_tool_result", content=[]),
+            SimpleNamespace(type="text", text="Acme builds warehouse robots. ", citations=[cite]),
+            SimpleNamespace(type="text", text="It is small.", citations=None),
+        ]
+        if cited
+        else [SimpleNamespace(type="text", text="Searching...", citations=None)],
+        stop_reason=stop,
+        model=HAIKU,
+        usage=SimpleNamespace(
+            input_tokens=900,
+            cache_creation_input_tokens=0,
+            cache_read_input_tokens=0,
+            output_tokens=300,
+            server_tool_use=SimpleNamespace(web_search_requests=searches),
+        ),
+        _request_id="req_s",
+        stop_details=None,
+    )
+
+
+def _research(**kw: Any) -> LLMRequest:
+    return LLMRequest(Purpose.RESEARCH, HAIKU, "Look it up.", "Acme", 4_000, "low", **kw)
+
+
+def test_a_search_tool_is_sent_as_given_and_never_with_structured_output() -> None:
+    params = AnthropicProvider.params(_research(tools=(SEARCH,)))
+    assert params["tools"] == [SEARCH]
+    assert "format" not in params["output_config"]
+    assert "tools" not in AnthropicProvider.params(_request())
+
+
+def test_citations_and_the_search_count_come_back_with_the_text() -> None:
+    client = _stub(_searching())
+    result = AnthropicProvider(client=client).complete(_research(tools=(SEARCH,)))
+    assert result.outcome is Outcome.OK and result.usage.web_searches == 2
+    first, second = result.segments
+    assert first.citations[0].url == "https://acme.example/about"
+    assert first.citations[0].cited_text == "Acme builds warehouse robots."
+    assert second.citations == ()  # a sentence the search did not support has none
+    assert result.text == "Acme builds warehouse robots. It is small."
+
+
+def test_a_paused_search_turn_is_resumed_and_everything_is_counted() -> None:
+    first = _searching(stop="pause_turn", searches=1, cited=False)
+    second = _searching(searches=2)
+    replies = iter([first, second])
+    plain = _Endpoint()
+    plain.create = lambda **kw: (plain.calls.append(kw), next(replies))[1]  # type: ignore[method-assign]
+    client = SimpleNamespace(
+        messages=SimpleNamespace(create=plain.create, batches=_Batches()),
+        beta=SimpleNamespace(messages=SimpleNamespace(create=plain.create)),
+    )
+    result = AnthropicProvider(client=client).complete(_research(tools=(SEARCH,)))
+    assert len(plain.calls) == 2
+    resumed = plain.calls[1]["messages"]
+    assert resumed[-1] == {"role": "assistant", "content": first.content}  # sent back unchanged
+    assert result.usage.web_searches == 3 and result.usage.output_tokens == 600
+    assert result.stop_reason == "end_turn"
+    assert any(s.citations for s in result.segments)
+
+
+def test_a_plain_call_has_no_segments() -> None:
+    result = AnthropicProvider(client=_stub(_message())).complete(_request())
+    assert result.segments == () and result.usage.web_searches == 0

@@ -29,9 +29,10 @@ from anthropic.types.messages import MessageBatchErroredResult, MessageBatchSucc
 from anthropic.types.messages.batch_create_params import Request
 
 from app.llm.ports import MissingAPIKeyError, ProviderError
-from app.llm.types import LLMRequest, Outcome, ProviderResult, Usage
+from app.llm.types import Citation, LLMRequest, Outcome, ProviderResult, Segment, Usage
 
 API_URL = "https://api.anthropic.com"
+MAX_CONTINUATIONS = 3  # a long search turn may pause (`pause_turn`); at most this many resumes
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SERVER_FALLBACK_MODELS = frozenset({"claude-sonnet-5-5"})
 
@@ -39,25 +40,59 @@ SERVER_FALLBACK_MODELS = frozenset({"claude-sonnet-5-5"})
 def _usage(raw: Any) -> Usage:
     if raw is None:
         return Usage()
+    tools = getattr(raw, "server_tool_use", None)
     return Usage(
         input_tokens=raw.input_tokens or 0,
         cache_write_tokens=raw.cache_creation_input_tokens or 0,
         cache_read_tokens=raw.cache_read_input_tokens or 0,
         output_tokens=raw.output_tokens or 0,
+        web_searches=getattr(tools, "web_search_requests", 0) or 0,
     )
 
 
-def _result(message: Any) -> ProviderResult:
+def _plus(a: Usage, b: Usage) -> Usage:
+    return Usage(
+        a.input_tokens + b.input_tokens,
+        a.cache_write_tokens + b.cache_write_tokens,
+        a.cache_read_tokens + b.cache_read_tokens,
+        a.output_tokens + b.output_tokens,
+        a.web_searches + b.web_searches,
+    )
+
+
+def _segments(message: Any) -> tuple[Segment, ...]:
+    """The answer's text blocks, each with the web citations that came with it."""
+    out: list[Segment] = []
+    for block in message.content:
+        if block.type != "text":
+            continue
+        cites = tuple(
+            Citation(str(c.url), str(getattr(c, "title", "") or ""), str(c.cited_text or ""))
+            for c in (getattr(block, "citations", None) or [])
+            if getattr(c, "type", "") == "web_search_result_location"
+        )
+        out.append(Segment(block.text, cites))
+    return tuple(out)
+
+
+def _result(
+    message: Any, *, usage: Usage | None = None, segments: tuple[Segment, ...] | None = None
+) -> ProviderResult:
+    """`usage` and `segments` are given for a search turn (and cover every part of it, if it
+    paused and was resumed); a plain call has neither."""
     text = "".join(block.text for block in message.content if block.type == "text")
+    if segments:
+        text = "".join(s.text for s in segments)
     refused = message.stop_reason == "refusal"
     return ProviderResult(
         Outcome.REFUSED if refused else Outcome.OK,
         text="" if refused else text,
         model=message.model,
         stop_reason=message.stop_reason,
-        usage=_usage(message.usage),
+        usage=usage if usage is not None else _usage(message.usage),
         request_id=getattr(message, "_request_id", None),
         error=str(getattr(message, "stop_details", None) or "refused") if refused else None,
+        segments=segments or (),
     )
 
 
@@ -86,7 +121,7 @@ class AnthropicProvider:
         output_config: dict[str, Any] = {"effort": request.effort}
         if request.json_schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": dict(request.json_schema)}
-        return {
+        params: dict[str, Any] = {
             "model": request.model,
             "max_tokens": request.max_tokens,
             "system": [
@@ -95,19 +130,36 @@ class AnthropicProvider:
             "messages": [{"role": "user", "content": request.prompt}],
             "output_config": output_config,
         }
+        if request.tools:
+            params["tools"] = [dict(tool) for tool in request.tools]
+        return params
+
+    def _create(self, params: dict[str, Any], model: str) -> Any:
+        if model in SERVER_FALLBACK_MODELS:
+            return self._client.beta.messages.create(
+                **params, betas=[FALLBACK_BETA], fallbacks="default"
+            )
+        return self._client.messages.create(**params)
 
     def complete(self, request: LLMRequest) -> ProviderResult:
         params = self.params(request)
         try:
-            if request.model in SERVER_FALLBACK_MODELS:
-                message = self._client.beta.messages.create(
-                    **params, betas=[FALLBACK_BETA], fallbacks="default"
-                )
-            else:
-                message = self._client.messages.create(**params)
+            message = self._create(params, request.model)
+            if not request.tools:
+                return _result(message)
+            # a search turn can pause: send everything so far back, unchanged, and go on
+            usage, segments = _usage(message.usage), list(_segments(message))
+            messages = list(params["messages"])
+            for _ in range(MAX_CONTINUATIONS):
+                if message.stop_reason != "pause_turn":
+                    break
+                messages = [*messages, {"role": "assistant", "content": message.content}]
+                message = self._create({**params, "messages": messages}, request.model)
+                usage = _plus(usage, _usage(message.usage))
+                segments += _segments(message)
         except anthropic.AnthropicError as exc:
             raise ProviderError(f"{type(exc).__name__}: {exc}") from exc
-        return _result(message)
+        return _result(message, usage=usage, segments=tuple(segments))
 
     def submit_batch(self, items: Sequence[tuple[str, LLMRequest]]) -> str:
         requests = [

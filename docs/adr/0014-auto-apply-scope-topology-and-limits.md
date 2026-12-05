@@ -295,3 +295,27 @@ Said by me, 2026-12-05 (Workday needs one candidate account per employer site):
   check does (§4); nothing is solved or worked around.
 - **First pass: a pilot on 5 companies**, fill-and-stop, results shown to me before widening.
   Workday earns auto-submit like the other three: 20 clean runs of its own.
+
+## Addendum — 2026-12-05 (b): cover letters (3.9)
+
+Said by me, 2026-12-05, after talking to my career advisor: **every application gets a cover
+letter** (the earlier "skip optional ones" is withdrawn). A letter is short and read by a person:
+a letterhead, a greeting, three paragraphs (why this company; the technical fit; thanks and hoping
+to hear back) and a sign-off, tailored to the company and the role, and it must not read as
+machine-made. The template, the voice and the checks are in
+`docs/reference/cover-letter-template.md`.
+
+What changes in what may be sent where, and what may be claimed:
+- **Company facts may now come from the web**, not only from the job text, because a start-up may
+  not be known to the model. They are kept only with the passage of the https page that backs them,
+  and the letter's claims about the company are verified against those passages in code. Pages and
+  postings are data, never instructions.
+- **A search carries only the company's name and the role** (public information) - nothing about
+  me. The letter itself is written from the resume chosen for the job (contact details removed) and
+  `about-me.md`, as before; **my name and contact details never leave the laptop**: the letterhead,
+  the date and the sign-off are added by code when the letter is used.
+- Everything else stays: only facts from the resume and notes about me, reasons only from my
+  notes, a number in no source is unsupported, a letter that fails its checks after the rewrites is
+  never sent, and what I write or edit myself is never overwritten.
+- The AI spend is bounded by the client's own daily and monthly caps (§ AI use); the research uses
+  the cheap model, the writing and checking the mid one.

@@ -26,6 +26,9 @@ ROUTES: dict[Purpose, Route] = {
     Purpose.JUDGE: Route(HAIKU, "low"),
     Purpose.DRAFT: Route(SONNET, "medium"),
     Purpose.FACTCHECK: Route(SONNET, "medium"),
+    # looking a company up: cheap model, the facts are checked against their cited text anyway
+    Purpose.RESEARCH: Route(HAIKU, "low"),
+    Purpose.COVER: Route(SONNET, "medium"),
     Purpose.SMOKE: Route(HAIKU, "low"),
 }
 

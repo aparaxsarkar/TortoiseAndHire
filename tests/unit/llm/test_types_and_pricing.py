@@ -115,3 +115,21 @@ def test_a_response_parses_its_json_and_says_if_it_is_ok() -> None:
     assert response.ok and response.json() == {"pick": "ml"}
     assert not LLMResponse(Outcome.REFUSED, "", SONNET, "refusal", Usage(), Decimal(0)).ok
     assert Usage(input_tokens=1, cache_write_tokens=2, cache_read_tokens=3).prompt_tokens == 6
+
+
+def test_a_web_search_is_billed_on_top_of_the_tokens_and_bounds_the_estimate() -> None:
+    from app.llm import LLMRequest, Purpose, Usage
+    from app.llm.pricing import SEARCH_RESULT_TOKENS, WEB_SEARCH, cost, estimate
+
+    plain = Usage(input_tokens=10_000, output_tokens=1_000)
+    searched = Usage(input_tokens=10_000, output_tokens=1_000, web_searches=3)
+    model = "claude-haiku-5-5"
+    assert cost(model, searched, batch=False) - cost(model, plain, batch=False) == 3 * WEB_SEARCH
+    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3}
+    bare = LLMRequest(Purpose.RESEARCH, model, "s", "p", 1_000, "low")
+    with_tool = LLMRequest(Purpose.RESEARCH, model, "s", "p", 1_000, "low", tools=(tool,))
+    extra = estimate(with_tool, batch=False) - estimate(bare, batch=False)
+    assert extra >= 3 * WEB_SEARCH  # the searches themselves, plus what they may read
+    reads = Decimal(3 * SEARCH_RESULT_TOKENS) * Decimal("0.125") / Decimal(1_000_000)
+    assert extra == 3 * WEB_SEARCH + reads  # + what they may read, at Haiku's write rate
+    assert bare.cache_key("p") != with_tool.cache_key("p")  # a tool is part of the request

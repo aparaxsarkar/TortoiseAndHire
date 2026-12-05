@@ -59,7 +59,7 @@ then update the paths in this file, `README.md` and `docs/runbook.md`.
   `profile.yml`; anything that doesn't map clearly → review. Never inferred.
 - No invented facts: drafted answers use only the resume chosen for that job
   (never the master resume — too long to send) and `about-me.md`; form facts
-  only the profile.
+  only the profile. Cover letters (3.9) may state facts about a company only from the web pages a search cited for it (checked in code) or the posting; never the applicant's name or contact details in an AI call.
 - **Start date never filters a job out.** Apply everywhere — big and small
   companies; no company or industry targeting.
 - Discovery fetches only what's new since each board's last successful run.

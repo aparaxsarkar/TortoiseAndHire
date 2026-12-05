@@ -65,6 +65,7 @@ class DraftWork:
     employment_type: str = ""
     versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
     kept: frozenset[str] = frozenset()  # question keys I edited or approved: never redrafted
+    company_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +213,7 @@ class DraftRepository:
                 Job.location_region,
                 Job.location_raw,
                 Job.employment_type,
+                Job.company_id,
             )
             .join(Company, Company.id == Job.company_id)
             .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
@@ -248,6 +250,7 @@ class DraftRepository:
                 ats=row[8],
                 location=_where(row[9], row[10], row[11]),
                 employment_type=row[12] or "",
+                company_id=row[13],
                 drafted=drafted.get(row[0], {}),
                 versions=versions.get(row[0], {}),
                 kept=frozenset(kept.get(row[0], ())),

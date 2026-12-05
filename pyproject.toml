@@ -228,6 +228,18 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "cover/ is pure: the letter's shape, the style check, prompts and the grounding test - no DB, no services, no browser, no profile (roadmap 3.9)"
+type = "forbidden"
+source_modules = ["app.cover"]
+forbidden_modules = [
+  "app.api", "app.services", "app.db", "app.models", "app.sources", "app.ingestion",
+  "app.exports", "app.deduplication", "app.discovery", "app.core", "app.profile",
+  "app.eligibility", "app.resume_choice", "app.fit", "app.packets", "app.review",
+  "app.browser", "app.applying", "app.fillers", "app.keystore", "playwright", "httpx",
+  "sqlalchemy",
+]
+
+[[tool.importlinter.contracts]]
 name = "keystore/ is a leaf: it talks to the macOS Keychain and imports nothing from the app (roadmap 3.8)"
 type = "forbidden"
 source_modules = ["app.keystore"]

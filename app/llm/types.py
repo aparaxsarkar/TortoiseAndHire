@@ -24,6 +24,8 @@ class Purpose(StrEnum):
     TAILOR = "tailor"  # tailor a resume (4.2)
     REVIEW = "review"  # fresh-context review of a tailored resume (4.2)
     SMOKE = "smoke"  # a tiny call that proves the wiring works
+    RESEARCH = "research"  # look a company up on the web, with citations (3.9)
+    COVER = "cover"  # write a cover letter's paragraphs (3.9)
 
 
 class Outcome(StrEnum):
@@ -44,6 +46,9 @@ class LLMRequest:
     max_tokens: int
     effort: Effort = "medium"
     json_schema: Mapping[str, Any] | None = None  # structured output, when given
+    # server tools (web search, 3.9). They can't be combined with `json_schema`: web search
+    # always cites, and citations and structured output exclude each other.
+    tools: tuple[Mapping[str, Any], ...] = ()
     # Bump when the instructions change: the cache must not serve an answer
     # written under the old ones.
     prompt_version: str = "1"
@@ -59,6 +64,7 @@ class LLMRequest:
             "max_tokens": self.max_tokens,
             "effort": self.effort,
             "json_schema": self.json_schema,
+            "tools": list(self.tools),
             "prompt_version": self.prompt_version,
         }
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
@@ -71,10 +77,29 @@ class Usage:
     cache_write_tokens: int = 0
     cache_read_tokens: int = 0
     output_tokens: int = 0  # includes thinking
+    web_searches: int = 0  # billed apart: $10 per 1,000 (3.9)
 
     @property
     def prompt_tokens(self) -> int:
         return self.input_tokens + self.cache_write_tokens + self.cache_read_tokens
+
+
+@dataclass(frozen=True)
+class Citation:
+    """A passage of a web page the model's sentence rests on (at most ~150 characters, the page's
+    own words as the search returned them)."""
+
+    url: str
+    title: str
+    cited_text: str
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One piece of a model's answer, with the citations that came with it."""
+
+    text: str
+    citations: tuple[Citation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -88,6 +113,7 @@ class ProviderResult:
     usage: Usage = field(default_factory=Usage)
     request_id: str | None = None
     error: str | None = None
+    segments: tuple[Segment, ...] = ()  # only for requests with tools
 
 
 @dataclass(frozen=True)
@@ -102,6 +128,7 @@ class LLMResponse:
     cost_usd: Decimal
     cached: bool = False
     error: str | None = None
+    segments: tuple[Segment, ...] = ()
 
     @property
     def ok(self) -> bool:

@@ -379,6 +379,17 @@ reader version read a form; `DraftService.fetch_forms` reads new forms, then
 `DraftRepository.stale_forms` - forms an older reader read (`READER_VERSIONS`), best-ranked
 first - so a reader that learns to see more of a page re-reads what it read short.
 
+### `cover/` + `services/cover_letters` + the AI port's web search (roadmap 3.9a)
+
+| Name | Behaviour |
+|---|---|
+| `cover.letter` | `Letter` (greeting + three paragraphs), `Header` (letterhead, date, role), `render_text` / `render_html`; the length ranges. Pure. |
+| `cover.style.lint(letter, company, posting, voice, aliases)` | the machine-writing check, returning instructions for a rewrite; a stock word the applicant uses in their own notes is allowed once. |
+| `cover.brief` | `Fact` (a sentence + the page + the page's own words), `CompanyBrief`, `facts_from(segments)` (keeps only cited https sentences). |
+| `cover.prompts` | `research_request` (Haiku + `web_search_20250305`, max 3), `write_request` (JSON schema), `check_request`, `parse_letter`, `parse_claims`, `ground_letter` (a claim's quote must be in the source it names; a number in no source is unsupported). |
+| `services.cover_letters.CoverLetterService` | `pending()` (ranked jobs with a cover letter box and no letter), `run(limit, redraft, retry_review, job_id)`: research (cached in `company_research` 30 days, 7 if thin) -> write -> lint -> fact-check -> up to `MAX_ROUNDS`=3 writes; stores `cover_letters` (`ok` / `review` / `failed`; never over a letter I wrote); `render` / `finished` add the letterhead from the profile. |
+| `llm` | `LLMRequest.tools`, `Citation` / `Segment` in the result, `Usage.web_searches` ($0.01 each, in `cost` and the cap `estimate`), `Purpose.RESEARCH` (Haiku) / `COVER` (Sonnet); a request with tools is never served from the text cache; the Anthropic adapter resumes `pause_turn`. |
+
 ### `keystore/` + `applying/workday` + `workday_accounts` (roadmap 3.8a)
 
 | Name | Behaviour |
