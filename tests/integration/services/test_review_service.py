@@ -348,3 +348,31 @@ def test_by_default_the_card_shows_the_rules_pick_not_the_judges(
     db_session.flush()
     card = next(c for c in _service(session_factory).queue(per_page=10_000)[0] if c.job_id == job)
     assert (card.resume, card.resume_basis, card.resume_reason) == ("sde", "rules", None)
+
+
+def test_a_card_carries_the_cover_letter_written_for_the_job(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.db.repositories.cover import CoverRepository
+
+    job = _job(db_session, fit=99, age_days=0)
+    service = _service(session_factory)
+
+    def card() -> Any:
+        return next(c for c in service.queue(per_page=10_000)[0] if c.job_id == job)
+
+    assert card().cover is None
+    repo = CoverRepository(db_session)
+    repo.store_letter(
+        job, status="review", salutation="Dear A,", paragraphs=["x", "y", "z"], problems=["p"],
+        claims=[], facts_used=[], rounds=3, cost=0, resume_key="sde", version="v",
+    )  # fmt: skip
+    db_session.flush()
+    failed = card().cover
+    assert failed is not None and not failed.sent and failed.paragraphs == ("x", "y", "z")
+    repo.store_letter(
+        job, status="ok", salutation="Dear A,", paragraphs=["x", "y", "z"], problems=[],
+        claims=[], facts_used=[], rounds=1, cost=0, resume_key="sde", version="v",
+    )  # fmt: skip
+    db_session.flush()
+    assert card().cover is not None and card().cover.sent  # type: ignore[union-attr]

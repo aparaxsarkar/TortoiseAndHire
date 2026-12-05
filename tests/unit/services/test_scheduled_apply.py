@@ -12,6 +12,7 @@ from app.services.scheduled_apply import (
     ScheduledApplyService,
     SchedulePolicy,
     Step,
+    cover_step,
     draft_step,
     prepare_step,
 )
@@ -170,3 +171,14 @@ def test_the_draft_step_reports_what_was_drafted_and_why_it_stopped() -> None:
     assert draft_step(lambda: DraftSummary(6, 0.411))[1]() == "drafted 6 posting(s) ($0.41)"
     stopped = draft_step(lambda: DraftSummary(3, 4.98, "today's AI cap is reached"))[1]()
     assert stopped == "drafted 3 posting(s) ($4.98); drafting stopped: today's AI cap is reached"
+
+
+def test_the_cover_step_reports_the_letters_written_and_why_it_stopped() -> None:
+    name, run = cover_step(lambda: DraftSummary())
+    assert name == "cover letters" and run() is None
+    assert cover_step(lambda: DraftSummary(8, 0.2))[1]() == "wrote 8 cover letter(s) ($0.20)"
+    stopped = cover_step(lambda: DraftSummary(2, 4.99, "today's AI cap is reached"))[1]()
+    assert (
+        stopped
+        == "wrote 2 cover letter(s) ($4.99); cover letters stopped: today's AI cap is reached"
+    )

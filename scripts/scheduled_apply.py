@@ -23,6 +23,7 @@ from pathlib import Path
 from app.applying import HumanCheckPolicy
 from app.applying.submission import SubmitPolicy
 from app.browser import ChromeError, ChromeLauncher, MacNotifier, PlaywrightBrowser
+from app.browser.pdf import print_pdf
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.profile import LoadedProfile, ProfileError, load_profile
@@ -34,21 +35,25 @@ from app.services.scheduled_apply import (
     ScheduledApplyService,
     SchedulePolicy,
     Step,
+    cover_step,
     draft_step,
     prepare_step,
 )
-from scripts.apply import PROFILE_DIR
+from scripts.apply import LETTERS_DIR, PROFILE_DIR
 
 WAIT_MINUTES = 10.0
 FETCH_FORMS = 100  # new postings per ATS whose form is read (no AI) each run
 DRAFT_POSTINGS = 20  # postings drafted per run, best-ranked first (the AI caps bound the spend)
+LETTER_POSTINGS = 25  # cover letters written per run, best-ranked first (a few spare for failures)
 
 
 def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pragma: no cover
     """Scoring and drafting, as steps that may fail without stopping the run."""
+    from app.cover.templates import TemplateError, load_templates
     from app.llm import MissingAPIKeyError
     from app.packets import PacketProfile
     from app.profile.resume_text import area_resumes, load_notes
+    from app.services.cover_letters import CoverLetterService
     from app.services.drafting import DraftService
     from app.services.llm import build_llm_client
     from app.services.prepare import PrepareService
@@ -79,7 +84,22 @@ def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pra
         report = service.run(limit=DRAFT_POSTINGS)
         return DraftSummary(len(report.jobs), float(report.cost_usd), report.stopped)
 
-    return [prepare_step(prepare), draft_step(draft)]
+    def letters() -> DraftSummary:
+        try:
+            client = build_llm_client(settings)
+        except MissingAPIKeyError:
+            return DraftSummary(stopped="no AI key is set")
+        try:
+            templates = load_templates(loaded.base_dir)
+        except TemplateError as exc:
+            return DraftSummary(stopped=str(exc))
+        service = CoverLetterService(
+            area_resumes(loaded), client, templates, notes=load_notes(loaded)
+        )
+        report = service.run(limit=LETTER_POSTINGS)
+        return DraftSummary(len(report.letters), float(report.cost_usd), report.stopped)
+
+    return [prepare_step(prepare), draft_step(draft), cover_step(letters)]
 
 
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the profile, the DB
@@ -111,7 +131,12 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
             timezone=settings.timezone,
             mailbox=browser.mailbox(),
         )
-        auto = AutoApplyService(FillService(loaded), apply)
+        auto = AutoApplyService(
+            FillService(loaded),
+            apply,
+            pdf=print_pdf,
+            letters_dir=Path(settings.private_dir).expanduser() / LETTERS_DIR,
+        )
         steps = [] if args.check else preparation(loaded, settings)  # --check spends nothing
         service = ScheduledApplyService(auto, apply, policy, notifier, steps)
         outcome = service.run(notify=not args.check)

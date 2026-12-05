@@ -131,11 +131,6 @@ def test_what_is_drafted() -> None:
         "Why Acme?",
         "What will you bring to Acme?",
     ]
-    with_letters = to_draft(form, optional_cover_letters=True)
-    assert [c.question.label for c in with_letters] == [
-        "Why Acme?",
-        "Cover Letter",
-        "What will you bring to Acme?",
-    ]
+    # a cover letter is never drafted here, required or not: the cover pipeline writes them
     required_letter = [_q("Cover Letter", FILE + AREA, required=True)]
-    assert [c.kind for c in to_draft(required_letter)] == [Kind.COVER_LETTER]
+    assert to_draft(required_letter) == []

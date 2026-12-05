@@ -15,7 +15,7 @@ import pytest
 import respx
 
 from app.review.page import _ago, list_page, queue_page
-from app.services.review import Card, Digest, DraftView, Finding
+from app.services.review import Card, CoverView, Digest, DraftView, Finding
 from scripts.review import already_running, format_digest, port_taken, review_token
 
 NOW = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
@@ -166,3 +166,15 @@ def test_an_empty_test_set_says_how_to_draw_one() -> None:
     from app.review.page import label_page
 
     assert 'make judge-eval a="--sample 60"' in label_page([], token="t", nonce="n")
+
+
+def test_a_cover_letter_is_shown_with_its_state() -> None:
+    ready = CoverView("ok", "Dear Acme Hiring Team,", ("One.", "Two.", "Three."), False)
+    page = _page(cover=ready)
+    assert "cover letter: ready" in page and "<p>Dear Acme Hiring Team,</p>" in page
+    assert "<p>Two.</p>" in page and "added when the form is filled" in page
+    mine = CoverView("review", "Dear A,", ("X.", "Y.", "Z."), True)
+    assert "cover letter: yours, edited" in _page(cover=mine)
+    failed = CoverView("review", "Dear A,", ("X.", "Y.", "Z."), False)
+    assert "failed its checks, not sent" in _page(cover=failed)
+    assert "cover letter" not in _page().replace("cover letter(s)", "")  # no letter, no block

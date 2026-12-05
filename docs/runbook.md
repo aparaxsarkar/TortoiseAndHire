@@ -298,7 +298,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   stored as **ok**, **review** (something still unsupported — read it) or
   **failed**. Read them with `make draft a=--read` (prints every stored
   answer and what was flagged — your resume's content, so on your screen
-  only). Optional cover letters are off; `a=--cover-letters` drafts them too.
+  only). Cover letters are not drafted here: `make cover` and the scheduled run write them (3.9b).
   **Your notes** (2026-11-30): `about-me.md` in the private folder — why you
   chose the field, what you want, what you're proudest of — goes with every
   drafting call (never the judge), so answers give your reasons, not made-up
@@ -465,7 +465,17 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   every usable letter, `a=--plan` what still needs one (no AI), `a=--redraft` redoes letters written
   under an older version (change `version` in your file after editing it), `a=--retry-review` tries
   again the ones that did not pass. The template, the voice and the checks:
-  `docs/reference/cover-letter-template.md`. Not yet wired into the forms (3.9b).
+  `docs/reference/cover-letter-template.md`.
+  **In the forms (3.9b):** every cover letter box - required or optional, on every ATS - gets the
+  job's letter: pasted as text where the box takes text, and **printed to a one-page PDF**
+  (`<Your Name> Cover Letter.pdf`, in `cover-letters/<job id>/` in your private folder) where it is
+  a file field. A form that has such a box **waits for its letter**: the scheduled run writes the
+  letters of the 25 best-ranked waiting forms (after the drafts, before filling; the same $5/day
+  cap) and `make apply` uses the ones already written (run `make cover` first). A letter that failed
+  its checks is never sent: an optional box stays empty and the form is filled without it, a
+  required box is left for you. If a PDF cannot be made (or is not one page) that box is left for you
+  with the reason. The old answer drafter no longer writes cover letters (`make draft` has no
+  `--cover-letters`). The review page shows each job's letter under its card.
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is

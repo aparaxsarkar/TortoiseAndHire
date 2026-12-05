@@ -4,7 +4,6 @@
     python -m scripts.draft --plan             # read forms, then what drafting would do and cost
     python -m scripts.draft --fetch 0          # don't read new forms this run
     python -m scripts.draft --limit 25
-    python -m scripts.draft --cover-letters    # also draft optional cover letters
     python -m scripts.draft --retry-failed
     python -m scripts.draft --redraft          # redo answers made with older prompts or notes
     python -m scripts.draft --show             # print this run's answers for you to read
@@ -129,7 +128,6 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
                 "ashby": AshbySource,
             },
             notes=load_notes(loaded),
-            optional_cover_letters=args.cover_letters,
         )
     except ValueError as exc:  # notes that failed the contact check
         print(f"draft: {exc}", file=sys.stderr)
@@ -171,9 +169,6 @@ def main() -> None:  # pragma: no cover - argument plumbing
     )
     parser.add_argument("--limit", type=int, default=10, help="draft at most this many postings")
     parser.add_argument("--plan", action="store_true", help="say what drafting would do; no AI")
-    parser.add_argument(
-        "--cover-letters", action="store_true", help="also draft optional cover letters"
-    )
     parser.add_argument("--retry-failed", action="store_true", help="redo failed drafts")
     parser.add_argument(
         "--redraft", action="store_true", help="redo answers made with older prompts or notes"

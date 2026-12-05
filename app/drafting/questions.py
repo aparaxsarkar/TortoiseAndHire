@@ -5,10 +5,12 @@ name / email / phone / resume; most for LinkedIn, a website, GPA, how you heard
 about the job; 96 have a cover-letter field (2 required); about 1 in 10 asks an
 open question ("Why Anthropic?", "Describe a project where you used NLP...").
 
-Only two kinds are ever drafted:
+Only one kind is ever drafted here:
 
 - `ESSAY` - an open question.
-- `COVER_LETTER` - when required, or when optional cover letters are switched on.
+
+A `COVER_LETTER` is recognised but **never drafted here** (3.9b): the cover letter pipeline
+(`app/cover/`, `app/services/cover_letters.py`) writes every letter, optional ones too.
 
 Everything else is filled from `profile.yml` in Phase 3 or goes to review, never
 to a model - work authorization, sponsorship, citizenship, clearance, legal and
@@ -43,7 +45,7 @@ class Kind(StrEnum):
     OTHER = "other"  # short text nothing recognises: review in Phase 3
 
 
-DRAFTED = frozenset({Kind.ESSAY, Kind.COVER_LETTER})
+DRAFTED = frozenset({Kind.ESSAY})
 
 _I = re.IGNORECASE
 _HUMAN_CHECK = re.compile(
@@ -118,10 +120,8 @@ class Classified:
 
     @property
     def drafted_by_default(self) -> bool:
-        """An essay always; a cover letter only when the form requires one."""
-        return self.kind is Kind.ESSAY or (
-            self.kind is Kind.COVER_LETTER and self.question.required
-        )
+        """An essay always; a cover letter never (the cover letter pipeline writes those)."""
+        return self.kind is Kind.ESSAY
 
 
 def _limit(pattern: re.Pattern[str], text: str) -> int | None:
@@ -171,13 +171,6 @@ def classify(question: FormQuestion) -> Classified:
     )
 
 
-def to_draft(
-    questions: Iterable[FormQuestion], *, optional_cover_letters: bool = False
-) -> list[Classified]:
+def to_draft(questions: Iterable[FormQuestion]) -> list[Classified]:
     """The questions a model drafts, in form order."""
-    out = []
-    for question in questions:
-        c = classify(question)
-        if c.drafted_by_default or (optional_cover_letters and c.kind is Kind.COVER_LETTER):
-            out.append(c)
-    return out
+    return [c for question in questions if (c := classify(question)).drafted_by_default]

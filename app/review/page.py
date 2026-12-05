@@ -14,7 +14,7 @@ from pathlib import Path
 
 from app.resume_choice.evaluation import SUSPECT_KINDS
 from app.services.judge_eval import EITHER, NO_RESUME, LabelCard
-from app.services.review import Card, Digest, DraftView
+from app.services.review import Card, CoverView, Digest, DraftView
 
 _STATIC = Path(__file__).parent / "static"
 _CSS = (_STATIC / "review.css").read_text(encoding="utf-8")
@@ -100,6 +100,27 @@ def _draft(d: DraftView) -> str:
     )
 
 
+def _cover_chip(cover: CoverView) -> str:
+    if cover.sent:
+        label, kind = (
+            ("cover letter: yours, edited" if cover.edited else "cover letter: ready"),
+            "ok",
+        )
+    else:
+        label, kind = "cover letter: failed its checks, not sent", "warn"
+    tip = "The form carries this letter" if cover.sent else "The letter never passed its checks"
+    return f'<span class="chip {kind}" title="{escape(tip)}">{escape(label)}</span>'
+
+
+def _cover(cover: CoverView) -> str:
+    body = "".join(f"<p>{escape(p)}</p>" for p in (cover.salutation, *cover.paragraphs))
+    return (
+        '<div class="answer cover"><div class="q">Cover letter '
+        '<span class="count">· your letterhead and sign-off are added when the form is filled'
+        f'</span></div><div class="letter">{body}</div></div>'
+    )
+
+
 def _card(card: Card, now: dt.datetime, mode: str) -> str:
     rank = f'<span class="rank">#{card.rank}</span>' if card.rank else ""
     meta = [card.location or "location not given", f"posted {_ago(card.posted, now)}"]
@@ -122,6 +143,8 @@ def _card(card: Card, now: dt.datetime, mode: str) -> str:
             + (f"{waiting} not approved yet" if waiting else "all approved")
             + "</span>"
         )
+    if card.cover is not None:
+        chips.append(_cover_chip(card.cover))
     apply = (
         f'<a class="btn primary" href="{escape(card.apply_url)}" target="_blank" '
         f'rel="noopener noreferrer">Apply on {escape(card.apply_source or "site")} ↗</a>'
@@ -152,6 +175,8 @@ def _card(card: Card, now: dt.datetime, mode: str) -> str:
         summary = "<summary>Resume choice, eligibility notes, the posting</summary>"
         details = f"<details>{summary}{why}{notes}{excerpt}</details>"
     drafts = "".join(_draft(d) for d in card.drafts) if mode == "queue" else ""
+    if mode == "queue" and card.cover is not None:
+        drafts = _cover(card.cover) + drafts
     return (
         f'<article class="card" id="job-{card.job_id}" data-id="{card.job_id}">'
         f'<div class="top"><div><h3>{rank}{escape(card.company)} · {escape(card.title)}</h3>'

@@ -198,3 +198,20 @@ def draft_step(draft: Callable[[], DraftSummary]) -> Step:
         return "; ".join(parts) or None
 
     return "drafts", run
+
+
+def cover_step(write: Callable[[], DraftSummary]) -> Step:
+    """Write the cover letters of the best-ranked forms that have a cover letter box and no
+    letter yet (3.9b), after the drafts and before filling: a form with such a box waits for its
+    letter, so this is what lets it be filled. The AI client's own caps bound the spend."""
+
+    def run() -> str | None:
+        done = write()
+        parts = []
+        if done.postings:
+            parts.append(f"wrote {done.postings} cover letter(s) (${done.cost_usd:.2f})")
+        if done.stopped:
+            parts.append(f"cover letters stopped: {done.stopped}")
+        return "; ".join(parts) or None
+
+    return "cover letters", run

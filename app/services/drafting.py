@@ -7,7 +7,7 @@ Two steps, each limited per run, in the queue's order (fit x freshness):
    from Greenhouse's public API (`fetch_form`), classify each one
    (`app.drafting.questions`) and store them (`application_forms`).
 2. `run(limit)` - for packets with a stored form and questions to draft
-   (essays; a cover letter when required, or when `optional_cover_letters`):
+   (essays; cover letters are the cover pipeline's, 3.9b):
    - the resume is the rules' pick (`resume_key`) - the AI judge's pick is off
      (`app.resume_choice.policy`, 2.8); with `use_judge` it is the judge's
      (`judged_resume`) and a packet the judge hasn't seen yet waits for it. A
@@ -180,7 +180,6 @@ class DraftService:
         session_factory: SessionFactory = session_scope,
         notes: RedactedResume | None = None,
         use_judge: bool = USE_JUDGE,
-        optional_cover_letters: bool = False,
         max_consecutive_failures: int = 3,
         fetch_concurrency: int = 4,
     ) -> None:
@@ -196,7 +195,6 @@ class DraftService:
         if form_source is not None:
             self._form_sources.setdefault("greenhouse", form_source)
         self._session_factory = session_factory
-        self._cover_letters = optional_cover_letters
         self._max_failures = max_consecutive_failures
         self._concurrency = fetch_concurrency
 
@@ -289,7 +287,7 @@ class DraftService:
         waiting = not_sent = 0
         for work in works:
             questions = [FormQuestion.model_validate(q) for q in work.questions]
-            wanted = to_draft(questions, optional_cover_letters=self._cover_letters)
+            wanted = to_draft(questions)
             todo = [
                 c
                 for c in wanted

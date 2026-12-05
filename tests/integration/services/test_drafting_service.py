@@ -276,14 +276,14 @@ def test_an_invented_fact_sends_the_answer_to_review(
     assert why.details["unsupported"] == ["built a Python service", "the number 12"]
 
 
-def test_optional_cover_letters_on_request(
+def test_cover_letters_are_never_drafted_here(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _seed(db_session)
-    service = _service(session_factory, _model(), optional_cover_letters=True)
+    service = _service(session_factory, _model())
     service.fetch_forms(limit=10_000)
     service.run(limit=10_000)
-    assert set(_drafts(db_session, job)) == {"q_why", "cover_letter"}
+    assert set(_drafts(db_session, job)) == {"q_why"}  # the form has a cover letter box too
 
 
 def test_who_waits_and_who_is_never_sent(

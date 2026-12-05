@@ -88,6 +88,8 @@ class FillContext:
     ats: str = ""  # "lever" | "greenhouse": a few fixed fields are written differently
     location: str = ""  # where the posting is ("New York, NY"), for "where will you work?"
     employment_type: str = ""  # the posting's own word: "Full time", "Part time", "Intern"
+    cover_text: str = field(default="", repr=False)  # the finished cover letter, if there is one
+    cover_tried: bool = False  # a letter was tried for this job (and did not pass): don't wait
 
     @property
     def internship(self) -> bool:
@@ -126,6 +128,24 @@ def _nothing(q: Question, reason: str) -> Decision:
 
 def _review(q: Question, reason: str) -> Decision:
     return Decision(q.key, Outcome.REVIEW, "-", (), reason)
+
+
+COVER_SOURCE = "cover:letter"
+
+
+def _cover(q: Question, c: FillContext) -> Decision:
+    """Every cover letter box gets the job's letter, an optional one too (3.9b). The text is for
+    a text box; for a file box `plan_fields` marks it by its source and the PDF is printed when
+    the job is filled. No letter yet: the form waits for it (the scheduled run writes them
+    first). A letter that was tried and failed its checks is never sent: an optional box stays
+    empty, a required one is mine."""
+    if c.cover_text:
+        return _fill(q, COVER_SOURCE, c.cover_text)
+    if c.cover_tried:
+        if q.required:
+            return _review(q, "a required cover letter: the one written did not pass its checks")
+        return Decision(q.key, Outcome.BLANK, "-", (), "optional: no letter passed its checks")
+    return _review(q, "waiting for its cover letter")
 
 
 # --- picking a value into the question's shape -----------------------------------------
@@ -1118,6 +1138,8 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
 
 
 def decide(q: Question, c: FillContext) -> Decision:
+    if q.kind is Kind.COVER_LETTER or (q.key == "cover_letter" and c.ats == "greenhouse"):
+        return _cover(q, c)
     fixed = _fixed(q, c)
     if fixed is not None:
         return fixed

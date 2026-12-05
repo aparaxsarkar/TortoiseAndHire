@@ -28,6 +28,7 @@ from app.models import (
     ApplicationForm,
     ApplicationPacket,
     Company,
+    CoverLetter,
     IngestionRun,
     Job,
     QueueSkip,
@@ -79,6 +80,22 @@ class DraftView:
     approved_at: dt.datetime | None
     status: str
     details: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class CoverView:
+    """A job's cover letter as the review page shows it: the greeting and the three paragraphs
+    (the letterhead and sign-off are added from the profile when the form is filled)."""
+
+    status: str  # ok | review | failed
+    salutation: str
+    paragraphs: tuple[str, ...]
+    edited: bool  # mine, not the pipeline's
+
+    @property
+    def sent(self) -> bool:
+        """Will the form carry it? An edited letter always; a drafted one only when it is ok."""
+        return self.edited or self.status == "ok"
 
 
 def _posted() -> ColumnElement[dt.datetime]:
@@ -231,6 +248,16 @@ class ReviewRepository:
         for job_id, views in out.items():
             order = {q.get("key"): i for i, q in enumerate(forms.get(job_id) or [])}
             views.sort(key=lambda v: order.get(v.question_key, len(order)))
+        return out
+
+    def covers(self, job_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, CoverView]:
+        """Each job's stored cover letter (the one I edited when there is one)."""
+        out: dict[uuid.UUID, CoverView] = {}
+        for row in self.session.scalars(select(CoverLetter).where(CoverLetter.job_id.in_(job_ids))):
+            mine = row.final_paragraphs
+            out[row.job_id] = CoverView(
+                row.status, row.salutation, tuple(mine or row.paragraphs), bool(mine)
+            )
         return out
 
     def set_answer(

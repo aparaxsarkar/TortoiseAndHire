@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from app.browser.playwright_browser import pick_option
 from app.drafting.questions import Kind
 from app.fillers import FillContext, Outcome, Question, decide
@@ -70,12 +72,34 @@ def test_greenhouse_names_and_phone() -> None:
     assert decide(_q("phone", "Phone"), _ctx("lever")).value == "555 010 7777"
 
 
-def test_a_cover_letter_field_is_blank_unless_required() -> None:
+def _with_letter(ctx: FillContext, text: str = "", tried: bool = False) -> FillContext:
+    return dataclasses.replace(ctx, cover_text=text, cover_tried=tried)
+
+
+def test_every_cover_letter_box_gets_the_letter_optional_ones_too() -> None:
+    types = ("input_file", "textarea")
+    for required in (False, True):
+        box = Question("cover_letter", "Cover Letter", Kind.COVER_LETTER, required, types)
+        got = decide(box, _with_letter(_ctx(), "Dear Acme Hiring Team,"))
+        assert got.outcome is Outcome.FILL and got.source == "cover:letter"
+        assert got.value == "Dear Acme Hiring Team,"
+    # a custom question on any ATS, recognised by its label, gets it too
+    custom = Question("question_9", "Cover letter", Kind.COVER_LETTER, False, ("textarea",))
+    assert decide(custom, _with_letter(_ctx("ashby"), "Dear Acme,")).source == "cover:letter"
+
+
+def test_a_form_waits_for_a_letter_that_is_not_written_yet() -> None:
+    optional = Question("cover_letter", "Cover Letter", Kind.COVER_LETTER, False, ("input_file",))
+    waiting = decide(optional, _ctx())
+    assert waiting.outcome is Outcome.REVIEW and waiting.reason == "waiting for its cover letter"
+
+
+def test_a_letter_that_failed_its_checks_is_never_sent() -> None:
     types = ("input_file", "textarea")
     optional = Question("cover_letter", "Cover Letter", Kind.COVER_LETTER, False, types)
-    assert decide(optional, _ctx()).outcome is Outcome.BLANK
+    assert decide(optional, _with_letter(_ctx(), tried=True)).outcome is Outcome.BLANK
     required = Question("cover_letter", "Cover Letter", Kind.COVER_LETTER, True, types)
-    assert decide(required, _ctx()).outcome is Outcome.REVIEW
+    assert decide(required, _with_letter(_ctx(), tried=True)).outcome is Outcome.REVIEW
 
 
 def test_employment_and_education_come_from_the_profiles_first_entries() -> None:

@@ -40,6 +40,7 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:13.5p
 border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px}
 .answer{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .q{font-weight:600;font-size:14px;margin-bottom:4px}
+.letter{font-size:14px;line-height:1.5;max-width:70ch}.letter p{margin:0 0 .7em}
 .flags{margin:4px 0 6px;padding-left:18px;color:var(--warn);font-size:13px}
 textarea{width:100%;min-height:150px;font:inherit;font-size:14.5px;line-height:1.55;color:var(--text);
 background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical}

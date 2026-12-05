@@ -12,15 +12,18 @@ employer's own question text, never a value.
 from __future__ import annotations
 
 import collections
+import datetime as dt
 import re
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
 from app.applying import FieldAudit, FieldKind, PlanField
+from app.cover.letter import Header, Letter, render_text
+from app.db.repositories.cover import CoverRepository
 from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
 from app.drafting.answers import with_name
@@ -32,6 +35,7 @@ from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
+from app.services.cover_letters import build_header
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
@@ -45,6 +49,9 @@ class JobPlan:
     resume_key: str
     questions: tuple[Question, ...]
     decisions: tuple[Decision, ...]
+    # the job's finished cover letter (its letterhead, date and sign-off added), when it has one:
+    # a file box gets it printed to a PDF when the job is filled (3.9b)
+    cover: tuple[Header, Letter] | None = field(default=None, repr=False)
 
     def of(self, outcome: Outcome) -> list[tuple[Question, Decision]]:
         return [
@@ -65,10 +72,12 @@ class FillService:
         *,
         session_factory: SessionFactory = session_scope,
         use_judge: bool = USE_JUDGE,
+        today: Callable[[], dt.date] = dt.date.today,
     ) -> None:
         self._loaded = loaded
         self._session_factory = session_factory
         self._use_judge = use_judge
+        self._today = today
 
     @property
     def profile(self) -> Profile:
@@ -79,17 +88,34 @@ class FillService:
             repo = DraftRepository(session)
             work = [w for w in repo.with_forms() if ats is None or w.ats == ats]
             answers = repo.usable_answers()
+            covers = CoverRepository(session)
+            letters = covers.usable()
+            tried = set(covers.by_job())
         if limit is not None:
             work = work[:limit]
-        return [self._plan(w, answers.get(w.job_id, {})) for w in work]
+        return [
+            self._plan(w, answers.get(w.job_id, {}), letters.get(w.job_id), w.job_id in tried)
+            for w in work
+        ]
 
     def plan(self, job_id: uuid.UUID) -> JobPlan | None:
         return next((p for p in self.plans() if p.job_id == job_id), None)
 
-    def _plan(self, work: DraftWork, answers: dict[str, str]) -> JobPlan:
+    def _plan(
+        self,
+        work: DraftWork,
+        answers: dict[str, str],
+        found: tuple[str, list[str]] | None = None,
+        tried: bool = False,
+    ) -> JobPlan:
         key = (work.judged_resume if self._use_judge else None) or work.resume_key
         who = self._loaded.profile.personal
         name = who.full_name or f"{who.first_name} {who.last_name}"
+        cover: tuple[Header, Letter] | None = None
+        if found is not None:
+            header = build_header(self._loaded.profile, work.company, work.title, self._today())
+            letter = Letter(found[0], (found[1][0], found[1][1], found[1][2]))
+            cover = (header, letter)
         ctx = FillContext(
             self._loaded.profile,
             work.company,
@@ -99,11 +125,13 @@ class FillService:
             work.ats,
             work.location,
             work.employment_type,
+            render_text(*cover) if cover else "",
+            cover is None and tried,
         )
         questions = tuple(question_from_stored(q) for q in work.questions)
         return JobPlan(
             work.job_id, work.company, work.title, work.ats, key, questions,
-            tuple(decide_all(questions, ctx)),
+            tuple(decide_all(questions, ctx)), cover,
         )  # fmt: skip
 
 

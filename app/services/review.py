@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import TortoiseError
 from app.core.logging import get_logger
 from app.db.repositories import queue_order
+from app.db.repositories.review import CoverView as CoverView
 from app.db.repositories.review import DraftView as DraftView
 from app.db.repositories.review import Link, QueueRow, ReviewRepository
 from app.db.session import session_scope
@@ -83,6 +84,7 @@ class Card:
     drafts: tuple[DraftView, ...]
     applied_at: dt.datetime | None = None
     skipped_at: dt.datetime | None = None
+    cover: CoverView | None = None  # the cover letter written for this job, if any (3.9b)
 
     @property
     def to_approve(self) -> int:
@@ -127,6 +129,7 @@ def _card(
     links: dict[uuid.UUID, list[Link]],
     drafts: dict[uuid.UUID, list[DraftView]],
     use_judge: bool = USE_JUDGE,
+    covers: dict[uuid.UUID, CoverView] | None = None,
 ) -> Card:
     judged = use_judge and row.judge_status == "judged" and row.judged_resume is not None
     resume = (row.judged_resume if use_judge else None) or row.resume_key
@@ -156,6 +159,7 @@ def _card(
         drafts=tuple(drafts.get(row.job_id, [])),
         applied_at=row.applied_at,
         skipped_at=row.skipped_at,
+        cover=(covers or {}).get(row.job_id),
     )
 
 
@@ -183,9 +187,9 @@ class ReviewService:
 
     def _cards(self, repo: ReviewRepository, rows: list[QueueRow], first_rank: int) -> list[Card]:
         ids = [r.job_id for r in rows]
-        links, drafts = repo.links(ids), repo.drafts(ids)
+        links, drafts, covers = repo.links(ids), repo.drafts(ids), repo.covers(ids)
         return [
-            _card(row, first_rank + i if first_rank else 0, links, drafts, self._use_judge)
+            _card(row, first_rank + i if first_rank else 0, links, drafts, self._use_judge, covers)
             for i, row in enumerate(rows)
         ]
 

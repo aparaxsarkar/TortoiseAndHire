@@ -62,6 +62,7 @@ from app.applying.submission import SubmitPolicy
 from app.browser import ChromeError, ChromeLauncher, MacNotifier, PlaywrightBrowser
 from app.browser.chrome import DEFAULT_PORT
 from app.browser.fixture_server import FixtureServer
+from app.browser.pdf import print_pdf
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.profile import LoadedProfile, ProfileError, load_profile
@@ -69,6 +70,7 @@ from app.profile import LoadedProfile, ProfileError, load_profile
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "forms" / "greenhouse_like.html"
 SUPPORT = Path.home() / "Library" / "Application Support" / "TortoiseAndHire"
+LETTERS_DIR = "cover-letters"  # in the private folder: the printed letters (PDFs)
 PROFILE_DIR = SUPPORT / "browser-profile"  # (the old Google Chrome one was "chrome-profile")
 
 
@@ -171,7 +173,9 @@ def run_lever(
             mailbox=browser.mailbox(),
         )
         try:
-            run = AutoApplyService(FillService(loaded), apply).run(
+            run = AutoApplyService(
+                FillService(loaded), apply, pdf=print_pdf, letters_dir=private / LETTERS_DIR
+            ).run(
                 ats=ats,
                 limit=args.limit,
                 include_incomplete=args.include_incomplete,

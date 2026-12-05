@@ -11,21 +11,29 @@ Logs carry ids and counts, never a value.
 
 from __future__ import annotations
 
+import dataclasses
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
+from app.applying import FieldAudit, PlanField
+from app.cover.letter import Header, render_html
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.repositories.drafts import DraftRepository
 from app.db.session import session_scope
+from app.fillers.mapper import COVER_SOURCE
 from app.services.apply import ApplyJob, ApplyService, AttemptResult, SubmitRefused
 from app.services.filling import FillService, JobPlan, plan_fields
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
+# prints HTML to a one-page PDF at a path (the dedicated Chrome, headless: `app.browser.pdf`)
+PdfPrinter = Callable[[str, Path], None]
 
 LEVER = "lever"
 GREENHOUSE = "greenhouse"
@@ -72,10 +80,14 @@ class AutoApplyService:
         apply: ApplyService,
         *,
         session_factory: SessionFactory = session_scope,
+        pdf: PdfPrinter | None = None,
+        letters_dir: Path | None = None,
     ) -> None:
         self._fill = fill
         self._apply = apply
         self._session_factory = session_factory
+        self._pdf = pdf
+        self._letters_dir = letters_dir
 
     def run(
         self,
@@ -145,6 +157,7 @@ class AutoApplyService:
                 run.no_link += 1
                 continue
             fields, unanswered = plan_fields(plan, self._fill.profile)
+            fields, unanswered = self._with_letter_pdf(plan, fields, unanswered)
             if ats not in earned:
                 earned[ats] = self._apply.earned(ats) is None
             press = submit and earned[ats]
@@ -157,3 +170,58 @@ class AutoApplyService:
             results = self._apply.run_batch([job for _, job in chosen])
             run.attempts = [(plan, res) for (plan, _), res in zip(chosen, results, strict=True)]
         return run
+
+    def _with_letter_pdf(
+        self, plan: JobPlan, fields: list[PlanField], unanswered: tuple[FieldAudit, ...]
+    ) -> tuple[list[PlanField], tuple[FieldAudit, ...]]:
+        """A cover letter *file* box gets the letter printed to a one-page PDF (a text box
+        already has its text). If the PDF can't be made the box is left unanswered, with the
+        reason: the form is filled and left for me, never sent without it."""
+        out: list[PlanField] = []
+        lost: list[FieldAudit] = []
+        pdf: Path | None = None
+        for f in fields:
+            if f.source != COVER_SOURCE or f.kind != "file":
+                out.append(f)
+                continue
+            try:
+                if pdf is None:
+                    pdf = self._print_letter(plan)
+                out.append(dataclasses.replace(f, value=str(pdf)))
+            except Exception as exc:  # the browser, the disk, a letter that overflowed a page
+                lost.append(
+                    FieldAudit(
+                        f.key,
+                        f.label,
+                        "file",
+                        "-",
+                        written=False,
+                        verified=False,
+                        problem=f"the cover letter PDF could not be made ({type(exc).__name__})",
+                    )
+                )
+        return out, (*unanswered, *lost)
+
+    def _print_letter(self, plan: JobPlan) -> Path:
+        if plan.cover is None or self._pdf is None or self._letters_dir is None:
+            raise RuntimeError("no way to print the letter")
+        header, letter = plan.cover
+        dest = self._letters_dir / str(plan.job_id) / letter_file_name(header)
+        self._pdf(render_html(header, letter), dest)
+        pages = pdf_pages(dest)
+        if pages != 1:
+            dest.unlink(missing_ok=True)
+            raise ValueError(f"the letter printed on {pages} pages")
+        return dest
+
+
+def letter_file_name(header: Header) -> str:
+    """What the employer sees as the file's name: "<Name> Cover Letter.pdf"."""
+    name = re.sub(r"[^\w .-]", "", header.name).strip() or "Applicant"
+    return f"{name} Cover Letter.pdf"
+
+
+def pdf_pages(path: Path) -> int:
+    from pypdf import PdfReader
+
+    return len(PdfReader(path).pages)
