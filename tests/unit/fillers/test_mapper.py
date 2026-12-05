@@ -838,3 +838,51 @@ def test_a_location_list_with_an_all_or_no_preference_option_gets_that_never_a_p
     )
     plain = ("Austin, TX", "Boston, MA")  # no such option: the posting's own place
     assert decide(_q("Preferred office location", options=plain), where).value == "Boston, MA"
+
+
+# --- an immigration case is not "sponsorship for employment authorization" -------------------
+
+PETITION = (
+    "Will you now or in the future require Acme to commence (“sponsor”) an immigration "
+    "case in order to employ you (for example, H-1B or other employment-based immigration cases)?"
+)
+
+
+def _petition_ctx(answer: bool | None) -> FillContext:
+    wa = {**ME["work_authorization"], "require_h1b_petition": answer}
+    return _ctx(work_authorization=wa)
+
+
+def test_a_question_about_starting_an_immigration_case_is_answered_from_its_own_fact() -> None:
+    # what I need is the employer behind my OPT / CPT, not an H-1B petition
+    q = _q(PETITION, Kind.ELIGIBILITY, options=YN)
+    assert _fill(q, _petition_ctx(False))[0] == "No"
+    assert _fill(q, _petition_ctx(True))[0] == "Yes"
+    # no stored answer: never inferred from the general one - it goes to review
+    assert decide(q, _petition_ctx(None)).outcome is Outcome.REVIEW
+    petition = _q("Will you require us to file a petition for you?", options=YN)
+    assert _fill(petition, _petition_ctx(False))[0] == "No"
+
+
+def test_the_general_sponsorship_questions_keep_the_general_answer() -> None:
+    c = _petition_ctx(False)  # the same profile: sponsorship IS needed, an H-1B petition isn't
+    for label in (
+        "Do you currently, or will you in the future, require sponsorship for employment "
+        "authorization?",
+        "Will you require visa sponsorship (for example H-1B)?",
+        "Will you require sponsorship for a work visa?",
+    ):
+        assert _fill(_q(label, Kind.ELIGIBILITY, options=YN), c)[0] == "Yes", label
+
+
+def test_an_opt_option_beats_the_petition_answer() -> None:
+    options = ("Yes", "No", "I currently have OPT/CPT")
+    q = _q("Will you require us to file an H-1B petition?", Kind.ELIGIBILITY, options=options)
+    assert _fill(q, _petition_ctx(False))[0] == "I currently have OPT/CPT"
+
+
+def test_city_and_state_gets_both_but_a_city_box_gets_the_city() -> None:
+    assert _fill(_q("City and State", key="q1"))[0] == "Testville, NJ"
+    assert _fill(_q("City, State", key="q1"))[0] == "Testville, NJ"
+    assert _fill(_q("City", key="q2"))[0] == "Testville"
+    assert _fill(_q("Location (City)", key="q3"))[0] == "Testville"

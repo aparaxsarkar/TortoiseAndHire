@@ -52,7 +52,7 @@ from app.drafting.questions import Classified, Kind
 from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
-DRAFT_VERSION = "2026-12-01.f"  # .f: past firsts are fine (.e: relevance, no repeats)
+DRAFT_VERSION = "2026-12-05.g"  # .g: matter-of-fact, no deference (.f: past firsts are fine)
 CHECK_VERSION = "2026-12-01.e"  # .e: "my proudest / best / favourite" is a claim for the notes
 DRAFT_MAX_TOKENS = 12_000  # adaptive thinking plus several answers
 CHECK_MAX_TOKENS = 12_000
@@ -72,6 +72,9 @@ MIN_QUOTE_CHARS = 3  # "SQL" from a skills list is a real quote
 # said "my first full-time role" - true, but it reads as underqualified with two
 # internships behind it; a revision called a project "the one I am proudest of";
 # the same "messy into a system that works" line came twice in one application.)
+# (.g, 2026-12-05, after a draft closed "with humility about what they know that I do not":
+# it reads as ingratiating. Curious about the company's work and sure of the fit, said
+# plainly - no flattery, no deference, no performed modesty.)
 DRAFT_INSTRUCTIONS = """\
 You are applying for this job, answering the open questions on \
 the application yourself. Below is your own background - everything you have \
@@ -97,6 +100,13 @@ stringing short ones together; never a fragment or a three-word sentence. For \
 example (made-up facts), not "I also have professional experience. At Initech I \
 built a search API. It made lookups 3x faster." but "Before graduate school, I \
 built the search API at Initech, which made lookups three times faster."
+- Straightforward and matter-of-fact. You are a strong candidate and you say so \
+plainly: what you have done, why it fits this role, what you would do. Show curiosity \
+about what the company is building through something specific you want to work on, \
+never by praising the company or being modest on your own behalf - no "humility", \
+"honored", "grateful", "I would be lucky", "what they know that I do not", no \
+closing line of deference. Confident, not boastful: no superlatives about yourself \
+either.
 - Specific, never generic. No clichés ("passionate about", "fast-paced \
 environment", "leverage", "synergy"), no flattery, don't restate the question.
 - Every sentence answers the question that was asked. Your notes are material to \

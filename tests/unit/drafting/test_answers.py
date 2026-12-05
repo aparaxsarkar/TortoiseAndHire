@@ -342,3 +342,13 @@ def test_a_revision_sees_the_other_answers_so_it_does_not_repeat_them() -> None:
     ) in prompt
     alone = revise_request(POSTING, {"Q2": limited}, {"Q2": "x"}, {"Q2": ["y"]}, RESUME)
     assert "<other_answers>" not in alone.request.prompt
+
+
+def test_the_voice_is_matter_of_fact_not_deferential() -> None:
+    from app.drafting.answers import DRAFT_INSTRUCTIONS
+
+    text = " ".join(DRAFT_INSTRUCTIONS.split())
+    assert "Straightforward and matter-of-fact" in text
+    assert "never by praising the company or being modest on your own behalf" in text
+    assert "what they know that I do not" in text  # named as the thing not to write
+    assert DRAFT_VERSION.startswith("2026-12-05")  # a prompt change is a new version

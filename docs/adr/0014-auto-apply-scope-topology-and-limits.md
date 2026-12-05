@@ -270,3 +270,12 @@ macOS blocks launchd jobs from `~/Documents`, which is where the private folder 
 `~/Documents/TortoiseAndHire-private` is a symlink to it), rather than granting the venv's Python
 Full Disk Access - that would let any script run by that Python read everything. Nothing about
 what may be sent where changes; the folder is only elsewhere.
+
+Also (2026-12-05, said by me): a question that asks the employer to *start an immigration case or
+file a petition* ("commence an immigration case ... for example H-1B") is answered **No**
+(`work_authorization.require_h1b_petition`): what I need is the employer behind my OPT / CPT; an
+H-1B is optional later. The general "will you need sponsorship for employment authorization?"
+and any list that offers OPT / CPT keep the earlier answers. Drafted answers are
+**matter-of-fact**: curious about the company's work and sure of the fit, said plainly - no
+flattery, no deference, no performed modesty ("with humility about what they know that I do
+not" is the kind of line this rules out).

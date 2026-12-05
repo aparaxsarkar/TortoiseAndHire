@@ -274,6 +274,17 @@ def _status_note(q: Question, c: FillContext, label: str) -> Decision | None:
     return None
 
 
+# A question about the employer *starting an immigration case* ("commence an immigration case
+# ... for example H-1B", "will you require us to file a petition?") is not the general "will
+# you need sponsorship for employment authorization?": what I need is the employer behind my
+# OPT / CPT, not a petition. A question that also speaks of visa sponsorship or work
+# authorization in general stays the general one.
+_PETITION = re.compile(r"\bh ?1b\b|immigration (case|petition)|\bpetition\b")
+_GENERAL_SPONSORSHIP = re.compile(
+    r"employment authori[sz]ation|work authori[sz]ation|work visa|visa sponsor|\b(opt|cpt|stem)\b"
+)
+
+
 @rule(r"sponsor|visa|h ?1b|work permit|petition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
     if (note := _status_note(q, c, label)) is not None:
@@ -281,6 +292,8 @@ def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
     if (status := _visa_status_option(q, c)) is not None:
         return status
     wa = c.profile.work_authorization
+    if _PETITION.search(label) and not _GENERAL_SPONSORSHIP.search(label):
+        return _yn(q, "profile:work_authorization.require_h1b_petition", wa.require_h1b_petition)
     if "without" in label.split():
         # "Eligible to work ... without sponsorship?": yes = no sponsorship needed
         need = wa.require_sponsorship_now_or_future
@@ -866,7 +879,9 @@ def _city(q: Question, c: FillContext, label: str) -> Decision | None:
     state = a.state[0] if a.state else None
     if not a.city:
         return None
-    where = f"{a.city}, {state}" if state and not re.search(r"\bcity\b", label) else a.city
+    # "City" alone wants the city; "City and State" / "City, State" wants both
+    both = state and (not re.search(r"\bcity\b", label) or re.search(r"\bstate\b", label))
+    where = f"{a.city}, {state}" if both else a.city
     got = _pick(q, "profile:personal.address", [where, a.city])
     if got is None and q.options:
         # regions the company lists ("Bay Area", "Boston metro", "Other US location (open to

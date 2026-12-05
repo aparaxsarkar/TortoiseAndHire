@@ -484,7 +484,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   true", "are you 18+" and "final internship?" (internships) = yes; optional = left unchecked) and otherwise only this way, never
   guessed. A standing answer may also carry a `choice` - the options that say it, best first,
   separated by `;` (a list takes the first one present, a multi-select every one present) -
-  for a question whose options your sentence can't be. `work_authorization.status_note` is the sentence written into a box that asks you to
+  for a question whose options your sentence can't be. `work_authorization.require_h1b_petition` answers a question that asks the employer to *start
+  an immigration case / file a petition (for example H-1B)* - "No" (what you need is the
+  employer behind your OPT / CPT); a question that offers OPT / CPT, or asks about visa or
+  employment-authorization sponsorship in general, is answered by the fields above; with no
+  stored answer it goes to review, never inferred. `City and State` gets "City, ST", a plain
+  City box just the city. `work_authorization.status_note` is the sentence written into a box that asks you to
   explain your work authorization or sponsorship need. `embargoed_country_ties` answers the "national, citizen or permanent resident
   of Cuba, Iran, North Korea, Syria ..." question (yes only if it names your own country).
 - **Check the fit score** (roadmap 2.3) — `make fit-report` scores every

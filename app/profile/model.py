@@ -105,6 +105,10 @@ class WorkAuthorization(_Section):
     require_sponsorship_now_or_future: Answer = None
     require_sponsorship_now: Answer = None
     require_sponsorship_future: Answer = None
+    # "Will you require us to start an immigration case / file a petition (e.g. H-1B)?" - a
+    # different question from "sponsorship for employment authorization": what I need is the
+    # employer behind my OPT / CPT, not a petition
+    require_h1b_petition: Answer = None
     status: Text | None = None
     status_dropdown_labels: Choices = Field(default_factory=list)
     status_if_none: Literal["review"] = "review"
