@@ -114,3 +114,19 @@ def test_the_check_agent_runs_once_when_loaded_with_nothing_to_fill(tmp_path: Pa
     assert agent["ProgramArguments"][-1] == "--check"
     assert agent["RunAtLoad"] is True and "StartCalendarInterval" not in agent
     assert APPLY_WRAPPER.exists() and os.access(APPLY_WRAPPER, os.X_OK)
+
+
+def test_run_now_says_so_when_the_agent_was_never_installed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import subprocess
+
+    import scripts.schedule as schedule
+
+    monkeypatch.setattr(
+        schedule, "_launchctl", lambda *a, **k: subprocess.CompletedProcess(a, 113, "", "")
+    )
+    assert schedule.run_now("apply") == 1
+    assert "make apply-schedule-install" in capsys.readouterr().out
+    assert schedule.run_now("ingest") == 1
+    assert "make schedule-install" in capsys.readouterr().out

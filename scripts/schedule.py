@@ -197,7 +197,11 @@ def status(agent: str = "ingest") -> int:
 
 def run_now(agent: str = "ingest") -> int:
     label = APPLY_LABEL if agent == "apply" else LABEL
-    _launchctl("kickstart", f"{_domain()}/{label}")
+    started = _launchctl("kickstart", f"{_domain()}/{label}", check=False)
+    if started.returncode != 0:  # launchd's 113 is "no such service": it was never installed
+        target = "apply-schedule-install" if agent == "apply" else "schedule-install"
+        print(f"Not installed (launchd exit {started.returncode}): run `make {target}` first.")
+        return 1
     print(f"Started. Follow it in {log_dir()}")
     return 0
 
