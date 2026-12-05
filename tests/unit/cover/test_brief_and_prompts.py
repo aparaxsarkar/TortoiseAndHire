@@ -276,6 +276,12 @@ def test_the_tools_named_are_only_those_in_both_the_resume_and_the_job_text() ->
     # most mentioned first; a tie keeps the order of the tool list (Java before Docker)
     assert common_skills(resume, posting) == ("Python", "Java", "Docker")
     assert common_skills(resume, posting, limit=1) == ("Python",)
-    assert common_skills(resume, "Nothing technical here.") == ()
+    # fewer shared than three: the resume's own most-mentioned tools make up the number
+    short = "We use Docker and Kubernetes."
+    assert common_skills("Python, Python, Docker, Rust, Rust, Rust", short) == (
+        "Docker", "Rust", "Python",
+    )  # fmt: skip
+    assert common_skills("Python, Docker", "Nothing technical here.") == ("Python", "Docker")
+    assert common_skills("No tools listed.", "Python everywhere") == ()
     # "Go" must not be found inside "Google" or "good"; "C++" is a tool, "C" is not
-    assert common_skills("Go, C++", "A good job at Google using C++") == ("C++",)
+    assert common_skills("Go, C++", "A good job at Google using C++", limit=1) == ("C++",)

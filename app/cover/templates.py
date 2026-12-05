@@ -242,15 +242,16 @@ fit:
       faster.{skills_sentence}
   ml:
     - >-
-      At Fixture Labs I worked on parameter-efficient fine-tuning of language models. Adapters cut
-      training time by 40 percent, and LoRA kept 96 percent of the accuracy with 90 times fewer
-      parameters. I have also won three hackathons, building in teams against a deadline, which
-      taught me to ship something that works.{skills_sentence}
+      At Fixture Labs I worked on parameter-efficient fine-tuning of language models. I was able
+      to cut the training time of models by 40 percent using adapters, and to retain 96 percent of
+      the accuracy using LoRA with 90 times fewer parameters. I have also won three hackathons,
+      building in teams against a deadline, which taught me to ship something that works under
+      pressure and tight time constraints.{skills_sentence}
     - >-
       I have won three hackathons, each one a team building against a deadline. At Fixture Labs I
-      then worked on fine-tuning language models efficiently. Adapters cut training time by 40
-      percent, and LoRA kept 96 percent of the accuracy with 90 times fewer
-      parameters.{skills_sentence}
+      then worked on fine-tuning language models efficiently. I was able to cut the training time
+      of models by 40 percent using adapters, and to retain 96 percent of the accuracy using LoRA
+      with 90 times fewer parameters.{skills_sentence}
 skills:
   - I have worked extensively with {skills}, so I can take ownership of projects quickly.
   - I have worked extensively with {skills}, and I can take ownership of projects quickly.
@@ -321,7 +322,7 @@ def compose(
         where=past[1] if past else "",
         where_tech=where_tech,
     )
-    chosen = slots.skills[:3]
+    chosen = slots.skills[:3]  # always three when the resume has them: two reads thin
     shared = templates.skills[seed % len(templates.skills)]
     skills = ""
     if chosen:

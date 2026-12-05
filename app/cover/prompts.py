@@ -274,10 +274,18 @@ def _has(tool: str, text: str) -> int:
 
 
 def common_skills(resume: str, posting: str, limit: int = 3) -> tuple[str, ...]:
-    """The tools the resume and the job text both name, the job's most-mentioned first. Chosen by
-    code, so a tool can never be named that the applicant does not list."""
-    found = [
+    """Up to `limit` tools to say the applicant has worked with: first the ones the resume and
+    the job text both name (the job's most-mentioned first), then, to make up the number, the
+    ones the resume names most. Chosen by code from the resume's own words, so a tool can never
+    be named that the applicant does not list."""
+    shared = [
         (tool, _has(tool, posting)) for tool in _TOOLS if _has(tool, resume) and _has(tool, posting)
     ]
-    found.sort(key=lambda item: -item[1])
-    return tuple(tool for tool, _ in found[:limit])
+    shared.sort(key=lambda item: -item[1])
+    chosen = [tool for tool, _ in shared[:limit]]
+    if len(chosen) < limit:
+        rest = [(tool, _has(tool, resume)) for tool in _TOOLS if tool not in chosen]
+        rest = [item for item in rest if item[1]]
+        rest.sort(key=lambda item: -item[1])
+        chosen += [tool for tool, _ in rest[: limit - len(chosen)]]
+    return tuple(chosen)
