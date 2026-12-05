@@ -62,7 +62,7 @@ fit:                            # paragraph 2, by kind of role
   sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
   ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
 skills:                         # named only when the resume and the job text share tools
-  - " {skills} {are} required for this role, and I have worked in {stack} extensively, so I will be able to take ownership of projects quickly."
+  - " I have worked extensively with {skills}, so I can take ownership of projects quickly."
 close:
   - "Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role."
 ```
@@ -82,9 +82,8 @@ added by code from the profile.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
 > company hackathon won third place. Since then I have won two more hackathons, so I know how to
-> work in a team and ship something that runs by the deadline. Python, TypeScript and PostgreSQL are
-> required for this role, and I have worked in this stack extensively, so I will be able to take
-> ownership of projects quickly.
+> work in a team and ship something that runs by the deadline. I have worked
+> extensively with Python, TypeScript and PostgreSQL, so I can take ownership of projects quickly.
 >
 > Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role.
 

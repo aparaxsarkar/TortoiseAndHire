@@ -252,12 +252,8 @@ fit:
       percent, and LoRA kept 96 percent of the accuracy with 90 times fewer
       parameters.{skills_sentence}
 skills:
-  - >-
-    {skills} {are} required for this role, and I have worked in {stack} extensively, so I will be
-    able to take ownership of projects quickly.
-  - >-
-    The role requires {skills}, and I have worked in {stack} extensively. I will be able to take
-    ownership of projects quickly.
+  - I have worked extensively with {skills}, so I can take ownership of projects quickly.
+  - I have worked extensively with {skills}, and I can take ownership of projects quickly.
 close:
   - >-
     Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the

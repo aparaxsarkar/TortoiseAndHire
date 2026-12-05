@@ -47,8 +47,8 @@ def test_a_domain_letter_tells_the_story_of_moving_into_the_field() -> None:
     assert p1.endswith("I love working on things that actually matter, and this is one of them.")
     assert "satellite" not in p1.split("constellations.")[-1]  # nothing more about the field
     assert "Initech" in p2
-    assert "Python and Docker are required for this role" in p2
-    assert "worked in this stack extensively" in p2 and "take ownership of projects quickly" in p2
+    assert "I have worked extensively with Python and Docker" in p2
+    assert "take ownership of projects quickly" in p2 and "required for this role" not in p2
     assert p3.startswith("Thank you for your time. I hope to hear from you soon")
 
 
@@ -102,7 +102,7 @@ def test_the_project_follows_the_kind_of_role() -> None:
 
 def test_the_tools_are_named_only_when_there_are_some() -> None:
     none = compose(_domain(skills=()), EXAMPLE, employer="Acme", track=Track.SDE, seed=0)
-    assert "required for this role" not in none.paragraphs[1]
+    assert "worked extensively" not in none.paragraphs[1]
     three = compose(
         _domain(skills=("Python", "Go", "Rust", "Docker")),
         EXAMPLE,
@@ -110,12 +110,11 @@ def test_the_tools_are_named_only_when_there_are_some() -> None:
         track=Track.SDE,
         seed=0,
     )
-    assert "Python, Go and Rust are required for this role" in three.paragraphs[1]  # three at most
+    assert "worked extensively with Python, Go and Rust" in three.paragraphs[1]  # three at most
     one = compose(_domain(skills=("Java",)), EXAMPLE, employer="A", track=Track.SDE, seed=0)
-    assert "Java is required for this role" in one.paragraphs[1]
-    assert "worked in it extensively" in one.paragraphs[1]  # "it", not "this stack"
+    assert "worked extensively with Java," in one.paragraphs[1]
     other = compose(_domain(), EXAMPLE, employer="A", track=Track.SDE, seed=1)
-    assert "The role requires Python and Docker" in other.paragraphs[1]
+    assert "with Python and Docker, and I can take ownership" in other.paragraphs[1]
 
 
 def test_a_job_always_gets_the_same_variant_and_other_jobs_can_differ() -> None:
