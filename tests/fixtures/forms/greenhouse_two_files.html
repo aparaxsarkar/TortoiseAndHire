@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Made-up Greenhouse-like form: two file boxes</title></head>
+<body>
+<form id="application-form">
+  <div class="file-upload" id="resume-box"><input type="file" id="resume"></div>
+  <div class="file-upload" id="cover-box"><input type="file" id="cover_letter"></div>
+</form>
+<script>
+// like Greenhouse's: once a file is attached the input is replaced by a chip with its name
+for (const id of ['resume', 'cover_letter']) {
+  document.getElementById(id).addEventListener('change', function (e) {
+    var chip = document.createElement('div'); chip.className = 'file-upload__filename';
+    chip.innerHTML = '<p></p>'; chip.firstChild.textContent = e.target.files[0].name;
+    e.target.replaceWith(chip);
+  });
+}
+</script>
+</body></html>

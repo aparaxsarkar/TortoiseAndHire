@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.applying import AttemptStatus
 from app.applying.fill import fill_form
-from app.applying.types import PlanField
+from app.applying.types import PlanField, verify
 from app.browser import ChromeLauncher, PlaywrightBrowser
 from app.browser.fixture_server import FixtureServer
 from app.drafting.questions import classify
@@ -299,3 +299,32 @@ def test_a_school_is_searched_by_each_of_its_names_before_other(
                 page.close()
         finally:
             browser.close()
+
+
+def test_each_file_box_reads_back_its_own_chip(
+    chrome: ChromeLauncher,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A form shows one chip per attached file. The cover letter's read-back must be the cover
+    letter's chip, not the resume's (it read the first chip, and the letter looked unattached)."""
+    resume, letter = tmp_path / "Ada Resume SDE.pdf", tmp_path / "Ada Cover Letter.pdf"
+    for f in (resume, letter):
+        f.write_bytes(b"%PDF-1.4")
+    plans = [
+        PlanField("resume", "Resume", '[id="resume"]', "file", "resume:chosen", str(resume)),
+        PlanField("cover_letter", "Cover Letter", '[id="cover_letter"]', "file", "cover:letter",
+                  str(letter)),
+    ]  # fmt: skip
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser.new_page()
+        try:
+            page.goto(server.url("greenhouse_two_files.html"))
+            for plan in plans:
+                page.fill(plan)
+            assert [page.read_back(p) for p in plans] == [
+                "Ada Resume SDE.pdf",
+                "Ada Cover Letter.pdf",
+            ]
+            assert all(verify(p, page.read_back(p)) for p in plans)
+        finally:
+            page.close()

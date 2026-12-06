@@ -456,7 +456,11 @@ class PlaywrightFormPage:
             if name:
                 return str(name)
         chips = self._page.locator(FILE_CHIP)
-        return chips.first.inner_text().strip() if chips.count() else None
+        names = [chips.nth(i).inner_text().strip() for i in range(chips.count())]
+        # a form shows one chip per attached file (the resume's, the cover letter's): this
+        # field's is the one named like the file it was given
+        mine = next((n for n in names if n == Path(plan.value).name), None)
+        return mine or (names[0] if names else None)
 
     def _read_choice(self, plan: PlanField) -> str | None:
         group = self._boxes(plan)
