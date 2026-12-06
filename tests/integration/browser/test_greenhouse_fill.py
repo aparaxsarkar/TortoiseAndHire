@@ -319,8 +319,10 @@ def test_each_file_box_reads_back_its_own_chip(
         page = browser.new_page()
         try:
             page.goto(server.url("greenhouse_two_files.html"))
-            for plan in plans:
-                page.fill(plan)
+            page.fill(plans[0])  # only the resume is attached so far
+            # the letter's name is not on the page yet: not found - never the resume's chip
+            assert page.read_back(plans[1]) is None
+            page.fill(plans[1])
             assert [page.read_back(p) for p in plans] == [
                 "Ada Resume SDE.pdf",
                 "Ada Cover Letter.pdf",

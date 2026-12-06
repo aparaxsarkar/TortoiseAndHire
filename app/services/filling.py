@@ -30,7 +30,7 @@ from app.drafting.answers import with_name
 from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
 from app.fillers.ashby import education_fields
 from app.fillers.greenhouse import standard_extras
-from app.fillers.mapper import EDUCATION_KEY, WAITING_FOR_LETTER
+from app.fillers.mapper import COVER_SOURCE, EDUCATION_KEY, WAITING_FOR_LETTER
 from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
@@ -146,6 +146,14 @@ class FillService:
 
 
 RESUME_SETTLE = 4.0  # seconds: Lever reads an uploaded resume and fills fields from it
+
+
+def _uploads(q: Question, d: Decision, ats: str) -> bool:
+    """A file the page takes a moment to show as attached (the resume; a cover letter PDF): the
+    read-back waits for it, or it reads the page before the file's name is there."""
+    if q.key in ("resume", "_systemfield_resume"):
+        return True
+    return d.source == COVER_SOURCE and _kind(q, ats) == "file"
 
 
 def _selector(ats: str, key: str) -> str:
@@ -264,7 +272,7 @@ def _ashby_fields(
             kind,
             d.source,
             us_date(d.value) if kind == "date" else d.value,
-            settle=settle if q.key == "_systemfield_resume" else 0.0,
+            settle=settle if _uploads(q, d, ASHBY) else 0.0,
             suggestions=ASHBY_OPTION if kind == "autocomplete" else "",
         )
     ]
@@ -293,7 +301,7 @@ def plan_fields(
                     _kind(q, plan.ats),
                     d.source,
                     d.value,
-                    settle=settle if q.key == "resume" else 0.0,
+                    settle=settle if _uploads(q, d, plan.ats) else 0.0,
                     suggestions=LEVER_LOCATION_SUGGESTIONS
                     if plan.ats != GREENHOUSE and q.key == "location"
                     else "",

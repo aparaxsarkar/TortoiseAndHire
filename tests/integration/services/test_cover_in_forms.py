@@ -243,6 +243,8 @@ def test_a_greenhouse_question_that_takes_only_a_file_is_a_file_box(
     [box] = [f for f in fields if f.key == "question_123"]
     assert box.kind == "file" and box.source == "cover:letter"
     assert box.selector == '[id="question_123"]'
+    # the page shows the attached file's name a moment after the upload: the check waits for it
+    assert box.settle > 0
 
 
 def _letter_attempt(db: Session, job: object, by: str | None, written: bool = True) -> None:

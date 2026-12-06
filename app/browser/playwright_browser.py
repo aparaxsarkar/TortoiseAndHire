@@ -460,7 +460,7 @@ class PlaywrightFormPage:
         # a form shows one chip per attached file (the resume's, the cover letter's): this
         # field's is the one named like the file it was given
         mine = next((n for n in names if n == Path(plan.value).name), None)
-        return mine or (names[0] if names else None)
+        return mine  # never another file's chip: if its own name is not there yet, not found
 
     def _read_choice(self, plan: PlanField) -> str | None:
         group = self._boxes(plan)
