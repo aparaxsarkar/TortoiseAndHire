@@ -96,7 +96,7 @@ def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pra
         service = CoverLetterService(
             area_resumes(loaded), client, templates, notes=load_notes(loaded)
         )
-        report = service.run(limit=LETTER_POSTINGS)
+        report = service.run(limit=LETTER_POSTINGS, first=FillService(loaded).letter_only())
         return DraftSummary(len(report.letters), float(report.cost_usd), report.stopped)
 
     return [prepare_step(prepare), draft_step(draft), cover_step(letters)]

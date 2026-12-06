@@ -30,7 +30,7 @@ from app.drafting.answers import with_name
 from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
 from app.fillers.ashby import education_fields
 from app.fillers.greenhouse import standard_extras
-from app.fillers.mapper import EDUCATION_KEY
+from app.fillers.mapper import EDUCATION_KEY, WAITING_FOR_LETTER
 from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
@@ -96,6 +96,16 @@ class FillService:
         return [
             self._plan(w, answers.get(w.job_id, {}), letters.get(w.job_id), w.job_id in tried)
             for w in work
+        ]
+
+    def letter_only(self) -> list[uuid.UUID]:
+        """The jobs, in the queue's order, whose **only** open question is the cover letter that
+        is not written yet: a letter turns each into a complete form, so these get letters
+        first (a letter for a form that has other gaps cannot get it filled)."""
+        return [
+            p.job_id
+            for p in self.plans()
+            if p.review and all(d.reason == WAITING_FOR_LETTER for _, d in p.review)
         ]
 
     def plan(self, job_id: uuid.UUID) -> JobPlan | None:

@@ -16,6 +16,7 @@ from app.applying import PlanField
 from app.cover.letter import Header, Letter
 from app.db.repositories.cover import CoverRepository
 from app.fillers import Outcome
+from app.models import ApplicationForm
 from app.services.autoapply import AutoApplyService, letter_file_name
 from app.services.filling import FillService, JobPlan, plan_fields
 from tests.integration.conftest import SessionFactory
@@ -206,3 +207,22 @@ def test_with_cover_letter_takes_only_forms_that_have_a_box(
         auto.run(ats="greenhouse", limit=10, with_cover_letter=flag)
         picked = {j.job_id for batch in worker.batches for j in batch}
         assert picked >= expected and (flag is False or without_box not in picked)
+
+
+def test_letters_go_first_to_the_forms_that_only_lack_their_letter(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    only_letter = _job(db_session)
+    other_gap = _job(db_session)
+    form = db_session.query(ApplicationForm).filter_by(job_id=other_gap).one()
+    form.questions = [
+        *form.questions,
+        {
+            "key": "q_gap", "label": "An unusual question nothing answers?", "required": True,
+            "field_types": ["input_text"], "description": None, "options": [], "kind": "other",
+            "max_words": None, "max_chars": None,
+        },
+    ]  # fmt: skip
+    db_session.flush()
+    fill = FillService(_loaded(tmp_path), session_factory=session_factory, today=lambda: TODAY)
+    assert fill.letter_only() == [only_letter]  # the other has a second gap: a letter won't do

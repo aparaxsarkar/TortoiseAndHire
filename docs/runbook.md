@@ -388,7 +388,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   **It never submits**: the tabs stay open for you to read and press Submit (Lever's
   hCaptcha is then yours). `a="--greenhouse --with-cover-letter"` (any ATS flag) takes only
   forms that have a cover letter box, optional ones too, so every form you read carries a letter
-  (a form still waiting for its letter is skipped: `make cover` writes them first).
+  (a form still waiting for its letter is skipped: `make cover` writes them first). `make cover` and the scheduled run write letters first for the forms whose only open question is the letter (a letter for a form with other gaps cannot get it filled), then the rest in rank order.
   `a="--lever --job JOB_ID"` does one; `--include-incomplete`
   fills the rest of a form that has a gap and marks it needs_review (`make apply
   a=--status` says which question). If you closed every Chrome window, the next `make apply` opens a blank tab itself (a

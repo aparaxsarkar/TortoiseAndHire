@@ -25,7 +25,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -175,11 +175,15 @@ class CoverLetterService:
         redraft: bool = False,
         retry_review: bool = False,
         job_id: uuid.UUID | None = None,
+        first: Collection[uuid.UUID] = (),
     ) -> CoverReport:
+        """`first`: jobs whose letter is all their form lacks (`FillService.letter_only`) go to
+        the front, in their own order, so the budget turns forms into fillable ones first."""
         if self._client is None:
             raise RuntimeError("CoverLetterService.run needs an LLMClient")
         report = CoverReport()
         works = self.pending(redraft=redraft, retry_review=retry_review)
+        works.sort(key=lambda w: w.job_id not in first)  # (a stable sort: the rank is kept)
         if job_id is not None:
             works = [w for w in works if w.job_id == job_id]
         for work in works[:limit]:

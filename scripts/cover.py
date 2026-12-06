@@ -35,6 +35,7 @@ from app.llm import MissingAPIKeyError
 from app.profile import ProfileError, load_profile
 from app.profile.resume_text import area_resumes, load_notes
 from app.services.cover_letters import CoverLetterService, CoverReport
+from app.services.filling import FillService
 from app.services.llm import build_llm_client
 
 
@@ -103,7 +104,11 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
         return 0
     job = uuid.UUID(args.job) if args.job else None
     report = service.run(
-        limit=args.limit, redraft=args.redraft, retry_review=args.retry_review, job_id=job
+        limit=args.limit,
+        redraft=args.redraft,
+        retry_review=args.retry_review,
+        job_id=job,
+        first=FillService(loaded).letter_only(),  # forms that only need their letter go first
     )
     print(format_report(report))
     if args.show:

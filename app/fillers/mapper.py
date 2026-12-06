@@ -131,6 +131,7 @@ def _review(q: Question, reason: str) -> Decision:
 
 
 COVER_SOURCE = "cover:letter"
+WAITING_FOR_LETTER = "waiting for its cover letter"
 
 
 def is_cover_letter_box(q: Question, ats: str) -> bool:
@@ -151,7 +152,7 @@ def _cover(q: Question, c: FillContext) -> Decision:
         if q.required:
             return _review(q, "a required cover letter: the one written did not pass its checks")
         return Decision(q.key, Outcome.BLANK, "-", (), "optional: no letter passed its checks")
-    return _review(q, "waiting for its cover letter")
+    return _review(q, WAITING_FOR_LETTER)
 
 
 # --- picking a value into the question's shape -----------------------------------------

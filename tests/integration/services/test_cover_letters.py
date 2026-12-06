@@ -354,3 +354,14 @@ def test_a_finished_letter_has_the_letterhead_the_date_and_the_sign_off(
     header = build_header(PROFILE, "Acme", "Intern (Summer 2027)", dt.date(2026, 1, 9))
     assert header.date == "January 9, 2026" and header.role == "Intern"
     assert service.render(uuid.uuid4(), PROFILE, "A", "B", dt.date(2026, 12, 5)) is None
+
+
+def test_jobs_named_first_are_written_first(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    first_in_rank = _job(db_session)
+    second_in_rank = _job(db_session)
+    service = _service(session_factory, _Model([GOOD, GOOD]))
+    report = service.run(limit=1, first=[second_in_rank])
+    assert report.job_ids == [second_in_rank]  # the budget went to the one named first
+    assert first_in_rank not in report.job_ids
