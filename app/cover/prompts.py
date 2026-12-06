@@ -218,15 +218,11 @@ def respect_supported(respect: str, quote: str) -> bool:
     return not wanted or len(wanted & _stems(quote)) / len(wanted) >= SUPPORT
 
 
-def check_slots(
+def _respect_problems(
     raw: Mapping[str, str], brief: CompanyBrief, excerpt: str, employer: str
-) -> tuple[Slots | None, list[str]]:
-    """The blanks as `Slots`, or what is wrong with them - in words the model can act on."""
+) -> list[str]:
+    """What is wrong with the respect phrase (it may be empty: nothing concrete was found)."""
     problems: list[str] = []
-    try:
-        family = Family(raw["family"])
-    except ValueError:
-        return None, ["family must be 'domain' or 'tech'"]
     respect, quote = raw["respect"].strip().rstrip("."), raw["respect_quote"].strip()
     source = raw["respect_source"]
     if not respect:
@@ -249,6 +245,31 @@ def check_slots(
             )
         elif not respect_supported(respect, _around(evidence, quote)):
             problems.append("the respect phrase says more than the passage around its quote does")
+    return problems
+
+
+def check_slots(
+    raw: Mapping[str, str],
+    brief: CompanyBrief,
+    excerpt: str,
+    employer: str,
+    *,
+    lenient: bool = False,
+) -> tuple[Slots | None, list[str]]:
+    """The blanks as `Slots`, or what is wrong with them - in words the model can act on.
+    `lenient` (the last try): a respect phrase that does not check out is left out, so the
+    letter only names the company, instead of the whole letter failing."""
+    problems: list[str] = []
+    try:
+        family = Family(raw["family"])
+    except ValueError:
+        return None, ["family must be 'domain' or 'tech'"]
+    respect, quote = raw["respect"].strip().rstrip("."), raw["respect_quote"].strip()
+    respect_problems = _respect_problems(raw, brief, excerpt, employer)
+    if respect_problems and lenient:  # the phrase is optional: drop it rather than lose the letter
+        respect = ""
+    else:
+        problems += respect_problems
     sector, product = raw["sector"].strip(), raw["product"].strip()
     if family is Family.DOMAIN:
         if not 1 <= len(sector.split()) <= 3 or re.search(r"\d", sector):

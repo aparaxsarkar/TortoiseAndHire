@@ -193,6 +193,19 @@ def test_the_respect_phrase_may_come_from_the_job_text_instead() -> None:
     assert any("job text" in p for p in wrong)  # that passage is from the pages, not the posting
 
 
+def test_on_the_last_try_a_respect_phrase_that_fails_is_dropped_not_the_letter() -> None:
+    bad = {"respect": "its large funding round from investors"}
+    slots, problems = check_slots({**GOOD, **bad}, BRIEF, EXCERPT, "Acme Robotics")
+    assert slots is None and problems  # asked again first
+    slots, problems = check_slots({**GOOD, **bad}, BRIEF, EXCERPT, "Acme Robotics", lenient=True)
+    assert problems == [] and slots is not None and slots.respect == ""
+    # a bad sector is still a failure however lenient: only the optional phrase is dropped
+    slots, problems = check_slots(
+        {**GOOD, **bad, "sector": ""}, BRIEF, EXCERPT, "Acme Robotics", lenient=True
+    )
+    assert slots is None and any("sector" in p for p in problems)
+
+
 LONG_PHRASE = "its many different products and services in many places for many people"
 
 

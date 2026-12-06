@@ -287,7 +287,9 @@ class CoverLetterService:
                 raw = parse_slots(response.text)
             except DraftAnswerError as exc:
                 return None, "failed", [str(exc)], raw, round_, cost
-            slots, feedback = check_slots(raw, brief, excerpt, employer)
+            slots, feedback = check_slots(
+                raw, brief, excerpt, employer, lenient=round_ == MAX_ROUNDS
+            )
             if slots is not None:
                 letter = compose(
                     replace(slots, skills=skills),

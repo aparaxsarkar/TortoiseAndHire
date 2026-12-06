@@ -189,7 +189,7 @@ def test_blanks_that_keep_failing_leave_a_letter_for_review_that_is_never_used(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    bad = {**GOOD, "respect_quote": "nothing like the pages at all, none of it"}
+    bad = {**GOOD, "sector": ""}  # (a bad respect phrase alone is dropped on the last try)
     assert _run(_service(session_factory, _Model([bad, bad, bad]))).counts == {"review": 1}
     row = _row(db_session, job)
     assert row.status == "review" and row.rounds == 3 and row.paragraphs == []
@@ -390,3 +390,15 @@ def test_a_company_with_nothing_concrete_found_is_only_named_in_its_letter(
     p1, _, p3 = _row(db_session, job).paragraphs
     assert "What Acme" not in p1 and "I would like to do that work at Acme" in p1
     assert "discuss the " in p3 and " role at Acme further" in p3  # the closing names the role
+
+
+def test_a_respect_phrase_the_pages_never_back_is_dropped_on_the_last_try(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    bad = {**GOOD, "respect_quote": "nothing like the pages at all, none of it"}
+    model = _Model([bad, bad, bad])
+    assert _run(_service(session_factory, model)).counts == {"ok": 1}
+    row = _row(db_session, job)
+    assert row.rounds == 3 and "What Acme" not in row.paragraphs[0]
+    assert "I would like to do that work at Acme" in row.paragraphs[0]  # only named
