@@ -7,6 +7,7 @@
     python -m scripts.apply --lever [--limit 3]   # fill Lever forms for real (fill-and-stop)
     python -m scripts.apply --greenhouse [--limit 3]   # ... and Greenhouse's (roadmap 3.4)
     python -m scripts.apply --ashby [--limit 3]        # ... and Ashby's (roadmap 3.5)
+    python -m scripts.apply --greenhouse --with-cover-letter   # only forms with a cover letter box
     python -m scripts.apply --status        # attempts so far, by status; clean runs per ATS
     python -m scripts.apply --confirm       # capture the confirmation pages of forms you submitted
     python -m scripts.apply --flag JOB_ID   # a submitted job had a wrong field: not a clean run
@@ -182,6 +183,7 @@ def run_lever(
                 job_id=uuid.UUID(args.job) if args.job else None,
                 redo=args.redo,
                 submit=args.auto_submit,
+                with_cover_letter=args.with_cover_letter,
             )
         except SubmitRefused as exc:
             print(f"apply: auto-submit refused - {exc}", file=sys.stderr)
@@ -414,6 +416,11 @@ def main() -> None:  # pragma: no cover - argument plumbing
     )
     parser.add_argument(
         "--include-incomplete", action="store_true", help="with --lever: also forms with a gap"
+    )
+    parser.add_argument(
+        "--with-cover-letter",
+        action="store_true",
+        help="only forms that have a cover letter box (optional ones too): each carries a letter",
     )
     parser.add_argument(
         "--redo", action="store_true", help="with --lever --job ID: fill that job again"

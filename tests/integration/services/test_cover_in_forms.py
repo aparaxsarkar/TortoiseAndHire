@@ -163,3 +163,46 @@ def test_plan_fields_marks_a_greenhouse_cover_letter_as_a_file(
     fields, _ = plan_fields(plan)
     [box] = [f for f in fields if f.key == "cover_letter"]
     assert box.kind == "file" and box.source == "cover:letter"
+
+
+def test_with_cover_letter_takes_only_forms_that_have_a_box(
+    db_session: Session,
+    session_factory: SessionFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.db.repositories.drafts import DraftRepository
+    from app.services.apply import ApplyJob
+
+    with_box = _job(db_session)
+    _store(db_session, with_box)
+    without_box = _job(db_session, cover=False)
+    fill = FillService(_loaded(tmp_path), session_factory=session_factory, today=lambda: TODAY)
+    monkeypatch.setattr(
+        DraftRepository,
+        "payloads",
+        lambda self, ids, slug: dict.fromkeys(
+            ids, {"absolute_url": "https://job-boards.greenhouse.io/acme/jobs/1"}
+        ),
+    )
+
+    class _Worker:
+        batches: list[list[ApplyJob]] = []
+
+        def earned(self, ats: str) -> str | None:
+            return "no"
+
+        def submit_refusal(self, ats: str, *, chosen: int = 0) -> str | None:
+            return None
+
+        def run_batch(self, jobs: list[ApplyJob]) -> list[object]:
+            self.batches.append(jobs)
+            return [object() for _ in jobs]
+
+    for flag, expected in ((True, {with_box}), (False, {with_box, without_box})):
+        worker = _Worker()
+        worker.batches = []
+        auto = AutoApplyService(fill, worker, session_factory=session_factory)  # type: ignore[arg-type]
+        auto.run(ats="greenhouse", limit=10, with_cover_letter=flag)
+        picked = {j.job_id for batch in worker.batches for j in batch}
+        assert picked >= expected and (flag is False or without_box not in picked)

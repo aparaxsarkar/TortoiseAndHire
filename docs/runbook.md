@@ -386,7 +386,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   written and read back, a second look at the end, the resume attached first (Lever then
   reads it into its fields; the profile's values are written after, and re-checked).
   **It never submits**: the tabs stay open for you to read and press Submit (Lever's
-  hCaptcha is then yours). `a="--lever --job JOB_ID"` does one; `--include-incomplete`
+  hCaptcha is then yours). `a="--greenhouse --with-cover-letter"` (any ATS flag) takes only
+  forms that have a cover letter box, optional ones too, so every form you read carries a letter
+  (a form still waiting for its letter is skipped: `make cover` writes them first).
+  `a="--lever --job JOB_ID"` does one; `--include-incomplete`
   fills the rest of a form that has a gap and marks it needs_review (`make apply
   a=--status` says which question). If you closed every Chrome window, the next `make apply` opens a blank tab itself (a
   Chrome with no window refuses the connection). A job already attempted is not filled again, unless you name it: `a="--lever --job JOB_ID --redo"` (a new attempt; the first stays as history). A

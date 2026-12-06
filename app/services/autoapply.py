@@ -27,7 +27,7 @@ from app.cover.letter import Header, render_html
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.repositories.drafts import DraftRepository
 from app.db.session import session_scope
-from app.fillers.mapper import COVER_SOURCE
+from app.fillers.mapper import COVER_SOURCE, is_cover_letter_box
 from app.services.apply import ApplyJob, ApplyService, AttemptResult, SubmitRefused
 from app.services.filling import FillService, JobPlan, plan_fields
 
@@ -98,9 +98,12 @@ class AutoApplyService:
         job_id: uuid.UUID | None = None,
         redo: bool = False,
         submit: bool = False,
+        with_cover_letter: bool = False,
     ) -> Run:
-        """`redo` fills a job again although it already has an attempt (a new attempt row;
-        the old one stays as history) - for one job picked with `job_id`, never for a sweep.
+        """`with_cover_letter` takes only forms that have a cover letter box (optional ones too),
+        so every form I read carries a letter. `redo` fills a job again although it already has
+        an attempt (a new attempt row; the old one stays as history) - for one job picked with
+        `job_id`, never for a sweep.
         `submit` presses Submit on a form that filled clean, but only for an ATS that has earned
         it (20 clean runs) and within today's caps - otherwise it raises `SubmitRefused`."""
         if redo and job_id is None:
@@ -110,6 +113,8 @@ class AutoApplyService:
         plans = self._fill.plans(ats=ats)
         if job_id is not None:
             plans = [p for p in plans if p.job_id == job_id]
+        if with_cover_letter:
+            plans = [p for p in plans if any(is_cover_letter_box(q, p.ats) for q in p.questions)]
         return self._run(
             plans, limit=limit, include_incomplete=include_incomplete, redo=redo, submit=submit
         )

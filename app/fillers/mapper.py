@@ -133,6 +133,12 @@ def _review(q: Question, reason: str) -> Decision:
 COVER_SOURCE = "cover:letter"
 
 
+def is_cover_letter_box(q: Question, ats: str) -> bool:
+    """Is this question a cover letter box (required or optional)? By its kind - recognised from
+    its label - or, on Greenhouse, by its own `cover_letter` key."""
+    return q.kind is Kind.COVER_LETTER or (q.key == "cover_letter" and ats == "greenhouse")
+
+
 def _cover(q: Question, c: FillContext) -> Decision:
     """Every cover letter box gets the job's letter, an optional one too (3.9b). The text is for
     a text box; for a file box `plan_fields` marks it by its source and the PDF is printed when
@@ -1138,7 +1144,7 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
 
 
 def decide(q: Question, c: FillContext) -> Decision:
-    if q.kind is Kind.COVER_LETTER or (q.key == "cover_letter" and c.ats == "greenhouse"):
+    if is_cover_letter_box(q, c.ats):
         return _cover(q, c)
     fixed = _fixed(q, c)
     if fixed is not None:
