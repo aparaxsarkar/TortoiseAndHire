@@ -30,7 +30,7 @@ from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
 RESEARCH_VERSION = "2026-12-05.b"
-FILL_VERSION = "2026-12-06.a"
+FILL_VERSION = "2026-12-06.b"
 RESEARCH_TOKENS = 3_000
 FILL_TOKENS = 1_500
 MAX_SEARCHES = 3
@@ -88,9 +88,11 @@ job text, "none" if respect is empty.
 - respect_quote: a passage of that source that says the thing, copied exactly, character for \
 character, at least 20 characters. (For "research", copy from under "the page said".) Empty if \
 respect is empty.
-- sector (domain only, otherwise empty): the field in one to three lower-case words that fit \
-"Work in ___ is critical": "space", "finance", "health care", "defense". If the job is on an \
-internal team (finance, data, operations), the field is that team's.
+- sector (always): the field the company works in, in one to three lower-case words: "space", \
+"finance", "health care", "education", "energy", "retail", "developer tools". For a "domain" \
+company it must fit "Work in ___ is critical". If the job is on an internal team (finance, data, \
+operations), the field is that team's. Say "education" for a company that teaches or sells \
+learning, and "energy" for one in oil, gas, power or renewables.
 - product (tech only, otherwise empty): the company's named product or platform exactly as the \
 evidence names it ("Muon OS"), or empty if there is none.
 
@@ -271,22 +273,20 @@ def check_slots(
     else:
         problems += respect_problems
     sector, product = raw["sector"].strip(), raw["product"].strip()
-    if family is Family.DOMAIN:
-        if not 1 <= len(sector.split()) <= 3 or re.search(r"\d", sector):
-            problems.append("sector must be one to three words for a domain company")
-        if employer.lower() in sector.lower():
-            problems.append("sector is a field, not the company's name")
-        sector_out, product_out = sector.lower(), ""
-    elif family is Family.EVERYDAY:
-        sector_out, product_out = "", ""
-    else:
+    if not 1 <= len(sector.split()) <= 3 or re.search(r"\d", sector):
+        problems.append("sector must be one to three words")
+    if employer.lower() in sector.lower():
+        problems.append("sector is a field, not the company's name")
+    product_out = ""
+    if family is Family.TECH:
         if len(product.split()) > 4:
             problems.append("product is a name of at most four words, or empty")
         elif product and _squash(product) not in _squash(
             f"{quote} {brief.evidence_text()} {excerpt}"
         ):
             problems.append("product must appear in the evidence exactly as named")
-        sector_out, product_out = "", product
+        product_out = product
+    sector_out = sector.lower()
     if problems:
         return None, problems
     return Slots(family, respect, sector_out, product_out), []

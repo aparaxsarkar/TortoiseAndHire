@@ -295,7 +295,6 @@ class CoverLetterService:
                     replace(slots, skills=skills),
                     self._templates,
                     employer=employer,
-                    role=role_name(work.title),
                     track=track,
                     seed=seed,
                 )

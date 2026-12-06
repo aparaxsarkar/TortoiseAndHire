@@ -227,20 +227,22 @@ def test_a_company_that_makes_everyday_things_gets_the_things_people_use_line(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    everyday = {**GOOD, "family": "everyday", "sector": ""}
+    everyday = {**GOOD, "family": "everyday", "sector": "retail"}
     _run(_service(session_factory, _Model([everyday])))
     p1 = _row(db_session, job).paragraphs[0]
     assert "things that people actually use" in p1 and "critical" not in p1
+    assert "energy" not in p1 and "education" not in p1
 
 
 def test_a_technology_company_gets_the_story_about_the_technology(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    tech = {**GOOD, "family": "tech", "sector": "", "product": "Atlas OS"}
+    tech = {**GOOD, "family": "tech", "sector": "developer tools", "product": "Atlas OS"}
     _run(_service(session_factory, _Model([tech])))
     p1 = _row(db_session, job).paragraphs[0]
-    assert "technology" in p1 and "energy and in education" in p1  # the applied-work story
+    assert "brainstorm new ideas" in p1 and "Acme" in p1  # about the technology, not past fields
+    assert "energy" not in p1 and "education" not in p1
 
 
 def test_a_posting_under_a_program_names_the_real_employer(
@@ -389,7 +391,7 @@ def test_a_company_with_nothing_concrete_found_is_only_named_in_its_letter(
     assert report.counts == {"ok": 1}
     p1, _, p3 = _row(db_session, job).paragraphs
     assert "What Acme" not in p1 and "I would like to do that work at Acme" in p1
-    assert "discuss the " in p3 and " role at Acme further" in p3  # the closing names the role
+    assert "discuss this role at Acme further" in p3
 
 
 def test_a_respect_phrase_the_pages_never_back_is_dropped_on_the_last_try(
@@ -402,3 +404,14 @@ def test_a_respect_phrase_the_pages_never_back_is_dropped_on_the_last_try(
     row = _row(db_session, job)
     assert row.rounds == 3 and "What Acme" not in row.paragraphs[0]
     assert "I would like to do that work at Acme" in row.paragraphs[0]  # only named
+
+
+def test_a_company_in_education_gets_the_education_experience_whatever_its_kind(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    school = {**GOOD, "family": "everyday", "sector": "education"}
+    _run(_service(session_factory, _Model([school])))
+    p1 = _row(db_session, job).paragraphs[0]
+    assert "I have already worked in education, as a lecturer at Springfield College" in p1
+    assert "curious to learn" in p1 and "stress testing" not in p1

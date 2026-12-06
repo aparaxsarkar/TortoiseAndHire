@@ -243,7 +243,7 @@ ATLAS = CompanyBrief(
 
 def test_a_technology_company_has_a_product_or_none() -> None:
     quote = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
-    base = {"family": "tech", "sector": "", "respect_quote": quote}
+    base = {"family": "tech", "sector": "developer tools", "respect_quote": quote}
 
     def check(product: str) -> tuple[Slots | None, list[str]]:
         return check_slots({**GOOD, **base, "product": product}, ATLAS, EXCERPT, "Acme Robotics")
@@ -261,11 +261,14 @@ def test_a_technology_company_has_a_product_or_none() -> None:
 def test_only_the_blanks_of_the_kind_of_company_are_kept() -> None:
     slots, _ = _check(product="Atlas")  # a domain company: no product
     assert slots is not None and slots.product == "" and slots.sector == "logistics"
-    slots, _ = _check(family="tech", sector="space")  # a technology company: no sector
-    assert slots is not None and slots.sector == ""
-    slots, problems = _check(family="everyday", sector="space", product="Atlas")
-    assert problems == [] and slots is not None  # nothing but the respect is needed
-    assert (slots.family, slots.sector, slots.product) == (Family.EVERYDAY, "", "")
+    # the field is asked of every kind of company (education and energy are recognised by it)
+    slots, _ = _check(family="tech", sector="Education")
+    assert slots is not None and slots.sector == "education" and slots.product == ""
+    slots, problems = _check(family="everyday", sector="retail", product="Atlas")
+    assert problems == [] and slots is not None
+    assert (slots.family, slots.sector, slots.product) == (Family.EVERYDAY, "retail", "")
+    _, no_sector = _check(family="everyday", sector="")
+    assert any("sector must be" in p for p in no_sector)
 
 
 def test_the_model_is_told_the_three_kinds_of_company_and_writes_no_sentence_about_the_field() -> (

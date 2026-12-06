@@ -24,7 +24,7 @@ fills a few short blanks, and code checks each before the letter is assembled:
 |---|---|---|
 | `family` | `domain` (a field where mistakes are costly: space, finance, energy, health, defense ...), `everyday` (things people use daily: consumer products, retail, food, travel) or `tech` (technology is the product) | must be one of the three |
 | `respect` | **one concrete thing the company has done**, as a short noun phrase ("reusable rockets"), or empty when the sources say nothing clear. The letter never says what the company *does*: the reader works there | at most 8 words, a noun phrase (not "building ..."), not the company's name; its quote must be **really in** a cited company page or the job text; the passage around the quote must contain most of its content words |
-| `sector` | the field, 1-3 words ("space", "finance"); `domain` only | short, not the company's name |
+| `sector` | the field, 1-3 words ("space", "finance", "education"), **for every kind of company**: energy and education are recognised by it | short, not the company's name |
 | `product` | a named product or platform (`tech` only) | at most 4 words; must appear in the evidence |
 | tools | the tools both the resume and the job text name | **chosen by code**, never by the model |
 
@@ -41,35 +41,32 @@ past_sectors:                   # fields already worked in: the letter says so i
   - {name: energy, pattern: '\b(energy|oil|gas|power)\b', where: at Initech}
   - {name: education, pattern: '\b(educat\w+|school\w*)\b', where: as a lecturer at Springfield College,
      matters: "Work in {sector} is crucial, and it has to be done well."}  # its own line; default: "... is critical ..."
-stress_sectors: '\b(financ\w*|fintech|bank\w*|payments?|insurance|trading|risk|security)\b'
+curious_sectors: '\b(educat\w+|edtech|school\w*|learning|teaching)\b'   # these get curious_line
 respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
 named_line: "I would like to do that work at {employer}."   # used when there is no respect phrase
 stress_line: "I love stress testing ideas and working on things that actually matter, so I feel I would have a knack for this work."
-plain_line: "I love working on things that actually matter, and this is one of them."
-domain_new:                     # a field where mistakes are costly, not yet worked in
+curious_line: "I am curious to learn and I love coming up with creative solutions, so I feel I would have a knack for this work."
+innovate_line: "I love to brainstorm new ideas and challenge the way things are done, so I feel I would have a knack for this work."
+domain_new:                     # a field where mistakes are costly (space, finance ...)
   - >-
     {respect_line} Work in {sector} is critical, and it has to be done right the first time.
-    {personal} {named}       # {personal}: stress_line in the stress_sectors, else plain_line
-domain_same:                    # one already worked in ({past}, {where}, {matters})
+    {personal} {named}         # {personal}: stress_line (a field where mistakes are costly),
+                               # curious_line (education, consumer products), innovate_line (tech)
+domain_same:                    # a company in a field already worked in - any kind of company
   - >-
     {respect_line} I have already worked in {past}, {where}, and I want to keep working in it.
     {matters} {personal} {named}
 everyday:                       # things people use every day
-  - >-
-    {respect_line} I love working on things that people actually use, and this is one of them.
-    {named}
-tech:                           # a technology company ({where_tech}: the product, else the company)
-  - >-
-    {respect_line} My internships and hackathons have been the applied work, in energy and in
-    education. Now I want to work on the technology itself, and {where_tech} is where I would like
-    to do that.
+  - "{respect_line} I love working on things that people actually use. {personal} {named}"
+tech:                           # a technology company
+  - "{respect_line} {personal} {named}"
 fit:                            # paragraph 2, by kind of role
   sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
   ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
 skills:                         # named only when the resume and the job text share tools
   - " I have worked extensively with {skills}, so I can take ownership of projects quickly."
 close:
-  - "Thank you for your time. I hope to hear from you soon, and I would be glad to discuss the {role} role at {employer} further."
+  - "Thank you for your time. I hope to hear from you soon, and I would be glad to discuss this role at {employer} further."
 ```
 
 Each list may take several variants (a job always gets the same one); the applicant keeps one of
@@ -81,16 +78,16 @@ added by code from the profile.
 > Dear Muon Space Hiring Team,
 >
 > What Muon Space has done with reusable rockets is the kind of work I want to be part of. Work in
-> space is critical, and it has to be done right the first time. I love working on things that
-> actually matter, and this is one of them.
+> space is critical, and it has to be done right the first time. I love stress testing ideas and
+> working on things that actually matter, so I feel I would have a knack for this work.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
 > company hackathon won third place. Since then I have won two more hackathons, which taught me to
 > work in a team and ship something that works under pressure and tight time constraints. I have worked
 > extensively with Python, TypeScript and PostgreSQL, so I can take ownership of projects quickly.
 >
-> Thank you for your time. I hope to hear from you soon, and I would be glad to discuss the
-> Software Engineer I role at Muon Space further.
+> Thank you for your time. I hope to hear from you soon, and I would be glad to discuss this role at
+> Muon Space further.
 
 ## What keeps it from sounding machine-made
 

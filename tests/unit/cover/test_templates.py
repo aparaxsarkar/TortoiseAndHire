@@ -31,13 +31,12 @@ from app.cover.templates import (
 )
 
 RESPECT = "reusable rockets"
-ROLE = "Software Engineer I"
 
 
 def _letter(
     slots: Slots, *, employer: str = "Muon Space", track: Track = Track.SDE, seed: int = 0
 ) -> Letter:
-    return compose(slots, EXAMPLE, employer=employer, role=ROLE, track=track, seed=seed)
+    return compose(slots, EXAMPLE, employer=employer, track=track, seed=seed)
 
 
 def _domain(
@@ -52,14 +51,14 @@ def test_a_domain_letter_opens_with_something_the_company_did_not_what_it_does()
     p1, p2, p3 = letter.paragraphs
     assert p1.startswith("What Muon Space has done with reusable rockets is the kind of work")
     assert "Work in space is critical, and it has to be done right the first time." in p1
-    assert p1.endswith("I love working on things that actually matter, and this is one of them.")
-    assert "worked in energy" not in p1 and "next challenge" not in p1  # no abrupt move
+    assert p1.endswith("so I feel I would have a knack for this work.")
+    assert "next challenge" not in p1
     assert "Initech" in p2 and "which taught me to work in a team" in p2
-    assert "under pressure and tight time constraints" in p2
+    assert "under pressure and tight time constraints" in p2 and "runs by the deadline" not in p2
     assert "I have worked extensively with Python and Docker" in p2
     assert p3 == (
         "Thank you for your time. I hope to hear from you soon, and I would be glad to discuss "
-        "the Software Engineer I role at Muon Space further."
+        "this role at Muon Space further."
     )
 
 
@@ -70,50 +69,59 @@ def test_a_company_nothing_concrete_was_found_about_is_only_named() -> None:
     assert "What Muon Space has done" not in p1
 
 
-def test_stress_testing_is_said_only_where_it_fits() -> None:
-    finance = _letter(_domain("finance")).paragraphs[0]
-    assert "I love stress testing ideas" in finance and "knack for this work" in finance
-    for sector in ("space", "health care", "energy", "logistics"):
-        assert "stress testing" not in _letter(_domain(sector)).paragraphs[0], sector
-    assert "stress testing" in _letter(_domain("cyber security")).paragraphs[0]
+def test_what_makes_me_good_at_the_work_follows_the_kind_of_company() -> None:
+    stress = "I love stress testing ideas and working on things that actually matter"
+    curious = "I am curious to learn and I love coming up with creative solutions"
+    innovate = "I love to brainstorm new ideas and challenge the way things are done"
+    for sector in ("space", "finance", "health care", "logistics"):  # mistakes are costly
+        assert stress in _letter(_domain(sector)).paragraphs[0], sector
+    for sector in ("education", "edtech", "online learning"):  # creative, whatever the kind
+        for family in (Family.DOMAIN, Family.EVERYDAY, Family.TECH):
+            p1 = _letter(Slots(family, "", sector)).paragraphs[0]
+            assert curious in p1 and "stress testing" not in p1, (family, sector)
+    assert innovate in _letter(Slots(Family.TECH, "", "developer tools")).paragraphs[0]
+    assert curious in _letter(Slots(Family.EVERYDAY, "", "retail")).paragraphs[0]
 
 
-def test_a_field_the_applicant_has_worked_in_says_so_instead_of_a_new_challenge() -> None:
-    energy = _letter(_domain("oil and gas"), employer="Gridwell").paragraphs[0]
+def test_energy_and_education_come_into_a_letter_only_for_a_company_in_that_field() -> None:
     kept = "I have already worked in energy, at Initech, and I want to keep working in it"
-    assert kept in energy
-    assert "Work in oil and gas is critical" in energy
-    school = _letter(_domain("education"), employer="Tutorly").paragraphs[0]
+    energy = _letter(_domain("oil and gas"), employer="Gridwell").paragraphs[0]
+    assert kept in energy and "Work in oil and gas is critical" in energy
     worked = "I have already worked in education, as a lecturer at Springfield College"
-    assert worked in school
-    assert "Work in education is crucial, and it has to be done well." in school
-    assert "critical" not in school  # education is crucial, not critical
+    for family in (Family.DOMAIN, Family.EVERYDAY, Family.TECH):  # whatever the kind
+        school = _letter(Slots(family, RESPECT, "education"), employer="Tutorly").paragraphs[0]
+        assert worked in school, family
+        assert "Work in education is crucial, and it has to be done well." in school
+        assert "critical" not in school  # education is crucial, not critical
+    # ... and never otherwise
+    for family, sector in itertools.product(Family, ("space", "finance", "retail", "cloud")):
+        for respect in (RESPECT, ""):
+            p1 = _letter(Slots(family, respect, sector)).paragraphs[0]
+            assert "energy" not in p1 and "education" not in p1, (family, sector)
     assert past_sector("space", EXAMPLE) is None and past_sector("finance", EXAMPLE) is None
     assert past_sector("renewable energy", EXAMPLE) is not None
 
 
 def test_a_company_whose_work_is_not_critical_gets_the_things_people_use_line() -> None:
-    slots = Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances")
+    slots = Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances", "retail")
     p1 = _letter(slots, employer="Homeware Inc.").paragraphs[0]
     assert p1.startswith("What Homeware has done with vacuum cleaners and kitchen appliances")
     assert "I love working on things that people actually use" in p1
     assert "critical" not in p1 and "stress testing" not in p1
-    assert (
-        "I would like to do that work at Homeware"
-        in _letter(Slots(Family.EVERYDAY), employer="Homeware Inc.").paragraphs[0]
-    )
+    bare = _letter(Slots(Family.EVERYDAY, "", "retail"), employer="Homeware Inc.")
+    assert "I would like to do that work at Homeware" in bare.paragraphs[0]
 
 
-def test_a_technology_company_gets_the_applied_work_to_the_technology_story() -> None:
-    slots = Slots(Family.TECH, "its open chip architecture", product="Atlas")
+def test_a_technology_company_gets_a_line_about_new_ideas_and_nothing_about_energy() -> None:
+    slots = Slots(Family.TECH, "its open chip architecture", "developer tools", product="Atlas")
     letter = _letter(slots, employer="DataCo, Inc.")
     assert letter.salutation == "Dear DataCo Hiring Team,"  # no "Inc."
     p1 = letter.paragraphs[0]
     assert p1.startswith("What DataCo has done with its open chip architecture")
-    assert "work on the technology itself" in p1 and "Atlas is where I would like to do that" in p1
-    plain = _letter(Slots(Family.TECH), employer="Toolco").paragraphs[0]
-    assert plain.startswith("My internships and hackathons")  # nothing said about the company
-    assert "Toolco is where I would like to do that" in plain  # no product named: the company
+    assert "brainstorm new ideas" in p1 and "internships" not in p1
+    plain = _letter(Slots(Family.TECH, "", "cloud"), employer="Toolco").paragraphs[0]
+    assert plain.startswith("I love to brainstorm new ideas")  # nothing said about the company
+    assert plain.endswith("I would like to do that work at Toolco.")
 
 
 def test_the_project_follows_the_kind_of_role() -> None:
@@ -145,7 +153,7 @@ def test_a_job_always_gets_the_same_letter() -> None:
 def _slots(family: Family) -> Slots:
     if family is Family.DOMAIN:
         return Slots(family, RESPECT, "space", skills=("Python",))
-    return Slots(family, RESPECT, product="Atlas", skills=("Python",))
+    return Slots(family, RESPECT, "retail", product="Atlas", skills=("Python",))
 
 
 def test_no_blank_is_left_unfilled() -> None:
@@ -172,10 +180,12 @@ TYPICAL = [
     _domain("oil and gas"),
     _domain("education", skills=("Java",)),
     _domain("space", respect=""),
-    Slots(Family.TECH, "its cloud database", product="Atlas", skills=("Go", "Python")),
-    Slots(Family.TECH),
-    Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances", skills=("Python",)),
-    Slots(Family.EVERYDAY),
+    _domain("education", respect=""),
+    Slots(Family.TECH, "its cloud database", "cloud", product="Atlas", skills=("Go", "Python")),
+    Slots(Family.TECH, "", "developer tools"),
+    Slots(Family.TECH, "its tutoring platform", "education"),
+    Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances", "retail", skills=("Python",)),
+    Slots(Family.EVERYDAY, "", "education"),
 ]  # fmt: skip
 
 
@@ -247,14 +257,17 @@ def _broken(**changes: object) -> dict[str, object]:
     [
         ({"domain_new": ["{respect_line} {named} {sector} {mystery}"]}, "unknown blank {mystery}"),
         ({"domain_new": ["{respect_line} {named} {stakes}"]}, "unknown blank {stakes}"),
-        ({"domain_new": ["{respect_line} {named}"]}, "every variant must have {sector}"),
+        ({"domain_new": ["{respect_line} {named} {personal}"]}, "every variant must have {sector}"),
         ({"domain_new": ["{respect_line} {sector}"]}, "every variant must have {named}"),
         ({"respect_line": "What {employer} did is good."}, "respect_line: needs {respect}"),
         ({"respect_line": "What {employer} did with {respect} and {oops}."}, "unknown blank"),
         ({"named_line": "I would like to work there."}, "named_line: needs {employer}"),
         ({"stress_line": ""}, "stress_line: needs a sentence"),
-        ({"stress_sectors": "("}, "stress_sectors"),
+        ({"curious_line": "I am curious about {oops}."}, "unknown blank"),
+        ({"innovate_line": 5}, "innovate_line: needs a sentence"),
+        ({"curious_sectors": "("}, "curious_sectors"),
         ({"close": ["Thanks for {mystery}."]}, "unknown blank {mystery}"),
+        ({"everyday": ["{respect_line} {named}"]}, "every variant must have {personal}"),
         ({"everyday": []}, "everyday: needs a list"),
         ({"tech": []}, "tech: needs a list"),
         ({"close": "Thank you."}, "close: needs a list"),
