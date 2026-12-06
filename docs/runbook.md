@@ -486,6 +486,12 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   waiting for your Submit right now (with your letterhead), `a=--read` every usable letter; the same
   letter is the PDF in `cover-letters/<job id>/` and what the open tab shows as attached. `make
   apply` says how many it left for you for this reason.
+  **AI spend cap:** `TORTOISEANDHIRE_LLM_DAILY_CAP_USD` ($5 a day) and the monthly one ($50) stop
+  every AI call. For one day only, `TORTOISEANDHIRE_LLM_DAILY_CAP_EXTRA_USD` adds to the daily cap on
+  the date in `TORTOISEANDHIRE_LLM_DAILY_CAP_EXTRA_FOR` (`2026-12-06`) and on no other day, so it
+  expires by itself. Cover letters cost one small call per company (the company's blanks are
+  answered once and reused by all its jobs), plus about a cent per web search the first time a
+  company is looked up.
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is
