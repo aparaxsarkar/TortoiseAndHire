@@ -188,6 +188,7 @@ class Eeo(_Section):
     hispanic_latino: EeoAnswer = None
     sexual_orientation: Choices | None = None
     lgbtq: EeoAnswer = None
+    transgender: EeoAnswer = None  # "Are you transgender?": true / false / decline (never inferred)
     veteran_status: EeoAnswer = None
     disability_status: EeoAnswer = None
 

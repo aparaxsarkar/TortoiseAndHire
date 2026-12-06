@@ -30,6 +30,8 @@ from app.fillers.options import (
     date_option,
     decline_option,
     first_day_from,
+    gender_words,
+    gpa_band,
     month_name,
     negate_option,
     norm,
@@ -130,6 +132,15 @@ def _review(q: Question, reason: str) -> Decision:
     return Decision(q.key, Outcome.REVIEW, "-", (), reason)
 
 
+_PRIVACY_TEXT = re.compile(r"privacy (notice|policy|statement)", re.I)
+
+
+def is_privacy_accept(q: Question) -> bool:
+    """A privacy notice with one "I Accept" box. Its long text can mention "automated" decision
+    making, which is not a human check."""
+    return len(q.options) == 1 and bool(_PRIVACY_TEXT.search(q.label))
+
+
 COVER_SOURCE = "cover:letter"
 WAITING_FOR_LETTER = "waiting for its cover letter"
 
@@ -227,7 +238,8 @@ _PROCESSING = re.compile(
 @rule(
     r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
     r"|acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b"
-    r"|\bconsent\b|privacy (notice|policy)|terms (of|and)|ai notetaker|data protection"
+    r"|\bconsent\b|\bprivacy\b|terms (of|and)|ai notetaker|data protection"
+    r"|\bsms\b|whatsapp|text messages?|mobile messages?|via text|text/sms"
     r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
     r"|\bcertif(y|ies|ying)\b|arbitrat|at will|transcription|transcribe|notetaker|safe sender"
     r"|\brecord(ed|ing)?\b.*\binterview|\binterview\b.*\brecord"
@@ -248,13 +260,20 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
         return Decision(q.key, Outcome.BLANK, "-", (), "an optional consent: left unchecked")
     if not q.options:  # a typed signature or free text: not a choice I can make
         return _review(q, "a consent asked as text: add a standing answer in the profile")
-    if _CONTACT.search(label) or _SHARING.search(label):
+    if _SHARING.search(label):
         no = negate_option(q.options)  # say no where the form lets me; where it doesn't, yes
         if no:
             return _fill(q, "rule:consent-declined", no)
         yes = affirm_option(q.options)
         if yes:
             return _fill(q, "rule:consent-required", yes)
+        return _review(q, "a consent the form's options can't express")
+    if _CONTACT.search(label):
+        # SMS / WhatsApp / text: a yes when the form asks for it (it is required), blank when
+        # optional (said by me, 2026-12-05 - it was a no before)
+        yes = affirm_option(q.options)
+        if yes:
+            return _fill(q, "rule:consent-contact", yes)
         return _review(q, "a consent the form's options can't express")
     if _TRUTHFUL.search(label) or _AGREED_TOPICS.search(label) or _PROCESSING.search(label):
         yes = affirm_option(q.options)
@@ -693,11 +712,15 @@ def _gpa(q: Question, c: FillContext, label: str) -> Decision | None:
         number = float(value)
     except ValueError:
         return None
-    return _pick(
+    got = _pick(
         q,
         "profile:education.gpa",
         [value, f"{number:.1f} out of 4.0", f"{number:.2f}", f"{number:.1f}"],
     )
+    if got is None and not on_ten:  # "3.75+", "3.41 - 3.74", "Below 3.4": the range it falls in
+        band = gpa_band(q.options, number)
+        got = _fill(q, "profile:education.gpa", band) if band else None
+    return got
 
 
 _EXAMS = {"sat": "SAT", "act": "ACT", "gre": "GRE"}
@@ -765,7 +788,8 @@ _NOT_A_SOURCE = re.compile(
 
 
 @rule(
-    r"hear about|heard about|how did you (find|learn|come)|where did you (find|see|learn)"
+    r"hear about|heard about|how did you (first |initially |originally )?(find|learn|come|hear)"
+    r"|where did you (first |initially )?(find|see|learn|hear)|first learn(ed)? about"
     r"|source of (your )?application"
 )
 def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -781,6 +805,50 @@ def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
     if hit is None and not said:  # still a required question: any place I could have seen it
         hit = next((o for o in q.options if not _NOT_A_SOURCE.search(norm(o))), None)
     return _fill(q, source, hit) if hit else None
+
+
+_SEASONS = ("summer", "fall", "autumn", "winter", "spring")
+_DURATION = re.compile(r"(\d+)(?:\s*(?:-|to)\s*(\d+))?\s*(month|week)", re.I)
+
+
+def _months(option: str) -> float | None:
+    found = _DURATION.search(option)
+    if not found:
+        return None
+    low, high = int(found[1]), int(found[2] or found[1])  # a range counts by its middle
+    return (low + high) / 2 / (4.345 if found[3].lower().startswith("week") else 1)
+
+
+@rule(
+    r"(length|duration) of (the |your |an? )?(internship|co op)|internship (length|duration)"
+    r"|how long .*(internship|co op)"
+)
+def _internship_length(q: Question, c: FillContext, label: str) -> Decision | None:
+    """How long an internship I can do: what the internship offers - three months (a summer),
+    six for a co-op (said by me, 2026-12-05). The option nearest to that."""
+    if not q.options:
+        return None
+    target = 6.0 if re.search(r"co ?op", norm(c.title)) else 3.0
+    sized = [(abs(m - target), o) for o in q.options if (m := _months(o)) is not None]
+    if not sized:
+        return None
+    return _fill(q, "rule:internship-length", min(sized, key=lambda s: s[0])[1])
+
+
+@rule(
+    r"internship terms?\b|co op terms?\b|(terms?|seasons?|sessions?) (are )?you (are )?"
+    r"(able|available)|which (terms?|seasons?|sessions?)|what (terms?|seasons?|sessions?)"
+)
+def _internship_terms(q: Question, c: FillContext, label: str) -> Decision | None:
+    """Which terms I can work: the one the job offers (its title says "Summer 2027"), else - the
+    posting not saying - every option the form lists."""
+    if not q.options:
+        return None
+    offered = [s for s in _SEASONS if s in norm(c.title)]
+    mine = [o for o in q.options if any(s in norm(o) for s in offered)]
+    if not mine:
+        mine = list(q.options)
+    return _fill(q, "rule:internship-terms", *(mine if q.multi else mine[:1]))
 
 
 @rule(r"referred by|referral|employee referral|know anyone")
@@ -799,7 +867,13 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     for employer in p.previous_employers:
         if any(norm(n) == mine or (mine and mine in norm(n)) for n in employer.names):
             return _yn(q, "profile:previous_employers", employer.worked_here_before)
-    return _yn(q, "profile:worked_here_before_default", p.worked_here_before_default)
+    source = "profile:worked_here_before_default"
+    got = _yn(q, source, p.worked_here_before_default)
+    if got is None and q.options and not p.worked_here_before_default:
+        # "I have not worked at DoorDash" / "I have not previously been employed at Affirm": the
+        # options are not a Yes / No, but one of them says no (said by me, 2026-12-05)
+        got = _pick_re(q, source, r"\b(have not|haven t|never|not previously|not ever|none)\b")
+    return got
 
 
 _STATES = {
@@ -986,8 +1060,10 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
         if e.sexual_orientation:
             return _pick(q, src + "sexual_orientation", list(e.sexual_orientation))
         return tri(e.lgbtq, r"^yes", r"^no\b", "lgbtq")
+    if re.search(r"transgender|trans experience|gender (identity )?(is )?different from", label):
+        return tri(e.transgender, r"^yes", r"^no\b", "transgender")
     if re.search(r"gender|\bsex\b", label):
-        return _pick(q, src + "gender", [e.gender] if e.gender else [])
+        return _pick(q, src + "gender", gender_words(e.gender))
     if re.search(r"\brace\b|ethnic", label):
         wanted = [*e.race_dropdown_labels, *([e.race_ethnicity] if e.race_ethnicity else [])]
         return _pick(q, src + "race_ethnicity", wanted)
@@ -1153,7 +1229,7 @@ def decide(q: Question, c: FillContext) -> Decision:
     standing = _standing(q, c)
     if standing is not None:
         return standing
-    if q.kind is Kind.HUMAN_CHECK:
+    if q.kind is Kind.HUMAN_CHECK and not is_privacy_accept(q):
         return _review(q, "a human-check question: always mine")
     label = norm(q.label)
     if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):

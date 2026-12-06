@@ -226,3 +226,85 @@ def test_letters_go_first_to_the_forms_that_only_lack_their_letter(
     db_session.flush()
     fill = FillService(_loaded(tmp_path), session_factory=session_factory, today=lambda: TODAY)
     assert fill.letter_only() == [only_letter]  # the other has a second gap: a letter won't do
+
+
+def test_a_greenhouse_question_that_takes_only_a_file_is_a_file_box(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    """ "Portfolio or Cover Letter" is a custom question (its own id), not the standard
+    `cover_letter` one; filling text into its file input is an error."""
+    job = _job(db_session)
+    form = db_session.query(ApplicationForm).filter_by(job_id=job).one()
+    custom = dict(form.questions[0], key="question_123", label="Portfolio or Cover Letter")
+    form.questions = [custom]
+    db_session.flush()
+    _store(db_session, job)
+    fields, _ = plan_fields(_plan(session_factory, tmp_path, job))
+    [box] = [f for f in fields if f.key == "question_123"]
+    assert box.kind == "file" and box.source == "cover:letter"
+    assert box.selector == '[id="question_123"]'
+
+
+def _letter_attempt(db: Session, job: object, by: str | None, written: bool = True) -> None:
+    from app.db.repositories.apply_attempts import ApplyAttemptRepository
+
+    repo = ApplyAttemptRepository(db)
+    attempt = repo.create(job, ats="greenhouse", url="u", resume_key="sde")  # type: ignore[arg-type]
+    attempt.fields = [{"key": "cover_letter", "source": "cover:letter", "written": written}]
+    attempt.submitted_by = by
+    db.flush()
+
+
+def test_the_first_letter_forms_are_left_for_me_to_read_before_any_is_sent_for_me(
+    db_session: Session,
+    session_factory: SessionFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.db.repositories.apply_attempts import ApplyAttemptRepository
+    from app.db.repositories.drafts import DraftRepository
+    from app.services.apply import ApplyJob
+
+    monkeypatch.setattr(
+        DraftRepository,
+        "payloads",
+        lambda self, ids, slug: dict.fromkeys(
+            ids, {"absolute_url": "https://job-boards.greenhouse.io/acme/jobs/1"}
+        ),
+    )
+
+    class _Worker:
+        def __init__(self) -> None:
+            self.batches: list[list[ApplyJob]] = []
+
+        def earned(self, ats: str) -> str | None:
+            return None  # Greenhouse has earned auto-submit
+
+        def submit_refusal(self, ats: str, *, chosen: int = 0) -> str | None:
+            return None
+
+        def run_batch(self, jobs: list[ApplyJob]) -> list[object]:
+            self.batches.append(jobs)
+            return [object() for _ in jobs]
+
+    job = _job(db_session)
+    _store(db_session, job)
+    fill = FillService(_loaded(tmp_path), session_factory=session_factory, today=lambda: TODAY)
+
+    def run(to_check: int) -> tuple[list[bool], int]:
+        worker = _Worker()
+        auto = AutoApplyService(
+            fill, worker, session_factory=session_factory,  # type: ignore[arg-type]
+            pdf=_pages(1), letters_dir=tmp_path / "letters", letter_forms_to_check=to_check,
+        )  # fmt: skip
+        got = auto.run(ats="greenhouse", limit=5, submit=True, redo=False)
+        return [j.submit for b in worker.batches for j in b], got.held_for_letter
+
+    assert run(0) == ([True], 0)  # no check asked for: it goes
+    assert run(2) == ([False], 1)  # nothing of mine checked yet: left for me
+    for _ in range(2):  # I submitted two letter forms myself
+        _letter_attempt(db_session, _job(db_session), "me")
+    _letter_attempt(db_session, _job(db_session), "auto")  # (not mine: does not count)
+    _letter_attempt(db_session, _job(db_session), "me", written=False)  # (no letter went in)
+    assert ApplyAttemptRepository(db_session).letter_forms_submitted_by_me() == 2
+    assert run(2) == ([True], 0)  # I have checked two: this one goes

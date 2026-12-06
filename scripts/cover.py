@@ -7,6 +7,7 @@
     python -m scripts.cover --show            # print this run's finished letters to read
     python -m scripts.cover --read            # print every usable stored letter; no AI
     python -m scripts.cover --redraft         # redo letters made under an older prompt
+    python -m scripts.cover --waiting         # the letters of the forms waiting for your Submit
     python -m scripts.cover --retry-review    # try again the letters that did not pass
     python -m scripts.cover --init-template   # start your private cover-letter.yml (an example)
 
@@ -96,6 +97,20 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
             print(f"    {work.company[:30]} - {work.title[:60]}")
         return 0
     today = dt.date.today()
+    if args.waiting:
+        from datetime import timedelta
+
+        from app.db.repositories.apply_attempts import ApplyAttemptRepository
+        from app.db.session import session_scope
+
+        since = dt.datetime.now(dt.UTC) - timedelta(hours=48)
+        with session_scope() as session:
+            ids = set(ApplyAttemptRepository(session).waiting_with_letter(since))
+        shown = service.finished(loaded.profile, today, only=ids)
+        for company, title, text in shown:
+            print(f"\n=== {company} - {title}\n\n{text}")
+        print(f"\n{len(shown)} filled form(s) with a cover letter are waiting for your Submit")
+        return 0
     if args.read:
         done = service.finished(loaded.profile, today)
         for company, title, text in done:
@@ -128,6 +143,11 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--plan", action="store_true", help="what needs a letter; no AI")
     parser.add_argument("--show", action="store_true", help="print this run's letters")
     parser.add_argument("--read", action="store_true", help="print every usable letter; no AI")
+    parser.add_argument(
+        "--waiting",
+        action="store_true",
+        help="print the letters of the forms filled and waiting for your Submit; no AI",
+    )
     parser.add_argument(
         "--init-template", action="store_true", help="create cover-letter.yml from the example"
     )

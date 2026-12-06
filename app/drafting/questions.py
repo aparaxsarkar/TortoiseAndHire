@@ -29,7 +29,7 @@ from enum import StrEnum
 
 from app.schemas.forms import FormQuestion
 
-CLASSIFIER_VERSION = "2026-12-02.a"
+CLASSIFIER_VERSION = "2026-12-06.a"
 
 
 class Kind(StrEnum):
@@ -51,6 +51,7 @@ _I = re.IGNORECASE
 _HUMAN_CHECK = re.compile(
     r"automated|\bbots?\b|not a robot|are you (?:a )?human|captcha|solve for|prove you", _I
 )
+_PRIVACY_NOTICE = re.compile(r"privacy (?:notice|policy|statement)", _I)
 _RESUME = re.compile(r"\b(?:resume|résumé|cv|curriculum vitae|transcript)\b", _I)
 _COVER_LETTER = re.compile(r"\bcover[\s-]?letter\b", _I)
 # "If yes, please specify", "If so, what are the dates?" depend on an earlier answer; "If Acme
@@ -135,7 +136,9 @@ def _kind(q: FormQuestion) -> Kind:
     label = q.label
     types = set(q.field_types)
     text_field = bool(types & {"textarea", "input_text"})
-    if _HUMAN_CHECK.search(label):
+    if _HUMAN_CHECK.search(label) and not (
+        len(q.options) == 1 and _PRIVACY_NOTICE.search(label)  # a privacy notice, not a bot test
+    ):
         return Kind.HUMAN_CHECK
     if _COVER_LETTER.search(label):
         return Kind.COVER_LETTER

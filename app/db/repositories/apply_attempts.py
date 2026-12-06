@@ -128,6 +128,35 @@ class ApplyAttemptRepository:
             or 0
         )
 
+    def letter_forms_submitted_by_me(self) -> int:
+        """Forms I pressed Submit on myself that carried a cover letter I could read first
+        (3.9b: the first few letter forms are mine to check before any is sent for me)."""
+        return int(
+            self.session.scalar(
+                select(func.count()).where(
+                    ApplyAttempt.submitted_by == "me",
+                    ApplyAttempt.fields.contains([{"source": "cover:letter", "written": True}]),
+                )
+            )
+            or 0
+        )
+
+    def waiting_with_letter(self, since: dt.datetime) -> list[uuid.UUID]:
+        """Jobs whose form was filled with a cover letter and still waits for my Submit."""
+        return list(
+            self.session.scalars(
+                select(ApplyAttempt.job_id)
+                .where(
+                    ApplyAttempt.status.in_(
+                        [AttemptStatus.FILLED.value, AttemptStatus.NEEDS_REVIEW.value]
+                    ),
+                    ApplyAttempt.started_at >= since,
+                    ApplyAttempt.fields.contains([{"source": "cover:letter", "written": True}]),
+                )
+                .order_by(ApplyAttempt.started_at.desc())
+            )
+        )
+
     def needing_me(self, limit: int = 50) -> list[tuple[ApplyAttempt, str]]:
         """Attempts waiting on me - `needs_review`, newest first - with "Company - Title"."""
         rows = self.session.execute(

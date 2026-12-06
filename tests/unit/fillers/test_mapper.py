@@ -286,12 +286,11 @@ def test_letting_the_employer_process_my_application_data_is_a_yes() -> None:
         assert _fill(_q(label, options=options))[0] == wanted
 
 
-def test_selling_or_sharing_my_data_or_phone_and_text_contact_is_a_no() -> None:
+def test_selling_or_sharing_my_data_is_a_no() -> None:
     for label in [
         "Please share my resume and contact information with external Acme partners.",
         "Do you consent to Acme sharing your application with Sun Co, an affiliated subsidiary?",
         "I consent to have my personal data disclosed to other Acme Group entities.",
-        "Do you consent to receiving follow up communication via text message (or SMS)?",
     ]:
         assert _fill(_q(label, options=YN))[0] == "No", label
     # a consent the form gives no way to decline is ticked: I still want the job
@@ -897,3 +896,114 @@ def test_city_and_state_gets_both_but_a_city_box_gets_the_city() -> None:
     assert _fill(_q("City, State", key="q1"))[0] == "Testville, NJ"
     assert _fill(_q("City", key="q2"))[0] == "Testville"
     assert _fill(_q("Location (City)", key="q3"))[0] == "Testville"
+
+
+# --- the wording variants of questions I have already given a rule for (2026-12-05) ----------
+
+
+def test_sms_and_whatsapp_consent_is_a_yes_when_asked_and_blank_when_optional() -> None:
+    for label in [
+        "Do you consent to receiving follow up communication via text message (or SMS)?",
+        "Would you like to receive communications via SMS and/or WhatsApp?",
+        "I would like to receive updates from a recruiter about this job via SMS.",
+        "If selected for hire, would you like first day information via text message/SMS?",
+    ]:
+        assert _fill(_q(label, options=YN))[0] == "Yes", label
+        optional = decide(_q(label, options=YN, required=False), _ctx())
+        assert optional.outcome is Outcome.BLANK, label
+    # sharing my data onward is still a no
+    sharing = "Do you consent to sharing your SMS number with external partners?"
+    assert _fill(_q(sharing, options=YN))[0] == "No"
+
+
+def test_a_privacy_acknowledgement_is_a_yes_even_when_its_text_says_automated() -> None:
+    assert _fill(_q("Applicant Privacy Acknowledgement", options=YN))[0] == "Yes"
+    long_text = (
+        "By clicking the I Accept button, you confirm that you have read the Applicant Privacy "
+        "Notice. Acme may use automated tools to evaluate applications."
+    )
+    stored = _q(long_text, Kind.HUMAN_CHECK, options=("I Accept",))  # (stored before the fix)
+    assert _fill(stored)[0] == "I Accept"
+    bot = _q("To prevent automated applications, what is 3 + 4?", Kind.HUMAN_CHECK)
+    assert decide(bot, _ctx()).outcome is Outcome.REVIEW  # a real human check stays mine
+
+
+def test_how_did_you_first_learn_about_is_how_did_you_hear() -> None:
+    options = ("Acme blog", "Facebook", "LinkedIn", "Other")
+    q = _q("How did you first learn about Acme as an employer?", options=options)
+    assert _fill(q)[0] == "LinkedIn"
+
+
+def test_worked_here_before_with_options_that_are_not_yes_no_picks_the_one_that_says_no() -> None:
+    mine = ("I am a previous employee", "I am a current contractor", "I have not worked at Acme")
+    assert _fill(_q("Have you worked at Acme?", options=mine))[0] == "I have not worked at Acme"
+    long = (
+        "I have not previously been employed at Acme",
+        "I have been employed at Acme as an intern",
+    )
+    q = _q("Have you previously been employed at Acme for any length of time?", options=long)
+    assert _fill(q)[0] == "I have not previously been employed at Acme"
+    # a company I did work for stays the profile's say (Initech: not the default no)
+    p = _ctx(previous_employers=[{"names": ["Acme"], "worked_here_before": True}])
+    yes_options = ("I have not worked at Acme", "I am a previous employee")
+    assert (
+        decide(_q("Have you worked at Acme?", options=yes_options), p).outcome is not Outcome.FILL
+    )
+
+
+def test_gpa_asked_as_a_range_gets_the_range_it_falls_in() -> None:
+    four = {"education": [{**ME["education"][0], "gpa": "4.0", "gpa_4_scale": "4.0"}]}
+    ranges = ("3.75+", "3.41 - 3.74", "Below 3.4")
+    assert _fill(_q("Please indicate your most recent GPA", options=ranges), _ctx(**four))[0] == (
+        "3.75+"
+    )
+    bare = ("3.75", "3.4 - 3.70", "Below 3.4")
+    assert (
+        _fill(_q("Please indicate your most recent GPA", options=bare), _ctx(**four))[0] == "3.75"
+    )
+    middle = _ctx()  # 3.7 in the made-up profile
+    assert _fill(_q("Your GPA", options=("3.75+", "3.4 - 3.74", "Below 3.4")), middle)[0] == (
+        "3.4 - 3.74"
+    )
+
+
+def test_gender_is_matched_whether_the_form_says_male_or_man() -> None:
+    q = _q("How would you describe your gender?", Kind.ELIGIBILITY,
+           options=("Man", "Woman", "I Use Another Term", "I don't wish to answer"))  # fmt: skip
+    assert _fill(q)[0] == "Woman"  # the made-up profile says Female
+    male = _ctx(eeo={**ME["eeo"], "gender": "Male"})
+    assert _fill(q, male)[0] == "Man"
+
+
+def test_a_transgender_question_is_only_ever_the_profiles_answer() -> None:
+    q = _q("Are you a person of transgender experience?", Kind.ELIGIBILITY,
+           options=("Yes", "No", "I don't wish to answer"))  # fmt: skip
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW  # not in the profile: never inferred
+    given = _ctx(eeo={**ME["eeo"], "transgender": False})
+    assert _fill(q, given)[0] == "No"
+    declined = _ctx(eeo={**ME["eeo"], "transgender": "decline"})
+    assert _fill(q, declined)[0] == "I don't wish to answer"
+
+
+def test_internship_length_is_three_months_six_for_a_co_op() -> None:
+    options = ("3 Months", "6 Months", "9 Months")
+    q = _q("What length of internship are you available for?", options=options)
+    assert _fill(q)[0] == "3 Months"
+    coop = FillContext(_ctx().profile, "Acme", "Software Engineering Co-Op", "/p.pdf", {})
+    assert _fill(q, coop)[0] == "6 Months"
+    weeks = _q("Internship duration", options=("8 weeks", "10-12 weeks", "16 weeks"))
+    assert _fill(weeks)[0] == "10-12 weeks"
+
+
+def test_internship_terms_are_the_one_the_job_offers_else_every_option() -> None:
+    q = _q(
+        "What internship terms are you able to work for? Check all that apply.",
+        options=("Winter/Spring", "Summer", "Fall"),
+        types=("multi_value_multi_select",),
+    )
+    ctx = FillContext(_ctx().profile, "Acme", "Software Engineer Intern (Summer 2027)", "/p", {})
+    assert _fill(q, ctx)[0] == "Summer"
+    assert (
+        _fill(q, FillContext(_ctx().profile, "Acme", "Software Engineer Intern", "/p", {}))[0]
+        == "Winter/Spring\nSummer\nFall"
+    )

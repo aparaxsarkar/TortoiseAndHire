@@ -178,3 +178,43 @@ def date_option(options: Sequence[str], when: tuple[int, int | None]) -> str | N
         if not re.search(r"[a-z]{3,}", re.sub(r"or (later|earlier)", "", o.lower()))
     ]
     return plain[0] if len(plain) == 1 else None
+
+
+_BELOW = re.compile(r"^\s*(?:below|under|less than|<)\s*([\d.]+)", re.I)
+_ABOVE = re.compile(r"^\s*(?:above|over|more than|>)\s*([\d.]+)", re.I)
+_RANGE = re.compile(r"([\d.]+)\s*(?:-|\u2013|to)\s*([\d.]+)", re.I)
+_AT_LEAST = re.compile(r"^\s*([\d.]+)\s*\+?\s*(?:or (?:above|higher|more|greater))?\s*$", re.I)
+
+
+def gpa_band(options: Sequence[str], number: float) -> str | None:
+    """The option whose range holds `number`: "3.75+" / "3.75" (that or more), "3.41 - 3.74",
+    "Below 3.4", "Above 3.5". None when no option is a range or none holds it - never a guess."""
+    for option in options:
+        if m := _BELOW.match(option):
+            hit = number < float(m[1])
+        elif m := _ABOVE.match(option):
+            hit = number > float(m[1])
+        elif m := _RANGE.search(option):
+            hit = float(m[1]) <= number <= float(m[2])
+        elif m := _AT_LEAST.match(option):
+            hit = number >= float(m[1])
+        else:
+            continue
+        if hit:
+            return option
+    return None
+
+
+_GENDER_SYNONYMS = {
+    "male": ("Male", "Man", "Cisgender male", "Cisgender man", "Cis male", "Cis man"),
+    "man": ("Male", "Man", "Cisgender male", "Cisgender man", "Cis male", "Cis man"),
+    "female": ("Female", "Woman", "Cisgender female", "Cisgender woman", "Cis female", "Cis woman"),
+    "woman": ("Female", "Woman", "Cisgender female", "Cisgender woman", "Cis female", "Cis woman"),
+}
+
+
+def gender_words(gender: str | None) -> list[str]:
+    """The profile's gender first, then the other ways forms word it ("Man" for "Male")."""
+    if not gender:
+        return []
+    return [gender, *_GENDER_SYNONYMS.get(gender.strip().lower(), ())]

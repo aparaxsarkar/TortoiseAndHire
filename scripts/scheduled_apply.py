@@ -136,6 +136,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
             apply,
             pdf=print_pdf,
             letters_dir=Path(settings.private_dir).expanduser() / LETTERS_DIR,
+            letter_forms_to_check=settings.letter_forms_to_check,
         )
         steps = [] if args.check else preparation(loaded, settings)  # --check spends nothing
         service = ScheduledApplyService(auto, apply, policy, notifier, steps)

@@ -479,6 +479,13 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   required box is left for you. If a PDF cannot be made (or is not one page) that box is left for you
   with the reason. The old answer drafter no longer writes cover letters (`make draft` has no
   `--cover-letters`). The review page shows each job's letter under its card.
+  **Reading letters before they go out:** the first 10 forms that carry a letter (`TORTOISEANDHIRE_
+  LETTER_FORMS_TO_CHECK`, 0 = no check) are filled and **left open for your Submit** even where
+  auto-submit is earned; once you have submitted 10 such forms yourself (`make apply a=--confirm`
+  records them) they go like any other. `make cover a=--waiting` prints the letters of the forms
+  waiting for your Submit right now (with your letterhead), `a=--read` every usable letter; the same
+  letter is the PDF in `cover-letters/<job id>/` and what the open tab shows as attached. `make
+  apply` says how many it left for you for this reason.
 - **Fill Ashby applications** (roadmap 3.5) — `make apply a="--ashby --limit 3"`, the same
   as Greenhouse's: forms are read ahead by `make draft` (it reads Ashby's too; `a="--plan"`
   reads and plans without calling the AI), the top-ranked ones whose every question is

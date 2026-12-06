@@ -48,6 +48,7 @@ class Run:
     already_attempted: int = 0
     incomplete: int = 0  # a question nothing can answer yet
     capped: int = 0  # auto-submit would pass today's caps: filled and left for me instead
+    held_for_letter: int = 0  # carries a cover letter I have not checked enough of: left for me
     no_link: int = 0
     attempts: list[tuple[JobPlan, AttemptResult]] = field(default_factory=list)
 
@@ -82,12 +83,14 @@ class AutoApplyService:
         session_factory: SessionFactory = session_scope,
         pdf: PdfPrinter | None = None,
         letters_dir: Path | None = None,
+        letter_forms_to_check: int = 0,
     ) -> None:
         self._fill = fill
         self._apply = apply
         self._session_factory = session_factory
         self._pdf = pdf
         self._letters_dir = letters_dir
+        self._letters_to_check = letter_forms_to_check
 
     def run(
         self,
@@ -140,6 +143,7 @@ class AutoApplyService:
         with self._session_factory() as session:
             done = ApplyAttemptRepository(session).attempted_jobs()
             drafts = DraftRepository(session)
+            checked = ApplyAttemptRepository(session).letter_forms_submitted_by_me()
             payloads = {
                 ats: drafts.payloads([p.job_id for p in plans if p.ats == ats], ats)
                 for ats in {p.ats for p in plans}
@@ -166,6 +170,9 @@ class AutoApplyService:
             if ats not in earned:
                 earned[ats] = self._apply.earned(ats) is None
             press = submit and earned[ats]
+            if press and checked < self._letters_to_check and _carries_letter(plan, fields):
+                # the first letter forms are mine to read before any is sent for me
+                press, run.held_for_letter = False, run.held_for_letter + 1
             if press and self._apply.submit_refusal(ats, chosen=sum(j.submit for _, j in chosen)):
                 press, run.capped = False, run.capped + 1  # filled, left for me to submit
             chosen.append(
@@ -230,3 +237,7 @@ def pdf_pages(path: Path) -> int:
     from pypdf import PdfReader
 
     return len(PdfReader(path).pages)
+
+
+def _carries_letter(plan: JobPlan, fields: Sequence[PlanField]) -> bool:
+    return plan.cover is not None and any(f.source == COVER_SOURCE for f in fields)

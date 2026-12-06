@@ -175,7 +175,11 @@ def run_lever(
         )
         try:
             run = AutoApplyService(
-                FillService(loaded), apply, pdf=print_pdf, letters_dir=private / LETTERS_DIR
+                FillService(loaded),
+                apply,
+                pdf=print_pdf,
+                letters_dir=private / LETTERS_DIR,
+                letter_forms_to_check=settings.letter_forms_to_check,
             ).run(
                 ats=ats,
                 limit=args.limit,
@@ -203,6 +207,11 @@ def run_lever(
         for audit in result.fields:
             if not audit.verified:
                 print(f"      not done: {audit.label} - {audit.problem}")
+    if run.held_for_letter:
+        print(
+            f"{run.held_for_letter} left for you to read and submit: the first "
+            f"{settings.letter_forms_to_check} forms with a cover letter are checked by you first"
+        )
     if run.capped:
         print(f"{run.capped} left for you to submit: today's caps would have been passed")
     if any(r.status.value != "submitted" for _, r in run.attempts):

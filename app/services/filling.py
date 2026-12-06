@@ -190,7 +190,7 @@ def _kind(q: Question, ats: str = "lever") -> FieldKind:
             return "textarea"
         return "phone" if re.search(r"phone|mobile", q.label, re.I) else "text"
     if ats == GREENHOUSE:
-        if q.key in ("resume", "cover_letter") and "input_file" in q.field_types:
+        if "input_file" in q.field_types and (q.is_file or q.key in ("resume", "cover_letter")):
             return "file"
         if q.key == "phone":
             return "phone"

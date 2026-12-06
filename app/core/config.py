@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     # (and three per company, fixed), over the calendar day in `timezone`. Only matters once an
     # ATS has earned auto-submit with its 20 clean runs.
     autosubmit_daily_cap: int = Field(default=120, ge=1, le=1000)
+    # The first this-many forms that carry a cover letter are filled and left for me to read and
+    # Submit even where auto-submit is earned (3.9b); after that many I have submitted myself,
+    # they go like any other. 0 = no check.
+    letter_forms_to_check: int = Field(default=10, ge=0, le=1000)
 
     @property
     def is_production(self) -> bool:
