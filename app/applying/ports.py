@@ -7,12 +7,13 @@ what to put where, this only writes it, reads it back and takes a picture.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Protocol
 
 from app.applying.challenge import PageSignals
 from app.applying.mail import MailRow
-from app.applying.types import PlanField
+from app.applying.types import LiveQuestion, PlanField
 from app.applying.workday import Result, Stage
 
 
@@ -35,6 +36,10 @@ class FormPage(Protocol):
     def empty_required(self) -> list[str]:
         """Names of the form's required controls that hold nothing now - the page's own idea
         of "not done", which catches a question the stored form never showed."""
+
+    def new_questions(self, known: Collection[str]) -> list[LiveQuestion]:
+        """Questions on the page whose key isn't `known` (Ashby only: some appear after an
+        earlier answer). Empty for a page that can't say."""
 
     def signals(self) -> PageSignals:
         """What `detect` needs to tell whether a human check is on the page (roadmap 3.2)."""

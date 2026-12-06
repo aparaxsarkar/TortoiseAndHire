@@ -29,7 +29,7 @@ from app.db.repositories.drafts import DraftRepository
 from app.db.session import session_scope
 from app.fillers.mapper import COVER_SOURCE, is_cover_letter_box
 from app.services.apply import ApplyJob, ApplyService, AttemptResult, SubmitRefused
-from app.services.filling import FillService, JobPlan, plan_fields
+from app.services.filling import FillService, JobPlan, follow_up, plan_fields
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 # prints HTML to a one-page PDF at a path (the dedicated Chrome, headless: `app.browser.pdf`)
@@ -176,7 +176,20 @@ class AutoApplyService:
             if press and self._apply.submit_refusal(ats, chosen=sum(j.submit for _, j in chosen)):
                 press, run.capped = False, run.capped + 1  # filled, left for me to submit
             chosen.append(
-                (plan, ApplyJob(plan.job_id, ats, url, fields, plan.resume_key, unanswered, press))
+                (
+                    plan,
+                    ApplyJob(
+                        plan.job_id,
+                        ats,
+                        url,
+                        fields,
+                        plan.resume_key,
+                        unanswered,
+                        press,
+                        frozenset(q.key for q in plan.questions),
+                        follow_up(plan, self._fill.profile) if ats == "ashby" else None,
+                    ),  # fmt: skip
+                )
             )
         if chosen:
             results = self._apply.run_batch([job for _, job in chosen])

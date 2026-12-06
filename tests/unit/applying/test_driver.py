@@ -13,7 +13,9 @@ from app.applying import (
     AttemptStatus,
     Driver,
     DriveResult,
+    FieldAudit,
     HumanCheckPolicy,
+    LiveQuestion,
     PlanField,
 )
 from tests.unit.applying.fakes import FakeBrowser, FakeNotifier, FakePage
@@ -167,3 +169,47 @@ def test_results_never_carry_the_values_written(tmp_path: Path) -> None:
     [result] = _driver([page], Clock()).run([_spec(tmp_path)])
     assert isinstance(result, DriveResult)
     assert "ada@mail.test" not in repr(result)
+
+
+# --- questions the page shows only after earlier answers (Ashby) ------------------------------
+
+
+def _live() -> list[LiveQuestion]:
+    return [
+        LiveQuestion("k1", "Describe your status", True, "textarea"),
+        LiveQuestion("k2", "Anything we can't read", True, "other"),
+    ]
+
+
+def test_a_question_that_appears_after_an_answer_is_answered_or_left_for_me(
+    tmp_path: Path,
+) -> None:
+    page = FakePage()
+    page.live = _live()  # type: ignore[attr-defined]
+
+    def follow_up(q: LiveQuestion) -> tuple[list[PlanField], FieldAudit | None]:
+        if q.control == "other":
+            return [], FieldAudit(
+                q.key, q.label, "text", "-", written=False, verified=False, problem="unreadable"
+            )
+        return [PlanField(q.key, q.label, f"#{q.key}", "textarea", "profile:note", "x")], None
+
+    spec = AttemptSpec(
+        "a", "Acme - Engineer", "file:///f.html", PLAN, tmp_path / "a",
+        known=frozenset({"email"}), follow_up=follow_up,
+    )  # fmt: skip
+    [result] = _driver([page], Clock()).run([spec])
+    assert page.values["#k1"] == "x"  # the revealed question was written
+    assert result.status is AttemptStatus.NEEDS_REVIEW  # the one it could not read is mine
+    assert any(a.key == "k2" and not a.verified for a in result.fields)
+    assert not any(a.key == "k1" and not a.verified for a in result.fields)
+
+
+def test_a_form_with_no_new_questions_is_filled_as_before(tmp_path: Path) -> None:
+    page = FakePage()
+    spec = AttemptSpec(
+        "a", "Acme - Engineer", "file:///f.html", PLAN, tmp_path / "a",
+        follow_up=lambda q: ([], None),
+    )  # fmt: skip
+    [result] = _driver([page], Clock()).run([spec])
+    assert result.status is AttemptStatus.FILLED

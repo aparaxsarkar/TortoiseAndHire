@@ -45,6 +45,7 @@ from app.applying import (
     DriveResult,
     FieldAudit,
     HumanCheckPolicy,
+    LiveQuestion,
     Mailbox,
     Notifier,
     PlanField,
@@ -125,6 +126,8 @@ class ApplyJob:
     resume_key: str | None = None
     unanswered: tuple[FieldAudit, ...] = ()  # questions the plan couldn't answer (3.3c)
     submit: bool = False  # auto-submit this one (3.6): the caller checked the gate
+    known: frozenset[str] = frozenset()  # the stored form's question keys
+    follow_up: Callable[[LiveQuestion], tuple[list[PlanField], FieldAudit | None]] | None = None
 
 
 class ApplyService:
@@ -185,7 +188,17 @@ class ApplyService:
                 folder = self._private_dir / SCREENSHOT_DIR / key
                 folder.mkdir(parents=True, exist_ok=True, mode=0o700)
                 specs.append(
-                    AttemptSpec(key, label, job.url, job.plan, folder, job.unanswered, job.submit)
+                    AttemptSpec(
+                        key,
+                        label,
+                        job.url,
+                        job.plan,
+                        folder,
+                        job.unanswered,
+                        job.submit,
+                        job.known,
+                        job.follow_up,
+                    )  # fmt: skip
                 )
         job_of = {str(i): j for i, j in zip(attempt_ids.values(), jobs, strict=True)}
         try:

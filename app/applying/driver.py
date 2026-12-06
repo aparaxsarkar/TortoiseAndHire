@@ -31,8 +31,9 @@ from app.applying.fill import fill_form
 from app.applying.mail import CODE_POLL, CODE_WAIT, MAX_ENTRIES, extract_code, fresh
 from app.applying.ports import Browser, FormPage, Mailbox, Notifier
 from app.applying.submission import detect_confirmation
-from app.applying.types import AttemptStatus, FieldAudit, PlanField
+from app.applying.types import AttemptStatus, FieldAudit, LiveQuestion, PlanField
 
+MAX_FOLLOW_UPS = 3  # rounds of "questions the last answers revealed" per job
 MAX_REFILLS = 2  # after a check clears, fill again - but at most this many times per job
 SUBMIT_WAIT = 30.0  # seconds after Submit for the confirmation page (reset by each check cleared)
 SUBMIT_POLL = 1.0
@@ -58,6 +59,11 @@ class AttemptSpec:
     # auto-submit (3.6): press Submit once the form is filled and every field verified - only
     # ever set for an ATS whose auto-submit is earned and within the day's caps
     submit: bool = False
+    # questions the page shows only after earlier answers (Ashby): `known` are the keys the
+    # stored form had; `follow_up` turns one shown question into fields to write, or an audit
+    # saying it needs an answer, or neither (optional and nothing to say)
+    known: frozenset[str] = frozenset()
+    follow_up: Callable[[LiveQuestion], tuple[list[PlanField], FieldAudit | None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +177,7 @@ class Driver:
                         checks,
                     )
                 audits = fill_form(page, spec.plan)
+                audits += self._follow_ups(page, spec)
                 _mark(page, spec)  # (a check may have reloaded the page and cleared its name)
                 shots.append(_shot(page, spec.folder / "02-filled.png"))
                 if self._look(page) is None:
@@ -299,6 +306,27 @@ class Driver:
         except Exception:
             return False
         return True
+
+    def _follow_ups(self, page: FormPage, spec: AttemptSpec) -> list[FieldAudit]:
+        """Answer the questions the page showed after the first answers (and any those reveal)."""
+        if spec.follow_up is None:
+            return []
+        seen = set(spec.known) | {f.key for f in spec.plan}
+        audits: list[FieldAudit] = []
+        for _ in range(MAX_FOLLOW_UPS):
+            try:
+                shown = page.new_questions(seen)
+            except Exception:  # a page that can't say: nothing more to look for
+                break
+            if not shown:
+                break
+            seen |= {q.key for q in shown}
+            for live in shown:
+                fields, unanswered = spec.follow_up(live)
+                audits += fill_form(page, fields)
+                if unanswered is not None:
+                    audits.append(unanswered)
+        return audits
 
     def _empty_required(self, page: FormPage) -> list[str]:
         try:

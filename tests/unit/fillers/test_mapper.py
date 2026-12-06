@@ -7,6 +7,8 @@ answer is review, an optional one is blank; no decision carries a value in its r
 
 from __future__ import annotations
 
+import datetime as dt
+from dataclasses import replace
 from typing import Any
 
 from app.drafting.questions import Kind
@@ -259,7 +261,14 @@ def test_self_identification_comes_from_the_eeo_section() -> None:
     assert _fill(dis)[0] == "I do not want to answer"  # "decline" in the profile
     sig = _q("Disability self-identification signature", Kind.ELIGIBILITY,
              key="eeo[disabilitySignature]", required=False)  # fmt: skip
-    assert decide(sig, _ctx()).outcome is Outcome.BLANK
+    # the signature and date that close a self-identification form: the name, today's date
+    assert _fill(sig) == ("Ada Lovelace-Fixture", "profile:personal.full_name")
+    day = _q("Disability self-identification date", Kind.ELIGIBILITY,
+             key="eeo[disabilitySignatureDate]", required=False)  # fmt: skip
+    assert _fill(day, replace(_ctx(), today=dt.date(2026, 12, 6))) == (
+        "12/06/2026",
+        "constant:today",
+    )
 
 
 # --- attestations and standing answers ----------------------------------------------------
@@ -1007,3 +1016,56 @@ def test_internship_terms_are_the_one_the_job_offers_else_every_option() -> None
         _fill(q, FillContext(_ctx().profile, "Acme", "Software Engineer Intern", "/p", {}))[0]
         == "Winter/Spring\nSummer\nFall"
     )
+
+
+# --- free-text status questions, "how did you hear", the highest degree, offices ------------
+
+
+def _me_with_note() -> FillContext:
+    wa = {**ME["work_authorization"], "status_note": "On an F1 visa. OPT from next spring."}
+    return _ctx(work_authorization=wa)
+
+
+def test_status_questions_in_free_text_get_my_note_or_not_applicable() -> None:
+    c = _me_with_note()
+    note = ("On an F1 visa. OPT from next spring.", "profile:work_authorization.status_note")
+    for label in (
+        "In your own words, what is your current U.S. immigration status?",
+        "Is there anything else about your work authorization you would like us to know?",
+    ):
+        assert _fill(_q(label, Kind.ESSAY), c) == note
+    for label in (
+        "Does your current status or work authorization have an end date? If you recently "
+        "left a job, what was your last day there?",
+        "Do you have any immigration petition or application pending right now, or has one "
+        "been approved for you in the past? If so, briefly describe it.",
+    ):
+        assert _fill(_q(label, Kind.ESSAY), c)[0] == "Not applicable"
+    # a yes / no or a list is still answered from its options
+    assert decide(_q("Will you require visa sponsorship?", options=YN), c).value == "Yes"
+
+
+def test_how_did_you_learn_about_this_job_is_a_source_not_an_essay() -> None:
+    d = decide(_q("How did you learn about this opportunity?", Kind.ESSAY), _ctx())
+    assert d.outcome is Outcome.FILL and d.value == "LinkedIn"
+
+
+def test_the_highest_degree_asked_in_words_names_the_degree_the_field_and_the_school() -> None:
+    q = _q("What is your highest completed degree, and in what field? No graduation year.",
+           Kind.ESSAY)  # fmt: skip
+    assert _fill(q)[0] == "Bachelor of Science in Computer Science, Example State University"
+
+
+def test_offices_are_all_ticked_or_the_biggest_metros_up_to_the_limit() -> None:
+    multi = ("multi_value_multi_select",)
+    both = _q("Which office are you applying to? (Select both if appropriate)",
+              options=("San Francisco", "New York"), types=multi)  # fmt: skip
+    d = decide(both, _ctx())
+    assert d.outcome is Outcome.FILL and set(d.values) == {"San Francisco", "New York"}
+    many = _q("Which office are you applying to? Select up to 3",
+              options=("Boise", "Austin", "Chicago", "San Francisco", "Tulsa", "New York City"),
+              types=multi)  # fmt: skip
+    assert decide(many, _ctx()).values == ("New York City", "San Francisco", "Chicago")
+    anywhere = _q("Which office are you applying to?", types=multi,
+                  options=("Boise", "Any location"))  # fmt: skip
+    assert decide(anywhere, _ctx()).values == ("Any location",)

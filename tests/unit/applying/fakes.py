@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 
 from app.applying import FrameInfo, MailRow, MailUnavailable, PageSignals, PlanField
+from app.applying.types import LiveQuestion
 
 
 class FakePage:
@@ -66,6 +68,10 @@ class FakePage:
 
     def empty_required(self) -> list[str]:
         return list(self.required_empty)
+
+    def new_questions(self, known: Collection[str]) -> list[LiveQuestion]:
+        shown = [q for q in getattr(self, "live", []) if q.key not in known]
+        return shown if self.values else []  # (they appear once something has been answered)
 
     def signals(self) -> PageSignals:
         frames = (FrameInfo(self.blocked, True),) if self.blocked else ()

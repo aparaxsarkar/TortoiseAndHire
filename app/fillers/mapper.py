@@ -16,6 +16,7 @@ value out of `repr`, like `PlanField`.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -92,6 +93,7 @@ class FillContext:
     employment_type: str = ""  # the posting's own word: "Full time", "Part time", "Intern"
     cover_text: str = field(default="", repr=False)  # the finished cover letter, if there is one
     cover_tried: bool = False  # a letter was tried for this job (and did not pass): don't wait
+    today: dt.date = field(default_factory=dt.date.today)  # for a "date" beside a signature
 
     @property
     def internship(self) -> bool:
@@ -477,6 +479,42 @@ _ALL_LOCATIONS = (
 )
 
 
+_LIMIT = re.compile(
+    r"(?:up to|at most|no more than|maximum of|max(?:imum)?(?: of)?|limit(?: of)?|select|choose"
+    r"|pick)"
+    r"\s+(?:up to\s+)?(\d+|one|two|three|four|five)\b"
+)
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+# where I would rather work, best first: the big metros (what I said, 2026-12-06)
+_METROS = (
+    r"new york|\bnyc\b|manhattan|brooklyn",
+    r"san francisco|bay area|silicon valley|palo alto|mountain view|sunnyvale|san jose|oakland"
+    r"|menlo park|redwood city|santa clara|\bsf\b|california|los angeles|san diego",
+    r"chicago",
+    r"jersey city|new jersey",
+    r"austin",
+    r"houston",
+    r"atlanta",
+)
+
+
+def _offices(q: Question) -> Decision | None:
+    """A multi-select of offices: all of them, or - when the form caps how many - the
+    biggest metros first, as many as it allows."""
+    said = _LIMIT.search(norm(f"{q.label} {q.description or ''}"))
+    cap = None
+    if said:
+        cap = int(said.group(1)) if said.group(1).isdigit() else _NUMBERS[said.group(1)]
+
+    def rank(option: str) -> int:
+        text = norm(option)
+        return next((i for i, p in enumerate(_METROS) if re.search(p, text)), len(_METROS))
+
+    ordered = sorted(q.options, key=rank)  # (stable: the form's own order within a rank)
+    chosen = ordered[:cap] if cap else ordered
+    return _fill(q, "rule:every-office", *chosen)
+
+
 @rule(
     r"where in the (united states|u s|us|usa)\b.*(work|located|based|live)"
     r"|preferred (office |work )?location|(which|what) (of our )?(offices?|locations?)\b"
@@ -490,6 +528,8 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
         anywhere = _pick_re(q, "rule:any-location", _ALL_LOCATIONS)
         if anywhere is not None:
             return anywhere
+    if q.options and q.multi:  # "select all that apply": I don't mind where - every office
+        return _offices(q)
     where = c.location.strip()
     if not where or re.fullmatch(r"remote|anywhere|us|usa|united states", norm(where)):
         return None
@@ -588,13 +628,20 @@ def _education(c: FillContext) -> Any:
 
 
 @rule(
-    r"level of education|education level|highest (level|education)"
+    r"level of education|education level|highest (level|education)|highest (completed )?degree"
     r"|(what|which) degree|degree (are you|do you|you are)"
 )
 def _degree(q: Question, c: FillContext, label: str) -> Decision | None:
     edu = _education(c)
     if edu is None:
         return None
+    if not q.options:  # "highest completed degree, and in what field?": said in words, as I asked
+        said = (
+            f"{edu.degree} in {edu.major}, {edu.school}"
+            if re.search(r"field|major|subject|what", label)
+            else edu.degree
+        )
+        return _fill(q, "profile:education.degree", said)
     first = norm(edu.degree).split(" ")[0] if edu.degree else ""
     stems = [first, first + "s", first + "'s"] if first else []
     wanted = [*edu.degree_dropdown_labels, edu.degree, *stems]
@@ -787,11 +834,14 @@ _NOT_A_SOURCE = re.compile(
 )
 
 
-@rule(
+_HEARD = (
     r"hear about|heard about|how did you (first |initially |originally )?(find|learn|come|hear)"
     r"|where did you (first |initially )?(find|see|learn|hear)|first learn(ed)? about"
     r"|source of (your )?application"
 )
+
+
+@rule(_HEARD)
 def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
     said = c.profile.logistics.how_heard
     wanted = [said] if said else list(_HEARD_CANDIDATES)
@@ -1220,6 +1270,31 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
     return None
 
 
+NOT_APPLICABLE = "Not applicable"
+_IMMIGRATION = re.compile(r"immigration|visa|authori[sz]ation|work status|\bstatus\b|petition")
+_STATUS_ASKED = re.compile(
+    r"own words|anything else|explain|describe|elaborate|comments?\b|^what\b.*(status|authori[sz])"
+)
+
+
+def _immigration_text(q: Question, c: FillContext, label: str) -> Decision | None:
+    """A free-text question about my status: when it ends and any pending case are "not
+    applicable" (I am working, nothing is filed); in my own words, or "anything else", it is
+    the note I wrote in the profile. A yes / no or a list is the other rules' (it has options)."""
+    if q.options or q.is_file or not _IMMIGRATION.search(label):
+        return None
+    if re.search(r"end date|expir|last day", label) and re.search(
+        r"status|authori[sz]ation", label
+    ):  # noqa: E501
+        return _fill(q, "constant:not_applicable", NOT_APPLICABLE)
+    if re.search(r"petition|application", label) and re.search(r"pending|approved|filed", label):
+        return _fill(q, "constant:not_applicable", NOT_APPLICABLE)
+    note = c.profile.work_authorization.status_note
+    if note and _STATUS_ASKED.search(label):
+        return _fill(q, "profile:work_authorization.status_note", note)
+    return None
+
+
 def decide(q: Question, c: FillContext) -> Decision:
     if is_cover_letter_box(q, c.ats):
         return _cover(q, c)
@@ -1235,8 +1310,25 @@ def decide(q: Question, c: FillContext) -> Decision:
     if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):
         return _attestation(q, c, label) or _review(q, "an acknowledgement")
     if _SELF_ID_KEYS.match(q.key) and _SIGNATURE.search(q.label):
-        return Decision(q.key, Outcome.BLANK, "-", (), "self-identification signature: left empty")
+        # the signature and date closing a self-identification form: my name, today's date
+        if "date" in label:
+            return _fill(q, "constant:today", c.today.strftime("%m/%d/%Y"))
+        who = c.profile.personal
+        return _fill(
+            q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
+        )
+    # (a free-text question that is really a fixed one - my status - is not an essay to draft)
+    if (got := _immigration_text(q, c, label)) is not None:
+        return got
     if q.kind in DRAFTED:
+        # (nor is "how did you learn about this opportunity?": LinkedIn, not a reason)
+        if re.search(_HEARD, label) and (got := _heard(q, c, label)) is not None:
+            return got
+        if (
+            re.search(r"highest (completed )?(degree|level of education)", label)
+            and (got := _degree(q, c, label)) is not None
+        ):
+            return got
         text = c.drafted.get(q.key)
         if text:
             return _fill(q, "drafted", text)

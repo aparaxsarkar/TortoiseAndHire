@@ -16,6 +16,8 @@
   <div><input type="text" class="ashby-application-form-input-date" placeholder="Pick date..."></div></div>
 <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="u-auth">Are you authorized to work in the US?</label>
   <div class="ashby-application-form-input-yesno"><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">Yes</button><button type="button" class="ashby-application-form-input-yesno-option" aria-pressed="false">No</button><input type="checkbox" name="u-auth"></div></div>
+<div id="followup" hidden class="ashby-application-form-field-entry" data-field-path="u-followup"><label class="_required_x ashby-application-form-question-title" for="u-followup">In your own words, what is your current U.S. immigration status?</label>
+  <textarea id="u-followup" name="u-followup" required class="ashby-application-form-input-textarea"></textarea></div>
 <fieldset><label class="ashby-application-form-question-title" for="u-field">Field of study</label>
   <div><input class="ashby-application-form-input-autocomplete" role="combobox" placeholder="Start typing..."><button type="button">v</button></div></fieldset>
 <fieldset class="ashby-application-form-input-checkbox-group"><label class="ashby-application-form-question-title" for="u-langs">Which languages have you used?</label>
@@ -58,6 +60,7 @@ combo(boxes[1], null, {all: ['STEM (Science, Technology)', 'Business', 'Other']}
 document.querySelectorAll('.ashby-application-form-input-yesno-option').forEach(function (b) {
   b.addEventListener('click', function () {
     b.parentElement.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    document.getElementById('followup').hidden = false;  // a question that shows after an answer
   });
 });
 // a group of ticks: each box has its own label

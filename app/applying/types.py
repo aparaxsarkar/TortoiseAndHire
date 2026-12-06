@@ -192,3 +192,15 @@ def verify(plan: PlanField, got: str | None) -> bool:
         want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
         return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want
     return _squash(got) == _squash(plan.value)
+
+
+@dataclass(frozen=True)
+class LiveQuestion:
+    """A question the page shows that the stored form did not have (Ashby shows some only after
+    an earlier answer: "if you need sponsorship, describe your status"). Read from the page."""
+
+    key: str  # the field's id on the page
+    label: str
+    required: bool
+    control: Literal["text", "textarea", "yesno", "single", "multi", "other"]
+    options: tuple[str, ...] = ()

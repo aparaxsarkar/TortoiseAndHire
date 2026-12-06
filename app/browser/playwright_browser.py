@@ -9,10 +9,11 @@ back from the element, so `verify` checks what the page really holds.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlparse
 
 from playwright.sync_api import Browser as PlaywrightBrowserHandle
@@ -23,7 +24,7 @@ from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.driver import TAG_PREFIX
 from app.applying.mail import WORKDAY_SENDERS
 from app.applying.ports import FormPage
-from app.applying.types import PlanField
+from app.applying.types import LiveQuestion, PlanField
 from app.browser.gmail import GmailMailbox
 from app.browser.window import raise_chrome
 
@@ -39,7 +40,8 @@ TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
 # as done when one of its boxes is ticked)
 _EMPTY_REQUIRED = """() => {
   const seen = new Set(), empty = [];
-  for (const el of document.querySelectorAll('form [required]')) {
+  const where = 'form [required], .ashby-application-form-field-entry [required]';
+  for (const el of document.querySelectorAll(where)) {
     const name = el.name || el.id; if (!name || seen.has(name)) continue; seen.add(name);
     if (el.type === 'radio' || el.type === 'checkbox') {
       const group = document.querySelectorAll(`input[name="${CSS.escape(name)}"]`);
@@ -48,6 +50,31 @@ _EMPTY_REQUIRED = """() => {
     else if (!el.value || !el.value.trim()) empty.push(name);
   }
   return empty;
+}"""
+
+# the questions on an Ashby page: its key, the words, whether it is required, and the control it
+# turned out to be (with the options a list of ticks or buttons offers)
+_LIVE_QUESTIONS = """() => {
+  const entries = document.querySelectorAll('.ashby-application-form-field-entry');
+  const yesno = '.ashby-application-form-input-yesno';
+  const texts = 'input[type=text], input[type=email], input[type=tel], input[type=url]';
+  return [...entries].map(e => {
+    const title = e.querySelector('label.ashby-application-form-question-title');
+    const key = e.getAttribute('data-field-path') || '';
+    const required = !!title && /_required_/.test(title.className);
+    const own = [...e.querySelectorAll('label')].filter(l => l !== title)
+      .map(l => l.innerText.trim());
+    let control = 'other', options = [];
+    if (e.querySelector(yesno)) {
+      control = 'yesno';
+      options = [...e.querySelectorAll(yesno + ' button')].map(b => b.innerText.trim());
+    } else if (e.querySelector('textarea')) control = 'textarea';
+    else if (e.querySelector('input[type=radio]')) { control = 'single'; options = own; }
+    else if (e.querySelector('input[type=checkbox]')) { control = 'multi'; options = own; }
+    else if (e.querySelector('input[type=file], [role=combobox]')) control = 'other';
+    else if (e.querySelector(texts + ', input:not([type])')) control = 'text';
+    return {key, label: title ? title.innerText.trim() : '', required, control, options};
+  }).filter(q => q.key);
 }"""
 
 _OPAQUE = """el => { for (let n = el; n; n = n.parentElement) {
@@ -148,6 +175,20 @@ class PlaywrightFormPage:
 
     def empty_required(self) -> list[str]:
         return [str(n) for n in self._page.evaluate(_EMPTY_REQUIRED)]
+
+    def new_questions(self, known: Collection[str]) -> list[LiveQuestion]:
+        found: list[dict[str, Any]] = self._page.evaluate(_LIVE_QUESTIONS)
+        return [
+            LiveQuestion(
+                str(f["key"]),
+                str(f["label"]),
+                bool(f["required"]),
+                f["control"],
+                tuple(str(o) for o in f["options"]),
+            )
+            for f in found
+            if f["key"] not in known and f["label"]
+        ]
 
     def _boxes(self, plan: PlanField) -> Locator:
         return self._page.locator(plan.selector)

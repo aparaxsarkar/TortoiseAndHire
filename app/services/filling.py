@@ -21,13 +21,22 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from app.applying import FieldAudit, FieldKind, PlanField
+from app.applying import FieldAudit, FieldKind, LiveQuestion, PlanField
 from app.cover.letter import Header, Letter, render_text
 from app.db.repositories.cover import CoverRepository
 from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
 from app.drafting.answers import with_name
-from app.fillers import Decision, FillContext, Outcome, Question, decide_all, question_from_stored
+from app.drafting.questions import classify
+from app.fillers import (
+    Decision,
+    FillContext,
+    Outcome,
+    Question,
+    decide,
+    decide_all,
+    question_from_stored,
+)
 from app.fillers.ashby import education_fields
 from app.fillers.greenhouse import standard_extras
 from app.fillers.mapper import COVER_SOURCE, EDUCATION_KEY, WAITING_FOR_LETTER
@@ -35,6 +44,7 @@ from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
+from app.schemas.forms import FormQuestion
 from app.services.cover_letters import build_header
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
@@ -52,6 +62,8 @@ class JobPlan:
     # the job's finished cover letter (its letterhead, date and sign-off added), when it has one:
     # a file box gets it printed to a PDF when the job is filled (3.9b)
     cover: tuple[Header, Letter] | None = field(default=None, repr=False)
+    # what the decisions were made with, kept to answer a question the page shows later
+    context: FillContext | None = field(default=None, repr=False, compare=False)
 
     def of(self, outcome: Outcome) -> list[tuple[Question, Decision]]:
         return [
@@ -146,7 +158,7 @@ class FillService:
         questions = tuple(question_from_stored(q) for q in work.questions)
         return JobPlan(
             work.job_id, work.company, work.title, work.ats, key, questions,
-            tuple(decide_all(questions, ctx)), cover,
+            tuple(decide_all(questions, ctx)), cover, ctx,
         )  # fmt: skip
 
 
@@ -190,6 +202,7 @@ def _kind(q: Question, ats: str = "lever") -> FieldKind:
             return "file"
         if "date" in q.field_types or (  # (forms stored before the marker: by the label)
             not q.options
+            and "textarea" not in q.field_types  # (a long box is words, whatever it asks about)
             and re.search(r"\bdate\b|when (can|could|would) you (start|begin)", q.label, re.I)
         ):
             return "date"
@@ -371,3 +384,47 @@ def reasons(plans: Sequence[JobPlan]) -> list[tuple[str, str, int, int]]:
             seen[k] += 1
             forms[k].add(p.job_id)
     return [(label, why, n, len(forms[(label, why)])) for (label, why), n in seen.most_common()]
+
+
+_LIVE_KINDS = {
+    "text": ("input_text",),
+    "textarea": ("textarea",),
+    "yesno": ("multi_value_single_select",),
+    "single": ("multi_value_single_select",),
+    "multi": ("multi_value_multi_select",),
+}
+
+
+def follow_up(
+    plan: JobPlan, profile: Profile | None
+) -> Callable[[LiveQuestion], tuple[list[PlanField], FieldAudit | None]]:
+    """What to do with a question the page shows that the stored form did not have (Ashby: some
+    appear after an earlier answer). It is read like any other question: the same rules decide,
+    a required one nothing answers is audited as needing me, an optional one is left alone."""
+
+    def answer(live: LiveQuestion) -> tuple[list[PlanField], FieldAudit | None]:
+        if plan.context is None or live.control == "other":
+            return [], _needs_me(live, "a question the page showed that I can't read")
+        stored = {
+            "key": live.key,
+            "label": live.label,
+            "required": live.required,
+            "field_types": list(_LIVE_KINDS[live.control]),
+            "options": list(("Yes", "No") if live.control == "yesno" else live.options),
+        }
+        classified = classify(FormQuestion.model_validate(stored))
+        q = question_from_stored({**stored, "kind": classified.kind.value})
+        d = decide(q, plan.context)
+        if d.outcome is Outcome.FILL:
+            return _ashby_fields(q, d, profile, 0.0), None
+        if d.outcome is Outcome.REVIEW:
+            return [], _needs_me(live, f"needs an answer: {d.reason}")
+        return [], None
+
+    return answer
+
+
+def _needs_me(live: LiveQuestion, problem: str) -> FieldAudit:
+    return FieldAudit(
+        live.key, live.label[:90], "text", "-", written=False, verified=False, problem=problem
+    )
