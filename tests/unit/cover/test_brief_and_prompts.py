@@ -214,6 +214,7 @@ LONG_PHRASE = "its many different products and services in many places for many 
     [
         ({"respect": "Acme Robotics warehouse robots"}, "not its name"),
         ({"respect": "building warehouse robots"}, "noun phrase"),
+        ({"respect": "its robots, a reusable design"}, "no commas"),
         ({"respect": "a platform for warehouse robots"}, "noun phrase"),
         ({"respect": LONG_PHRASE}, "at most 8 words"),
         ({"respect_source": "none"}, "respect_source must be"),
@@ -310,15 +311,10 @@ def test_the_tools_named_are_only_those_in_both_the_resume_and_the_job_text() ->
     assert common_skills("Go, C++", "A good job at Google using C++", limit=1) == ("C++",)
 
 
-def test_with_facts_the_request_is_the_companys_so_every_job_there_shares_one_answer() -> None:
+def test_the_request_has_the_job_and_the_facts_closest_to_it() -> None:
     a = fill_request("Acme Robotics", "Intern", EXCERPT, BRIEF)
-    b = fill_request("Acme Robotics", "Staff Platform Engineer", "A different posting.", BRIEF)
-    assert a.cache_key("anthropic") == b.cache_key("anthropic")  # one cache entry for the company
-    assert "Intern" not in a.prompt and EXCERPT not in a.prompt  # nothing about one job
-    thin = CompanyBrief("Acme Robotics", ())
-    c = fill_request("Acme Robotics", "Intern", EXCERPT, thin)
-    d = fill_request("Acme Robotics", "Other", "Other text.", thin)
-    assert EXCERPT in c.prompt and c.cache_key("anthropic") != d.cache_key("anthropic")
+    assert "<role>Intern</role>" in a.prompt and EXCERPT in a.prompt  # the job is read
+    assert fill_request("Acme Robotics", "Other", EXCERPT, BRIEF).cache_key("a") != a.cache_key("a")
 
 
 def test_the_feedback_names_the_words_the_passage_does_not_have() -> None:
@@ -341,3 +337,43 @@ def test_on_the_last_try_an_unusable_product_name_is_left_out_too() -> None:
     assert slots is None and any("at most four words" in p for p in problems)
     slots, problems = check_slots(raw, ATLAS, EXCERPT, "Acme Robotics", lenient=True)
     assert problems == [] and slots is not None and slots.product == ""
+
+
+def _fact(text: str) -> Fact:
+    return Fact(text, SEARCH_HIT.url, "About", text)
+
+
+ROCKETS = _fact("Falcon boosters land on drone ships and fly again, a reusable rocket program.")
+SATS = _fact("Each Starlink satellite contains 3 space lasers (Optical Intersatellite Links).")
+MIXED = CompanyBrief(
+    "Acme Robotics",
+    (
+        _fact("Acme was founded in 2002 by a small team in a garage."),
+        ROCKETS,
+        SATS,
+        _fact("Acme employs thousands of people at several large sites."),
+    ),
+)
+
+
+def test_a_job_reads_the_facts_closest_to_it() -> None:
+    rocket_job = MIXED.relevant("Falcon Falcon Falcon rocket boosters landing", 1)
+    assert rocket_job.facts == (ROCKETS,)
+    network_job = MIXED.relevant("Starlink Network Engineer satellite links", 1)
+    assert network_job.facts == (SATS,)
+    assert MIXED.relevant("nothing alike here", 2).facts == MIXED.facts[:2]  # the company's order
+    kept = MIXED.relevant("rocket satellite lasers boosters", 2).facts
+    assert kept == (ROCKETS, SATS)  # in the company's own order, not by score
+
+
+def test_a_job_is_shown_only_the_facts_about_its_area() -> None:
+    rocket = fill_request("Acme Robotics", "Falcon Engineer", "Rocket boosters and landing.", MIXED)
+    network = fill_request("Acme Robotics", "Starlink Engineer", "Satellite lasers links.", MIXED)
+    assert "reusable rocket" in rocket.prompt and "space lasers" not in rocket.prompt
+    assert "space lasers" in network.prompt and "reusable rocket" not in network.prompt
+
+
+def test_links_and_linking_are_the_same_word_for_the_support_check() -> None:
+    quote = "Each Starlink satellite contains 3 space lasers (Optical Intersatellite Links)."
+    assert respect_supported("space lasers linking Starlink satellites", quote)
+    assert not respect_supported("space lasers hunting hidden submarines", quote)

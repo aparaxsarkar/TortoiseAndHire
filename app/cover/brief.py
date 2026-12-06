@@ -16,7 +16,9 @@ from urllib.parse import urlparse
 
 from app.llm.types import Segment
 
-MAX_FACTS = 10
+MAX_FACTS = 14
+RELEVANT_FACTS = 3  # the facts a job's letter is written from
+MIN_SHARED = 2  # words a fact must share with a job to count as being about it
 MIN_CLAIM_CHARS = 20
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
 
@@ -55,12 +57,47 @@ class CompanyBrief:
         """The pages' own words, for checking the letter against."""
         return "\n".join(f.evidence for f in self.facts)
 
+    def relevant(self, job_text: str, limit: int = RELEVANT_FACTS) -> CompanyBrief:
+        """The `limit` facts closest to this job: the ones sharing the most words with its title
+        and posting (the title counts triple), the company's own order breaking ties. A job about
+        rockets then reads the rocket facts, one about the network reads the network ones - and
+        jobs in the same area read the same facts, so they share one answer."""
+        wanted = _words(job_text)
+        scores = sorted(
+            (
+                (len(wanted & _words(f"{f.claim} {f.evidence}")), i)
+                for i, f in enumerate(self.facts)
+            ),
+            key=lambda item: (-item[0], item[1]),
+        )
+        # only a real overlap counts (one shared word is chance). A job about something gets only
+        # the facts about it, so the phrase is about it; one about nothing in particular gets the
+        # company's own first facts
+        close = [i for score, i in scores if score >= MIN_SHARED][:limit]
+        keep = sorted(close) if close else list(range(min(limit, len(self.facts))))
+        return CompanyBrief(self.company, tuple(self.facts[i] for i in keep))
+
     def numbered(self) -> str:
         """For the writer: each fact with a number it can cite, and where it came from."""
         return "\n".join(
             f"[{i}] {f.claim} (source: {urlparse(f.url).hostname})\n    the page said: {f.evidence}"
             for i, f in enumerate(self.facts)
         )
+
+
+_COMMON = {
+    "about", "their", "which", "where", "these", "those", "there", "being", "using", "with",
+    "that", "from", "into", "have", "this", "will", "your", "team", "work", "role", "company",
+    "software", "engineer", "engineering", "experience", "years", "skills", "required",
+    "preferred", "ability", "strong", "build", "building", "across", "other", "more", "join",
+}  # fmt: skip
+
+
+def _words(text: str) -> set[str]:
+    """Content words (four letters or more) by their first five letters, so "links" and
+    "linking" are one - for telling which facts a job is about."""
+    found = re.findall(r"[a-z]{4,}", text.lower())
+    return {re.sub(r"(ing|es|s)$", "", w)[:5] for w in found if w not in _COMMON}
 
 
 def _clean(text: str) -> str:

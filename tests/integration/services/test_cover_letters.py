@@ -253,7 +253,7 @@ def test_a_posting_under_a_program_names_the_real_employer(
     assert _row(db_session, job).salutation == "Dear Acme Robotics Hiring Team,"
 
 
-def test_one_companys_research_and_blanks_serve_all_its_jobs(
+def test_one_companys_research_serves_all_its_jobs(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     first, second = _job(db_session), _job(db_session, title="Platform Engineer Intern")
@@ -261,14 +261,10 @@ def test_one_companys_research_and_blanks_serve_all_its_jobs(
     assert a is not None and b is not None
     b.company_id = a.company_id
     db_session.flush()
-    model = _Model([GOOD])  # one answer: a second ask would find the script empty
+    model = _Model([GOOD, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 2}
-    # the web is asked once and the blanks decided once for the company: its second job is
-    # answered from the cache, so every job there gets the same opening
-    assert len(model.of(Purpose.RESEARCH)) == 1 and len(model.of(Purpose.COVER)) == 1
-    one, two = _row(db_session, first), _row(db_session, second)
-    assert one.paragraphs[0] == two.paragraphs[0]  # the opening is the company's
-    assert one.paragraphs[2] == two.paragraphs[2]
+    # the web is asked once for the company; each job's blanks are its own (the phrase fits it)
+    assert len(model.of(Purpose.RESEARCH)) == 1 and len(model.of(Purpose.COVER)) == 2
 
 
 def test_old_research_is_looked_up_again(

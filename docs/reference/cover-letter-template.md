@@ -109,16 +109,14 @@ field ("Work in {sector} is critical ...") is fixed text with only the sector fi
 searches), kept 30 days; a company nothing was found about gets its phrase from the job text, or none: then the letter
 simply leaves that sentence out (the company is named in the next one).
 
-## One answer per company
+## Fitting the phrase to the job
 
-The blanks (`family`, `respect`, `sector`, `product`) are about the **company**, so when the research
-found facts the model is asked about the company only - not about one job - and every job there
-sends the identical request and is answered from the cache. Two things follow: all of a company's
-letters open the same way, and it costs one small call per company, not per job. What differs
-between jobs is built by code at no cost: the tools sentence (those the resume and that job's text
-share), the project paragraph (the kind of role: software or machine learning) and the closing. A
-company nothing was found about is the exception: its request carries the job text, so it is
-decided per job.
+The web research is **per company** (cached 30 days; up to five searches, one for each of its
+different programs). The blanks are asked **per job**: the model reads the job's posting and only
+the three research facts closest to it (the ones sharing the most words with the job's title and
+text), so a Starlink job is shown the Starlink facts and a flight software job the rocket facts,
+and the phrase fits the work. A blanks call costs a third of a cent; the searches are the expense,
+and those are kept per company. A job about nothing in particular reads the company's first facts.
 
 ## Cost
 

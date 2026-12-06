@@ -140,7 +140,9 @@ class CoverLetterService:
         self._resumes = dict(resumes)
         self._templates = templates
         # a letter is current while the prompts and the applicant's sentences are unchanged
-        self.version = f"{FILL_VERSION}+{templates.version}"
+        self.version = (
+            f"{FILL_VERSION}+{RESEARCH_VERSION}+{templates.version}"  # (all three change a letter)
+        )
         self._client = client
         self._notes = notes.text if notes else ""  # only for the wording check: never sent now
         self._session_factory = session_factory

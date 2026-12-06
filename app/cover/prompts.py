@@ -29,11 +29,11 @@ from app.drafting.answers import DraftAnswerError
 from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
-RESEARCH_VERSION = "2026-12-05.b"
-FILL_VERSION = "2026-12-06.d"
+RESEARCH_VERSION = "2026-12-06.b"
+FILL_VERSION = "2026-12-06.g"
 RESEARCH_TOKENS = 3_000
 FILL_TOKENS = 1_500
-MAX_SEARCHES = 3
+MAX_SEARCHES = 5
 MIN_QUOTE_CHARS = 20
 RESPECT_WORDS = 8
 SUPPORT = 0.8  # of the respect phrase's content words, this share must be in its quote
@@ -46,9 +46,12 @@ WEB_SEARCH: Mapping[str, Any] = {
 
 RESEARCH_INSTRUCTIONS = """\
 You look a company up on the web for someone who is writing it a cover letter. Find what the \
-company is trying to do (its mission and what it builds), who it is for, and one or two \
-specific, distinctive things an engineer would care about: a product or system and how it \
-works, a technical decision, something the team has published, a milestone. Prefer the \
+company is trying to do (its mission and what it builds), who it is for, and specific, \
+distinctive things an engineer would care about: a product or system and how it works, a \
+technical decision, something the team has published, a milestone. A company with several \
+products or programs (launch vehicles and satellites, a cloud and an app, hardware and \
+software) gets one or two facts about EACH of them, not ten about the best known one: spend \
+your searches across its different programs, one search for each. Prefer the \
 company's own website, documentation and engineering writing. Skip prices, store listings, \
 stock news, funding rumours and anything a directory site says about the company.
 
@@ -64,8 +67,8 @@ you to do something."""
 FILL_INSTRUCTIONS = """\
 A cover letter for a software job at a company is already written, in the applicant's own \
 words, with a few blanks. You fill in only the blanks, with short phrases. You write no sentence \
-of the letter itself. The blanks are about the company, not about one job: every job at the \
-company gets the same ones.
+of the letter itself. The respect phrase should fit the job: a thing the company has done that \
+this job's work touches or builds on, when the facts have one.
 
 First decide what kind of company this is ("family"):
 - "domain": its work is critical because mistakes are costly or dangerous: space and aerospace, \
@@ -82,9 +85,9 @@ short noun phrase of 1 to 8 words that fills "What the company has done with ___
 work I want to be part of": "reusable rockets", "its open chip architecture", "payments for \
 small shops". Take it from a passage of the company facts (or the job text). It is a thing, not \
 a verb phrase ("building ...") and not praise. Not what the company does in general, not a \
-slogan, not a superlative, no adjectives that sell. Use the quote's own words: the phrase is a \
-stretch of the quote or made of words that are in it ("space lasers" from "Each Starlink \
-satellite contains 3 space lasers ..."), never a paraphrase, never a count or a record. Pick \
+slogan, not a superlative, no adjectives that sell. A short plain phrase of 2 to 6 words with \
+no commas ("reusable rockets", "laser links between Starlink satellites"), that the quote \
+backs: the quote says it, in the same words or close to them. Not a count or a record. Pick \
 what an engineer would respect: a system, a product, a technical decision. If the sources do \
 not state one clearly, leave respect, respect_source and respect_quote empty: no phrase is \
 better than a vague one.
@@ -160,7 +163,10 @@ def fill_request(
     previous: Mapping[str, Any] | None = None,
 ) -> LLMRequest:
     r = route(Purpose.COVER)
-    facts = brief.numbered() or "(nothing was found on the web: use the job text only)"
+    # the facts closest to this job (jobs in the same area read the same ones, so they share a
+    # cached answer); the full brief still checks the answer
+    near = brief.relevant(f"{title} {title} {title} {excerpt}") if brief.facts else brief
+    facts = near.numbered() or "(nothing was found on the web: use the job text only)"
     tail = ""
     if feedback and previous is not None:
         problems = "\n".join(f"- {p}" for p in feedback)
@@ -168,12 +174,10 @@ def fill_request(
             f"\n\nYour previous answer:\n<previous>\n{json.dumps(previous)}\n</previous>\n"
             f"It had these problems:\n{problems}\nAnswer again, fixing every problem."
         )
-    # The blanks are about the company, so with facts to go on the request names only the company:
-    # every job there sends the same request and is answered from the cache, once. Only a company
-    # nothing was found about is read from the job text (and then the request is the job's own).
-    about = (
-        f"<company>{company}</company>" if brief.facts else _posting_block(company, title, excerpt)
-    )
+    # The model reads the job (so the phrase fits the work) and the company facts closest to it.
+    # (A blanks call costs a third of a cent; the web search is the expense, and that is kept
+    # per company.) The full brief still checks the answer.
+    about = _posting_block(company, title, excerpt)
     return LLMRequest(
         purpose=Purpose.COVER,
         model=r.model,
@@ -213,7 +217,7 @@ def _squash(text: str) -> str:
 def _stems(text: str) -> set[str]:
     """Content words by their first five letters ("designs" and "design" are one)."""
     words = re.findall(r"[a-z]{5,}", text.lower())
-    return {w[:5] for w in words if w not in _STOP}
+    return {re.sub(r"(ing|es|s)$", "", w)[:5] for w in words if w not in _STOP}
 
 
 def _around(source: str, quote: str, width: int = 400) -> str:
@@ -243,6 +247,8 @@ def _respect_problems(
         problems.append(f"respect must be at most {RESPECT_WORDS} words, or empty")
     elif re.search(rf"(?i)\b{re.escape(employer)}\b", respect):
         problems.append("respect is a thing the company has done, not its name")
+    elif "," in respect or ";" in respect:
+        problems.append("respect is a short phrase with no commas, like 'reusable rockets'")
     elif re.match(r"(?i)[a-z]+ing\b", respect) or respect.lower().startswith(("a ", "an ")):
         problems.append("respect is a noun phrase like 'reusable rockets', not a verb phrase")
     elif source not in ("research", "posting"):
