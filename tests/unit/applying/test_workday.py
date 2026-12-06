@@ -112,3 +112,18 @@ def test_a_posting_is_closed_only_on_a_clear_answer(
     from app.applying.workday import classify_posting
 
     assert classify_posting(status, location, body) == expected
+
+
+def test_only_a_clear_reset_link_for_this_employer_is_followed() -> None:
+    from app.applying.workday import reset_link
+
+    key = "acme/external"
+    good = "https://acme.wd5.myworkdayjobs.com/External/reset-password/abc"
+    links = [
+        "https://other.wd5.myworkdayjobs.com/External/reset-password/zzz",  # another employer
+        "https://acme.wd5.myworkdayjobs.com/External/activate/abc",  # a verification, not a reset
+        "http://acme.wd5.myworkdayjobs.com/External/reset-password/abc",  # not https
+        good,
+    ]
+    assert reset_link(links, key) == good
+    assert reset_link(links[:-1], key) is None

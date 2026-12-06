@@ -124,3 +124,36 @@ def test_a_tenant_that_opens_on_create_account_can_still_sign_in(
             assert tab.sign_in(EMAIL, PASSWORD) is Result.OK
         finally:
             tab.close()
+
+
+def test_an_account_whose_password_is_lost_is_got_back_with_forgot_password(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = _session(browser)
+        try:
+            url = server.url("workday_like.html", "mode=exists")
+            assert tab.open(url) is Stage.SIGN_IN
+            # the sign-up is answered by a real error, not by the page's own "Already have an
+            # account? Sign In" line (which is there before anything is sent)
+            assert tab.create_account(EMAIL, PASSWORD) is Result.EXISTS
+            assert tab.request_reset(EMAIL) is Result.SENT
+            tab.visit(server.url("workday_like.html", "reset=1"))  # the emailed link
+            assert tab.set_password(PASSWORD) is Result.OK
+            assert tab.open(url) is Stage.SIGN_IN
+            assert tab.sign_in(EMAIL, PASSWORD) is Result.OK  # the new password works
+        finally:
+            tab.close()
+
+
+def test_the_pages_own_already_have_an_account_line_is_not_an_answer(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = _session(browser)
+        try:
+            # a fresh account: the form carries "Already have an account?" all along
+            assert tab.open(server.url("workday_like.html", "mode=direct")) is Stage.SIGN_IN
+            assert tab.create_account(EMAIL, PASSWORD) is Result.OK
+        finally:
+            tab.close()

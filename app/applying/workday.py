@@ -43,6 +43,7 @@ class Result(StrEnum):
 
     OK = "ok"  # signed in
     NEEDS_VERIFICATION = "needs_verification"  # created: Workday emailed a link
+    SENT = "sent"  # "forgot password": Workday emailed a link to set a new one
     UNVERIFIED = "unverified"  # sign-in refused: the account isn't verified yet
     BAD_CREDENTIALS = "bad_credentials"
     EXISTS = "exists"  # an account with this email is already there
@@ -130,6 +131,7 @@ def generate_password(rng: random.Random | None = None) -> str:
 
 
 _VERIFY_HINT = re.compile(r"activat|verif|confirm|validate")
+_RESET_HINT = re.compile(r"reset|forgot|recover|new-?password|change-?password")
 
 
 def verification_link(links: Sequence[str], key: str) -> str | None:
@@ -137,6 +139,15 @@ def verification_link(links: Sequence[str], key: str) -> str | None:
     there (then the job pauses for me, never a guess): on a Workday domain, naming this employer
     (`key` is `<tenant>/<site>`), and looking like an activation (not "unsubscribe", not a
     privacy page)."""
+    return _link_for(links, key, _VERIFY_HINT)
+
+
+def reset_link(links: Sequence[str], key: str) -> str | None:
+    """The same for the "forgot password" email: this employer's link that sets a new password."""
+    return _link_for(links, key, _RESET_HINT)
+
+
+def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | None:
     tenant = key.split("/")[0]
     for link in links:
         parts = urlparse(link)
@@ -146,6 +157,6 @@ def verification_link(links: Sequence[str], key: str) -> str | None:
         ):
             continue
         where = (parts.path + "?" + parts.query).lower()
-        if tenant in host + where and _VERIFY_HINT.search(where):
+        if tenant in host + where and hint.search(where):
             return link
     return None

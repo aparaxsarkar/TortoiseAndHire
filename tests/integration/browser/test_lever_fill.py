@@ -168,3 +168,28 @@ def test_an_unanswerable_required_question_waits_unless_the_rest_is_wanted_anywa
             for p in ctx.pages:
                 if "lever_like" in p.url:
                     p.close()
+
+
+def test_a_group_of_ticks_is_matched_whatever_the_letter_case(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    """The profile says "She/Her", the page's box says "She/her": the same answer."""
+    from app.applying import PlanField
+
+    with PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser.new_page()
+        try:
+            page._page.set_content(
+                '<label><input type="checkbox" name="pronouns" value="He/him"></label>'
+                '<label><input type="checkbox" name="pronouns" value="She/her"></label>'
+                '<input type="text" name="pronouns">'  # (the free-text box beside the ticks)
+                '<label><input type="radio" name="s" value="Yes"></label>'
+            )
+            plan = PlanField("pronouns", "Pronouns", '[name="pronouns"]', "choices", "p", "She/Her")
+            page.fill(plan)
+            assert page.read_back(plan) == "She/her"
+            pick = PlanField("s", "Sure", '[name="s"]', "choice", "p", "yes")
+            page.fill(pick)
+            assert page.read_back(pick) == "Yes"
+        finally:
+            page.close()

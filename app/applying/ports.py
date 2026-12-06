@@ -114,8 +114,15 @@ class WorkdaySession(Protocol):
 
     def create_account(self, email: str, password: str) -> Result: ...
 
+    def request_reset(self, email: str) -> Result:
+        """ "Forgot your password?": ask Workday to email a link that sets a new one (SENT)."""
+
+    def set_password(self, password: str) -> Result:
+        """On the page the emailed reset link opened: type the new password, twice, and send it
+        (OK when the page took it)."""
+
     def visit(self, url: str) -> None:
-        """Open an address in this tab (the emailed verification link)."""
+        """Open an address in this tab (the emailed verification or reset link)."""
 
     def screenshot(self, path: Path) -> None: ...
 

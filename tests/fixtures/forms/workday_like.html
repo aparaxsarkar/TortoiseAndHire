@@ -3,7 +3,7 @@
 <style>.wrap{position:relative;display:inline-block} .click-filter{position:absolute;inset:0;cursor:pointer}</style>
 </head><body>
 <!-- modes: ?mode=verify (default) | direct | exists | rules | check | slow | createfirst ;
-     ?activate=1 is the emailed link. slow: the frame and progress bar are drawn 1.5 s before the
+     ?activate=1 is the emailed link, ?reset=1 the emailed reset link. slow: the frame and progress bar are drawn 1.5 s before the
      sign-in form (as a real tenant does). createfirst: the page opens on Create Account. -->
 <div data-automation-id="legalNotice">
   <button data-automation-id="legalNoticeDeclineButton">Decline</button>
@@ -35,6 +35,9 @@ function show(el, on) { el.hidden = !on; }
 if (mode === 'check') {
   document.title = 'Just a moment...';
   document.body.innerHTML = '<h1>Verifying you are human. This may take a few seconds.</h1>';
+} else if (q.get('reset')) {
+  document.getElementById('job').hidden = true;
+  resetPage();
 } else if (q.get('activate')) {
   db.verified = true; save();
   document.getElementById('job').hidden = true;
@@ -67,8 +70,10 @@ function honeypot() { return '<input data-automation-id="beecatcher" type="text"
 function emailForm() {
   document.getElementById('forms').innerHTML = field('email', 'text') + field('password', 'password') +
     honeypot() + wrapped('signInSubmitButton', 'Sign In') +
+    '<a data-automation-id="forgotPasswordLink" href="#">Forgot your password?</a>' +
     '<a data-automation-id="createAccountLink" href="#">Create Account</a>';
   document.querySelector('.click-filter').onclick = signIn;
+  $('forgotPasswordLink').onclick = function (e) { e.preventDefault(); forgotForm(); };
   $('createAccountLink').onclick = function (e) { e.preventDefault(); createForm(); };
 }
 function createForm() {
@@ -76,9 +81,32 @@ function createForm() {
     field('verifyPassword', 'password') +
     '<label><input data-automation-id="createAccountCheckbox" type="checkbox"> I agree</label>' +
     honeypot() + wrapped('createAccountSubmitButton', 'Create Account') +
-    '<a data-automation-id="signInLink" href="#">Sign In</a>';
+    '<div>Already have an account? <a data-automation-id="signInLink" href="#">Sign In</a></div>' +
+    '<a data-automation-id="forgotPasswordLink" href="#">Forgot your password?</a>';
   document.querySelector('.click-filter').onclick = createAccount;
+  $('forgotPasswordLink').onclick = function (e) { e.preventDefault(); forgotForm(); };
   $('signInLink').onclick = function (e) { e.preventDefault(); emailForm(); };
+}
+function forgotForm() {
+  document.getElementById('forms').innerHTML = field('email', 'text') + honeypot() +
+    wrapped('resetPasswordButton', 'Reset Password');
+  document.querySelector('.click-filter').onclick = function () {
+    if (bot()) return error('Something went wrong.');
+    document.getElementById('forms').innerHTML = '';
+    document.getElementById('msg').textContent = 'Check your email: we sent a link to reset your password.';
+  };
+}
+function resetPage() {  // what the emailed reset link opens
+  var f = document.getElementById('flow'); show(f, true);
+  document.getElementById('body').innerHTML = '<div data-automation-id="signInContent"><div id="forms">' +
+    field('password', 'password') + field('verifyPassword', 'password') + honeypot() +
+    wrapped('resetPasswordSubmitButton', 'Set Password') + '</div><div id="msg"></div></div>';
+  document.querySelector('.click-filter').onclick = function () {
+    if ($('password').value !== $('verifyPassword').value) return error('The passwords do not match.');
+    db.pw = $('password').value; db.verified = true; save();
+    document.getElementById('forms').innerHTML = '';
+    document.getElementById('msg').textContent = 'Your password has been reset.';
+  };
 }
 function error(text) {
   document.getElementById('msg').innerHTML = '<div data-automation-id="errorMessage" role="alert"></div>';

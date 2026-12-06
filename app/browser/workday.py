@@ -37,6 +37,16 @@ _UNVERIFIED = re.compile(r"verif|activat|confirm your (email|account)")
 _BAD_PASSWORD = re.compile(r"incorrect|invalid|did not match|doesn.t match|wrong|not recogni[sz]ed")
 _EXISTS = re.compile(r"already (exists?|have an account|registered|in use)|account with this email")
 _RULES = re.compile(r"password.*(requirement|must|rules|at least|character|complex|symbol)")
+_RESET_SENT = re.compile(
+    r"check your (e-?mail|inbox)|link .*sent|sent .*(e-?mail|link)|instructions"
+)
+_RESET_DONE = re.compile(r"password .*(has been|was|successfully) ?(reset|changed|updated|set)")
+_SUBMITS = (
+    "resetPasswordSubmitButton",
+    "setPasswordSubmitButton",
+    "createAccountSubmitButton",
+    "submitButton",
+)
 _SENT = re.compile(
     r"verif|check your (e-?mail|inbox)|confirmation (e-?mail|link)|link .*sent|sent .*e-?mail"
 )
@@ -160,6 +170,57 @@ class PlaywrightWorkdaySession:
             time.sleep(POLL)
         return Result.UNKNOWN
 
+    def request_reset(self, email: str) -> Result:
+        self._show_email_form()
+        if self._shown("forgotPasswordLink"):
+            self._aid("forgotPasswordLink").first.click()
+            self._page.wait_for_selector(
+                '[data-automation-id="resetPasswordButton"]', timeout=10_000
+            )
+        elif not self._shown("resetPasswordButton"):
+            return Result.UNKNOWN
+        self._aid("email").first.fill(email)
+        self._submit("resetPasswordButton")
+        deadline = time.monotonic() + ANSWER_WAIT
+        while time.monotonic() < deadline:
+            if self._stage() is Stage.CHECK:
+                return Result.CHECK
+            if self._text(_ERRORS):
+                return Result.UNKNOWN
+            if not self._shown("resetPasswordButton") or _RESET_SENT.search(
+                self._text('[data-automation-id="signInContent"]')
+            ):
+                return Result.SENT
+            time.sleep(POLL)
+        return Result.UNKNOWN
+
+    def set_password(self, password: str) -> Result:
+        try:
+            self._page.wait_for_selector('[data-automation-id="password"]', timeout=20_000)
+        except Exception:
+            return Result.UNKNOWN
+        self._aid("password").first.fill(password)
+        if self._shown("verifyPassword"):
+            self._aid("verifyPassword").first.fill(password)
+        if self._shown("click_filter"):
+            self._aid("click_filter").first.click()
+        else:
+            button = next((b for b in _SUBMITS if self._shown(b)), None)
+            if button is None:
+                return Result.UNKNOWN
+            self._aid(button).first.click()
+        deadline = time.monotonic() + ANSWER_WAIT
+        while time.monotonic() < deadline:
+            if self._stage() is Stage.CHECK:
+                return Result.CHECK
+            errors = self._text(_ERRORS)
+            if errors:
+                return Result.RULES if _RULES.search(errors) else Result.UNKNOWN
+            if not self._shown("password") or _RESET_DONE.search(self._text("body")):
+                return Result.OK
+            time.sleep(POLL)
+        return Result.UNKNOWN
+
     def create_account(self, email: str, password: str) -> Result:
         self._show_email_form()
         if self._shown("createAccountLink"):
@@ -179,13 +240,13 @@ class PlaywrightWorkdaySession:
             if stage is Stage.SIGNED_IN:
                 return Result.OK
             errors = self._text(_ERRORS)
-            page_text = self._text('[data-automation-id="signInContent"]')
-            if _EXISTS.search(errors) or _EXISTS.search(page_text):
-                return Result.EXISTS
+            if _EXISTS.search(errors):  # (only an error message: the page's own "Already have an
+                return Result.EXISTS  # account? Sign in" is there before anything is sent)
             if errors and _RULES.search(errors):
                 return Result.RULES
             if errors:
                 return Result.UNKNOWN
+            page_text = self._text('[data-automation-id="signInContent"]')
             if _SENT.search(page_text) and not self._shown("verifyPassword"):
                 return Result.NEEDS_VERIFICATION
             time.sleep(POLL)

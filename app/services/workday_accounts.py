@@ -9,7 +9,10 @@ flow and settles the account:
   account is someone's, and it is mine to sort out;
 * no password -> make one, **save it in the Keychain before the sign-up is sent** (so a sign-up
   that half-worked can never lose it), create the account, and verify it from Workday's email
-  (Workday's sender only, this employer's link only, arrived after the sign-up).
+  (Workday's sender only, this employer's link only, arrived after the sign-up);
+* a sign-up that fails (an account with my work email is already there) or a stored password
+  Workday refuses -> "Forgot your password?" with my work email: Workday's emailed link sets a
+  new password, **saved in the Keychain before it is sent**, then sign in (2026-12-06).
 
 Anything it doesn't recognise - a human check, a page it hasn't seen, an email it can't read -
 leaves the tab open and the account `pending` / `failed` with a kind in the note: the job is
@@ -21,7 +24,7 @@ from __future__ import annotations
 import contextlib
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -37,6 +40,7 @@ from app.applying.workday import (
     Stage,
     account_key,
     generate_password,
+    reset_link,
     verification_link,
 )
 from app.db.repositories.workday_accounts import WorkdayAccountRepository
@@ -52,7 +56,7 @@ MAX_PASSWORD_TRIES = 2  # a password the site's rules refuse is replaced once
 
 
 # reasons that end an account for good (mine to sort out), as opposed to one still on its way
-_FAILED = {"password_rejected", "exists", "password_rules"}
+_FAILED = {"password_rules"}
 
 
 class Status(StrEnum):
@@ -114,6 +118,8 @@ class WorkdayAccountService:
         result = session.sign_in(self._email, password)
         if result is Result.UNVERIFIED:
             return self._verify(session, key, password, seen=set(), created=False)
+        if result is Result.BAD_CREDENTIALS:  # not the account's password any more: reset it
+            return self._recover(session, key)
         return self._finish(session, key, result, created=False)
 
     def _create(self, session: WorkdaySession, key: str) -> AccountResult:
@@ -126,12 +132,14 @@ class WorkdayAccountService:
             result = session.create_account(self._email, password)
             if result is not Result.RULES:
                 break
-        if result is Result.EXISTS:
-            self._secrets.delete(key)  # not this account's password: don't keep it
-            self._set(key, "failed", "exists")
-            return self._blocked(session, key, "exists", note=False)
         if result is Result.NEEDS_VERIFICATION:
             return self._verify(session, key, password, seen=seen, created=True)
+        if result in (Result.EXISTS, Result.UNKNOWN):
+            # the sign-up failed: the account may be there already, under my work email, with a
+            # password nobody has - the way back in is "Forgot your password?"
+            if result is Result.EXISTS:
+                self._secrets.delete(key)  # (not this account's password: don't keep it)
+            return self._recover(session, key)
         return self._finish(session, key, result, created=True)
 
     def _finish(
@@ -147,6 +155,55 @@ class WorkdayAccountService:
         }.get(result, "unknown_result")
         return self._blocked(session, key, reason, created=created)
 
+    # -- forgot password -----------------------------------------------------------------
+
+    def _recover(self, session: WorkdaySession, key: str) -> AccountResult:
+        """Get back into an account that is mine but whose password is lost: ask for the reset
+        email, follow this employer's link, set a new password (kept in the Keychain first)."""
+        if self._mailbox is None:
+            return self._blocked(session, key, "reset_by_hand")
+        seen = self._seen_mail()
+        asked = session.request_reset(self._email)
+        if asked is Result.CHECK:
+            return self._blocked(session, key, "human_check")
+        if asked is not Result.SENT:
+            return self._blocked(session, key, "reset_unknown")
+        link = self._wait_for(key, seen, reset_link)
+        if link is None:
+            return self._blocked(session, key, "no_reset_email")
+        changed = Result.UNKNOWN
+        for _ in range(MAX_PASSWORD_TRIES):
+            password = generate_password()
+            self._secrets.set(key, password)  # first: a reset that half-works can't lose it
+            self._set(key, "pending")
+            session.visit(link)
+            changed = session.set_password(password)
+            if changed is not Result.RULES:
+                break
+        if changed is Result.CHECK:
+            return self._blocked(session, key, "human_check")
+        if changed is Result.RULES:
+            return self._blocked(session, key, "password_rules")
+        if changed is not Result.OK:
+            return self._blocked(session, key, "reset_unknown")
+        result = session.sign_in(self._email, password)
+        if result is Result.UNVERIFIED:
+            return self._verify(session, key, password, seen=set(), created=False)
+        return self._finish(session, key, result, created=False)
+
+    def _wait_for(
+        self, key: str, seen: set[str], pick: Callable[[Sequence[str], str], str | None]
+    ) -> str | None:
+        """Poll for Workday's email (fresh, from its sender) and the link `pick` finds in it."""
+        deadline = self._monotonic() + VERIFY_WAIT
+        while True:
+            link = self._link(key, seen, pick)
+            if link is not None:
+                return link
+            if self._monotonic() >= deadline:
+                return None
+            self._sleep(VERIFY_POLL)
+
     # -- the emailed link ----------------------------------------------------------------
 
     def _verify(
@@ -160,26 +217,23 @@ class WorkdayAccountService:
     ) -> AccountResult:
         if self._mailbox is None:
             return self._blocked(session, key, "verify_by_hand", created=created)
-        deadline = self._monotonic() + VERIFY_WAIT
-        while True:
-            link = self._link(key, seen)
-            if link is not None:
-                session.visit(link)
-                result = session.sign_in(self._email, password)
-                if result is Result.UNVERIFIED:  # the link wasn't it, or hasn't taken yet
-                    return self._blocked(session, key, "still_unverified", created=created)
-                return self._finish(session, key, result, created=created)
-            if self._monotonic() >= deadline:
-                break
-            self._sleep(VERIFY_POLL)
+        link = self._wait_for(key, seen, verification_link)
+        if link is not None:
+            session.visit(link)
+            result = session.sign_in(self._email, password)
+            if result is Result.UNVERIFIED:  # the link wasn't it, or hasn't taken yet
+                return self._blocked(session, key, "still_unverified", created=created)
+            return self._finish(session, key, result, created=created)
         return self._blocked(session, key, "no_verification_email", created=created)
 
-    def _link(self, key: str, seen: set[str]) -> str | None:
+    def _link(
+        self, key: str, seen: set[str], pick: Callable[[Sequence[str], str], str | None]
+    ) -> str | None:
         assert self._mailbox is not None
         try:
             for row in fresh(self._mailbox.recent(), seen, "", WORKDAY_SENDERS):
                 seen.add(row.key)  # opened once, whatever it holds
-                link = verification_link(self._mailbox.links(row), key)
+                link = pick(self._mailbox.links(row), key)
                 if link is not None:
                     return link
         except Exception:  # not signed in to Gmail, markup changed: the link is mine to click

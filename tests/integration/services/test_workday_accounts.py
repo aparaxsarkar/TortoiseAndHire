@@ -20,6 +20,7 @@ KEY = "acme/external"
 EMAIL = "ada.example@mail.test"
 SENDER = "acme@myworkday.com"
 VERIFY = "https://acme.wd5.myworkdayjobs.com/External/activate/abc123"
+RESET = "https://acme.wd5.myworkdayjobs.com/External/reset-password/xyz789"
 
 
 class _Secrets:
@@ -51,16 +52,24 @@ class _Tab:
         stage: Stage = Stage.SIGN_IN,
         sign_in: list[Result] | None = None,
         create: list[Result] | None = None,
+        reset: list[Result] | None = None,
+        new_password: list[Result] | None = None,
     ) -> None:
         self._secrets = secrets
         self.stage = stage
         self._sign_in = list(sign_in or [])
         self._create = list(create or [])
+        self._reset = list(reset or [])
+        self._new_password = list(new_password or [])
+        self.reset_asked: list[str] = []
+        self.set_with: list[str] = []
+        self.stored_when_setting: list[bool] = []
         self.signed_in_with: list[str] = []
         self.created_with: list[str] = []
         self.stored_when_creating: list[bool] = []
         self.visited: list[str] = []
         self.on_create: Callable[[], None] = lambda: None
+        self.on_reset: Callable[[], None] = lambda: None
         self.shots = 0
 
     def open(self, url: str) -> Stage:
@@ -78,6 +87,18 @@ class _Tab:
         self.created_with.append(password)
         self.on_create()
         return self._create.pop(0)
+
+    def request_reset(self, email: str) -> Result:
+        assert email == EMAIL
+        self.reset_asked.append(email)
+        self.on_reset()  # (Workday's email goes out)
+        return self._reset.pop(0)
+
+    def set_password(self, password: str) -> Result:
+        # the new password must already be in the Keychain when it is sent
+        self.stored_when_setting.append(self._secrets.get(KEY) == password)
+        self.set_with.append(password)
+        return self._new_password.pop(0)
 
     def visit(self, url: str) -> None:
         self.visited.append(url)
@@ -185,24 +206,68 @@ def test_a_session_still_good_needs_nothing(session_factory: SessionFactory) -> 
     assert _status(session_factory) == ("verified", None)
 
 
-def test_a_password_the_site_refuses_is_never_overwritten(session_factory: SessionFactory) -> None:
+def _reset_mail(page: FakePage) -> FakeMailbox:
+    row = MailRow("r1", SENDER, "Reset your password")
+    return FakeMailbox(page, new=[(row, f"Set a new password here: {RESET}")])
+
+
+def test_a_password_the_site_refuses_is_reset_by_the_emailed_link_and_signed_in(
+    session_factory: SessionFactory,
+) -> None:
     secrets = _Secrets({KEY: "stored-password"})
-    tab = _Tab(secrets, sign_in=[Result.BAD_CREDENTIALS])
-    result = _service(secrets, session_factory)[0].ensure(tab, URL)
-    assert result.status is Status.BLOCKED and result.reason == "password_rejected"
-    assert secrets.items == {KEY: "stored-password"} and tab.created_with == []
-    assert _status(session_factory) == ("failed", "password_rejected")
+    page = FakePage()
+    tab = _Tab(secrets, sign_in=[Result.BAD_CREDENTIALS, Result.OK], reset=[Result.SENT],
+               new_password=[Result.OK])  # fmt: skip
+    tab.on_reset = lambda: setattr(page, "submitted", 1)
+    result = _service(secrets, session_factory, _reset_mail(page))[0].ensure(tab, URL)
+    assert result == AccountResult(KEY, Status.READY, None, created=False)
+    assert tab.created_with == [] and tab.visited == [RESET]  # no new account; the reset link
+    assert tab.stored_when_setting == [True]  # saved first
+    assert secrets.items[KEY] != "stored-password" and tab.signed_in_with[-1] == secrets.items[KEY]
+    assert not _leaks(result, secrets)
 
 
-def test_an_email_that_already_has_an_account_there_is_left_to_me(
+def test_an_email_that_already_has_an_account_is_got_back_with_forgot_password(
     session_factory: SessionFactory,
 ) -> None:
     secrets = _Secrets()
+    page = FakePage()
+    tab = _Tab(secrets, create=[Result.EXISTS], reset=[Result.SENT], new_password=[Result.OK],
+               sign_in=[Result.OK])  # fmt: skip
+    tab.on_reset = lambda: setattr(page, "submitted", 1)
+    result = _service(secrets, session_factory, _reset_mail(page))[0].ensure(tab, URL)
+    assert result == AccountResult(KEY, Status.READY, None, created=False)
+    assert len(tab.created_with) == 1 and tab.reset_asked == [EMAIL]
+    assert secrets.items[KEY] == tab.set_with[-1] != tab.created_with[0]  # the new one is kept
+    assert _status(session_factory) == ("verified", None)
+
+
+def test_a_reset_that_cannot_go_ahead_is_mine_and_loses_no_password(
+    session_factory: SessionFactory,
+) -> None:
+    # no mailbox: the link is mine to follow
+    secrets = _Secrets()
     tab = _Tab(secrets, create=[Result.EXISTS])
-    result = _service(secrets, session_factory)[0].ensure(tab, URL)
-    assert result.status is Status.BLOCKED and result.reason == "exists"
-    assert secrets.items == {}  # the password made for it was never that account's
-    assert _status(session_factory) == ("failed", "exists")
+    result = _service(secrets, session_factory, None)[0].ensure(tab, URL)
+    assert result.reason == "reset_by_hand" and secrets.items == {}
+    # the page does not take the request
+    page = FakePage()
+    tab = _Tab(_Secrets(), create=[Result.EXISTS], reset=[Result.UNKNOWN])
+    result = _service(_Secrets(), session_factory, FakeMailbox(page))[0].ensure(tab, URL)
+    assert result.reason == "reset_unknown"
+    # no email arrives
+    tab = _Tab(_Secrets(), create=[Result.EXISTS], reset=[Result.SENT])
+    service, clock = _service(_Secrets(), session_factory, FakeMailbox(page))
+    result = service.ensure(tab, URL)
+    assert result.reason == "no_reset_email" and clock.now >= 180
+    # the new password is refused twice: kept in the Keychain, the page is mine
+    page = FakePage()
+    secrets = _Secrets()
+    tab = _Tab(secrets, create=[Result.EXISTS], reset=[Result.SENT],
+               new_password=[Result.RULES, Result.RULES])  # fmt: skip
+    tab.on_reset = lambda: setattr(page, "submitted", 1)
+    result = _service(secrets, session_factory, _reset_mail(page))[0].ensure(tab, URL)
+    assert result.reason == "password_rules" and len(tab.set_with) == 2 and KEY in secrets.items
 
 
 def test_a_password_the_rules_refuse_is_replaced_once_then_given_up(
@@ -231,15 +296,15 @@ def test_a_human_check_or_an_unknown_page_pauses_before_anything_is_made(
         assert secrets.items == {} and tab.created_with == [] and tab.shots == 1
 
 
-def test_a_sign_up_that_ends_nowhere_known_keeps_the_password_and_waits_for_me(
+def test_a_sign_up_that_ends_nowhere_known_tries_forgot_password_and_keeps_the_password(
     session_factory: SessionFactory,
 ) -> None:
     secrets = _Secrets()
     tab = _Tab(secrets, create=[Result.UNKNOWN])
-    result = _service(secrets, session_factory)[0].ensure(tab, URL)
-    assert result.reason == "unknown_result" and result.created
+    result = _service(secrets, session_factory, None)[0].ensure(tab, URL)
+    assert result.reason == "reset_by_hand"
     assert KEY in secrets.items  # the account may exist: its password must not be lost
-    assert _status(session_factory) == ("pending", "unknown_result")
+    assert _status(session_factory) == ("pending", "reset_by_hand")
 
 
 def test_without_a_mailbox_the_link_is_mine_to_click(session_factory: SessionFactory) -> None:

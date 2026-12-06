@@ -204,19 +204,21 @@ class PlaywrightFormPage:
             return
         for i in range(group.count()):
             box = group.nth(i)
-            if box.get_attribute("value") == plan.value:
+            if (box.get_attribute("value") or "").strip().lower() == plan.value.strip().lower():
                 box.check()
                 return
         raise LookupError("no such option")
 
     def _tick(self, plan: PlanField) -> None:
         """Exactly the wanted boxes of a checkbox group ticked, the others not."""
-        wanted = {v for v in plan.value.split("\n") if v.strip()}
+        wanted = {v.strip().lower() for v in plan.value.split("\n") if v.strip()}
         group = self._boxes(plan)
         found = set()
         for i in range(group.count()):
             box = group.nth(i)
-            value = box.get_attribute("value") or ""
+            if box.get_attribute("type") not in ("checkbox", "radio"):
+                continue  # (Lever's pronouns also have a free-text box under the same name)
+            value = (box.get_attribute("value") or "").strip().lower()  # ("She/Her" is "She/her")
             box.set_checked(value in wanted)
             if value in wanted:
                 found.add(value)
@@ -513,7 +515,8 @@ class PlaywrightFormPage:
         ticked = [
             group.nth(i).get_attribute("value") or ""
             for i in range(group.count())
-            if group.nth(i).is_checked()
+            if group.nth(i).get_attribute("type") in ("checkbox", "radio")
+            and group.nth(i).is_checked()
         ]
         if plan.kind == "choice":
             return ticked[0] if ticked else None
