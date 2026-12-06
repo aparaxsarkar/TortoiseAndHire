@@ -168,7 +168,9 @@ def verify(plan: PlanField, got: str | None) -> bool:
     if got is None:
         return False
     if plan.kind == "file":
-        return got.rsplit("/", 1)[-1] == plan.value.rsplit("/", 1)[-1]
+        mine = plan.value.rsplit("/", 1)[-1]
+        # (a page may list several attached files, one to a line: mine is among them)
+        return any(line.strip().rsplit("/", 1)[-1] == mine for line in got.splitlines())
     if plan.kind == "phone":
         return _digits(got) == _digits(plan.value) and bool(_digits(got))
     if plan.kind in ("combobox", "pick"):

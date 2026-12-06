@@ -29,9 +29,10 @@ from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.session import session_scope
 from app.drafting.questions import classify
 from app.fillers import FillContext, Outcome, decide, question_from_stored
-from app.models import Company, Job
+from app.models import ApplicationPacket, Company, Job
 from app.models.enums import AttemptStatus
 from app.profile import LoadedProfile
+from app.resume_choice.policy import USE_JUDGE
 from app.schemas.forms import FormQuestion
 
 log = structlog.get_logger(__name__)
@@ -40,7 +41,9 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 PAGE_WAIT = 25.0  # seconds for a step's questions to be drawn (the frame comes first)
 MAX_STEPS = 10  # a wizard has six or seven; more is something this code does not understand
-KNOWN_STEPS = frozenset({"my information"})  # the steps with a filler so far
+KNOWN_STEPS = frozenset(
+    {"my information", "my experience", "application questions"}
+)  # the steps with a filler so far
 
 _FIELD_TYPES = {
     "text": ("input_text",),
@@ -73,6 +76,8 @@ def _kind(item: WdField) -> FieldKind:
         return "pick"
     if item.control == "checkbox":
         return "checkbox"
+    if item.control == "file":
+        return "file"
     return "textarea" if item.control == "textarea" else "text"
 
 
@@ -89,12 +94,18 @@ def _question(item: WdField, options: tuple[str, ...]):  # type: ignore[no-untyp
 
 
 def _drawn(wizard: WorkdayWizard, sleep: Callable[[float], None], wait: float) -> list[WdField]:
-    """The step's questions once the page has drawn them (it signs in, then draws the form)."""
+    """The step's questions once the page has finished drawing them: some are there, and the
+    same ones are there a second later (the frame comes first, the form fills in after)."""
     waited = 0.0
+    last: list[str] | None = None
     while True:
         items = wizard.fields()
-        if items or waited >= wait:
+        keys = [f.key for f in items]
+        if items and keys == last:
             return items
+        if waited >= wait:
+            return items
+        last = keys
         sleep(1.0)
         waited += 1.0
 
@@ -114,7 +125,7 @@ def fill_step(
     audits: list[FieldAudit] = []
     problems: list[str] = []
     for item in items:
-        if item.control in ("other", "file"):
+        if item.control == "other":
             if item.required:
                 problems.append(f"a control I can't write: {item.label[:60]}")
             continue
@@ -152,7 +163,11 @@ def fill_step(
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
         try:
-            wizard.write(item, d.value)
+            try:
+                wizard.write(item, d.value)
+            except Exception:  # a list that was still closing from the last answer: once more
+                sleep(1.0)
+                wizard.write(item, d.value)
             got = wizard.read(item)
         except Exception as exc:
             audits.append(
@@ -201,16 +216,18 @@ class WorkdayFillService:
                 .where(Job.id == job_id)
             ).one()
         title, company, location, employment = row
+        with self._session_factory() as session:
+            packet = session.execute(
+                select(ApplicationPacket.resume_key, ApplicationPacket.judged_resume).where(
+                    ApplicationPacket.job_id == job_id
+                )
+            ).first()
+        key = ((packet[1] if USE_JUDGE else None) or packet[0]) if packet else "sde"
+        resume = str(self._loaded.resume_path(key))
         return FillContext(
-            self._loaded.profile,
-            company,
-            title,
-            "",
-            {},
-            "workday",
-            location or "",
+            self._loaded.profile, company, title, resume, {}, "workday", location or "",
             employment or "",
-        )
+        )  # fmt: skip
 
     def run(self, wizard: WorkdayWizard, ctx: FillContext) -> WorkdayRun:
         """Fill the steps from where the tab is, stopping at the first thing not clean."""

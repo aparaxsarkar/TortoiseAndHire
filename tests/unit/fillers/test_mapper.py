@@ -1069,3 +1069,26 @@ def test_offices_are_all_ticked_or_the_biggest_metros_up_to_the_limit() -> None:
     anywhere = _q("Which office are you applying to?", types=multi,
                   options=("Boise", "Any location"))  # fmt: skip
     assert decide(anywhere, _ctx()).values == ("Any location",)
+
+
+# --- Workday's Application Questions (3.8c) -------------------------------------------------
+
+
+def test_workday_questions_that_looked_like_other_topics_are_not_mistaken_for_them() -> None:
+    # "relating" is not "latin(o)", "non-competition" is not a "petition": neither is answered
+    # from the profile's EEO or sponsorship answers
+    agreement = _q(
+        "Have you signed an agreement with a current/previous employer containing a provision "
+        "relating to assignment of rights to inventions, confidentiality of information, "
+        "non-competition or non-solicitation?",
+        Kind.CHOICE, options=YN,
+    )  # fmt: skip
+    d = decide(agreement, _ctx())
+    assert d.outcome is Outcome.REVIEW  # nothing in the profile says: mine to answer
+    # and a relative at the employer, or work done there as a contractor, is a plain "no"
+    relative = _q("Do you have a relative presently employed at or retired from Dairyland?",
+                  Kind.CHOICE, options=YN)  # fmt: skip
+    assert _fill(relative) == ("No", "constant:no_referral")
+    contractor = _q("Are you currently or have you in the past provided services to Acme as a "
+                    "contract worker or consultant?", Kind.CHOICE, options=YN)  # fmt: skip
+    assert _fill(contractor)[0] == "No"

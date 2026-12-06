@@ -17,7 +17,10 @@ from app.applying.workday import WdField
 from app.browser.playwright_browser import pick_option
 from app.browser.workday import PlaywrightWorkdaySession
 
-_DROPDOWN = "ul[role=listbox]:not([data-automation-id=selectedItemList]) li[role=option]"
+# (only the open list's options: closed ones from earlier answers stay in the page, hidden)
+_DROPDOWN = (
+    "ul[role=listbox]:not([data-automation-id=selectedItemList]) li[role=option] >> visible=true"
+)
 _PROMPT = '[data-automation-id="activeListContainer"] [data-automation-id="promptOption"]'
 MAX_DEPTH = 4  # levels of a tree list to go down
 # where a posting is seen, best branch first
@@ -32,15 +35,20 @@ def _branch(names: list[str]) -> int | None:
     return None
 
 
+SHORT_LIST = 12  # a list this short is all on screen: no need to type to find an option
+OPEN_TRIES = 3
+OPEN_WAIT = 2.5  # seconds more for a list that has not shown its options yet
+UPLOAD_WAIT = 8.0  # seconds after a file is attached: Workday reads it and fills from it
 LIST_WAIT = 1.2  # seconds for a list to open or to filter
 MOVE_WAIT = 20.0  # seconds for "Save and Continue" to land on another step
 POLL = 0.5
 
+_COMPLAINT = re.compile(r"error|required|must|invalid|please|enter|select|missing", re.I)
 _STEP_NAME = re.compile(r"current step \d+ of \d+\s*(.*)", re.S | re.I)
 
 _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formField-"]')].map(f => {
   const key = f.getAttribute('data-automation-id').slice('formField-'.length);
-  const raw = (f.querySelector('label') || {innerText: ''}).innerText;
+  const raw = (f.querySelector('label, legend') || {innerText: ''}).innerText;
   const radios = [...f.querySelectorAll('input[type=radio]')];
   const btn = f.querySelector('button[aria-haspopup=listbox]');
   const search = f.querySelector('input[data-uxi-widget-type=selectinput]');
@@ -71,7 +79,15 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   }
   return {key, label: raw.replace(/\\*/g, '').replace(/\\s+/g, ' ').trim(),
           required: raw.includes('*'), control, element, options, value};
-})"""
+}).filter(f => f.key).concat([...document.querySelectorAll(
+  '[data-automation-id="attachments-FileUpload"]')].map(box => {
+    const id = box.getAttribute('aria-labelledby');
+    const raw = ((id && document.getElementById(id)) || {innerText: 'Attachment'}).innerText;
+    const items = box.parentElement.querySelectorAll('[data-automation-id^="file-upload-item"]');
+    const names = [...items].map(e => e.innerText.trim().split('\\n')[0].trim()).join('\\n');
+    return {key: 'attachments', label: raw.replace(/\\*/g, '').trim(), required: raw.includes('*'),
+            control: 'file', element: '', options: [], value: names};
+  }))"""
 
 
 class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
@@ -118,11 +134,22 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         return tuple(names)
 
     def _open(self, item: WdField) -> None:
-        self._close_lists()
+        """Open the control's list. A click that lands while the last list is still closing
+        toggles it shut: look for the options, and click again if there are none."""
         ctl = self._control(item)
-        ctl.scroll_into_view_if_needed()
-        ctl.click(force=True)
-        time.sleep(LIST_WAIT)
+        for _ in range(OPEN_TRIES):
+            self._close_lists()
+            # (the middle of the screen: the sticky footer covers the bottom edge, and a click
+            # that lands on it opens nothing)
+            ctl.evaluate("el => el.scrollIntoView({block: 'center'})")
+            time.sleep(0.3)
+            ctl.click(force=True)
+            time.sleep(LIST_WAIT)
+            deadline = time.monotonic() + OPEN_WAIT
+            while time.monotonic() < deadline:
+                if self._offered(item):
+                    return
+                time.sleep(POLL)
 
     def _offered(self, item: WdField) -> list[str]:
         if item.control == "dropdown":
@@ -148,10 +175,18 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             self._control(item).set_checked(value.lower() == "true", force=True)
         elif item.control == "dropdown":
             self._open(item)
-            self._choose(item, "ul[role=listbox] li[role=option]", value)
+            if len(self._offered(item)) > SHORT_LIST:
+                self._page.keyboard.type(value[:8], delay=40)  # (a long list shows what is typed)
+                time.sleep(0.6)
+            self._choose(item, _DROPDOWN, value)
         elif item.control == "search":
             self._open(item)
             self._drill(item, value)
+        elif item.control == "file":
+            self._page.locator(
+                '[data-automation-id="file-upload-input-ref"]'
+            ).first.set_input_files(value)
+            time.sleep(UPLOAD_WAIT)  # (Workday reads the file and fills sections from it)
         else:
             raise LookupError("a control I don't write")
 
@@ -218,7 +253,8 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             '[data-automation-id="errorBanner"]'
         )
         texts = self._page.locator(where).all_inner_texts()
-        return [" ".join(t.split()) for t in texts if t.strip()]
+        found = [" ".join(t.split()) for t in texts if t.strip()]
+        return [t for t in found if _COMPLAINT.search(t)]  # (an alert may be good news)
 
     def next(self) -> bool:
         before = self.step()

@@ -124,11 +124,14 @@ class PlaywrightWorkdaySession:
                 declined = True
             if self._shown("applyManually"):
                 self._aid("applyManually").first.click()
-            elif not clicked and self._shown("adventureButton"):
-                self._aid("adventureButton").first.click()
+            elif not clicked and (button := self._apply_button()) is not None:
+                self._aid(button).first.click()  # "Apply", or "Continue Application" once begun
                 clicked = True
             time.sleep(POLL)
         return Stage.UNKNOWN
+
+    def _apply_button(self) -> str | None:
+        return next((b for b in ("adventureButton", "continueButton") if self._shown(b)), None)
 
     def _show_email_form(self) -> None:
         """Some tenants offer "Sign in with Google" and "Sign in with email": the second."""

@@ -333,7 +333,7 @@ _GENERAL_SPONSORSHIP = re.compile(
 )
 
 
-@rule(r"sponsor|visa|h ?1b|work permit|petition|immigration")
+@rule(r"sponsor|\bvisa|h ?1b|work permit|\bpetition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
     if (note := _status_note(q, c, label)) is not None:
         return note
@@ -901,7 +901,10 @@ def _internship_terms(q: Question, c: FillContext, label: str) -> Decision | Non
     return _fill(q, "rule:internship-terms", *(mine if q.multi else mine[:1]))
 
 
-@rule(r"referred by|referral|employee referral|know anyone")
+@rule(
+    r"referred by|referral|employee referral|know anyone"
+    r"|\brelatives?\b.*\b(employed|works?|working|retired)\b|\b(employed|works?)\b.*\brelatives?\b"
+)
 def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     if q.options or "?" in q.label:
         return _yn(q, "constant:no_referral", False)
@@ -910,6 +913,7 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
 
 @rule(
     r"(previously|ever|before) (worked|employed|been employed)|former employee|worked (here|for|at)"
+    r"|(provided|performed) services (to|for)|(contract|temporary) (worker|employee)|consultant"
 )
 def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     p = c.profile
@@ -1104,7 +1108,7 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
             r"^no\b|do not have a disability",
             "disability_status",
         )
-    if re.search(r"hispanic|latin", label):
+    if re.search(r"hispanic|\blatin[oax]", label):
         return tri(e.hispanic_latino, r"^yes", r"^no\b", "hispanic_latino")
     if re.search(r"lgbt|sexual orientation|orientation", label):
         if e.sexual_orientation:
@@ -1271,7 +1275,7 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
 
 
 NOT_APPLICABLE = "Not applicable"
-_IMMIGRATION = re.compile(r"immigration|visa|authori[sz]ation|work status|\bstatus\b|petition")
+_IMMIGRATION = re.compile(r"immigration|\bvisa|authori[sz]ation|work status|\bstatus\b|\bpetition")
 _STATUS_ASKED = re.compile(
     r"own words|anything else|explain|describe|elaborate|comments?\b|^what\b.*(status|authori[sz])"
 )
@@ -1287,7 +1291,7 @@ def _immigration_text(q: Question, c: FillContext, label: str) -> Decision | Non
         r"status|authori[sz]ation", label
     ):  # noqa: E501
         return _fill(q, "constant:not_applicable", NOT_APPLICABLE)
-    if re.search(r"petition|application", label) and re.search(r"pending|approved|filed", label):
+    if re.search(r"\bpetition|application", label) and re.search(r"pending|approved|filed", label):
         return _fill(q, "constant:not_applicable", NOT_APPLICABLE)
     note = c.profile.work_authorization.status_note
     if note and _STATUS_ASKED.search(label):
@@ -1339,6 +1343,10 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
         digits = re.sub(r"\D", "", who.phone_e164 or who.phone)
         national = digits[-10:] if len(digits) >= 10 else digits
         return _fill(q, "profile:personal.phone", national) if national else None
+    if key == "attachments":  # the Resume/CV box: the resume chosen for this job
+        if c.resume_path:
+            return _fill(q, "resume:chosen", c.resume_path)
+        return None
     if key == "phone-sms-opt-in":  # texts: no (what I said, 2026-12-03)
         return Decision(q.key, Outcome.BLANK, "-", (), "text messages: left unticked")
     return None
