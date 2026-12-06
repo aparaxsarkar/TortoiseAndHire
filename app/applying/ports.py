@@ -14,7 +14,7 @@ from typing import Protocol
 from app.applying.challenge import PageSignals
 from app.applying.mail import MailRow
 from app.applying.types import LiveQuestion, PlanField
-from app.applying.workday import Result, Stage
+from app.applying.workday import Result, Stage, WdField
 
 
 class FormPage(Protocol):
@@ -127,6 +127,31 @@ class WorkdaySession(Protocol):
     def screenshot(self, path: Path) -> None: ...
 
     def close(self) -> None: ...
+
+
+class WorkdayWizard(WorkdaySession, Protocol):
+    """The signed-in application wizard (3.8c): read a step's questions, write answers, go on.
+    It never presses Submit: the last step it knows is Review."""
+
+    def step(self) -> str:
+        """The current step's name ("My Information")."""
+
+    def fields(self) -> list[WdField]:
+        """The questions on this step."""
+
+    def options(self, item: WdField) -> tuple[str, ...]:
+        """What a list offers (opened and closed again, nothing chosen)."""
+
+    def write(self, item: WdField, value: str) -> None: ...
+
+    def read(self, item: WdField) -> str:
+        """What the control holds now."""
+
+    def errors(self) -> list[str]:
+        """The page's own complaints about this step (what is missing), the words only."""
+
+    def next(self) -> bool:
+        """Press "Save and Continue"; True when the page moved to another step."""
 
 
 class Notifier(Protocol):

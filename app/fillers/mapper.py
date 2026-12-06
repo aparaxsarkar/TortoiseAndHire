@@ -1295,7 +1295,58 @@ def _immigration_text(q: Question, c: FillContext, label: str) -> Decision | Non
     return None
 
 
+WORKDAY = "workday"
+_COUNTRY_NAMES = {"usa": "United States of America", "us": "United States of America",
+                  "united states": "United States of America"}  # fmt: skip
+
+
+def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
+    """Workday's own fields, by their stable names (`formField-<key>`; My Information)."""
+    who = c.profile.personal
+    a = who.address
+    key = q.key
+    if key == "country":
+        said = norm(a.country or "")
+        name = _COUNTRY_NAMES.get(said, a.country)
+        return _fill(q, "profile:personal.address.country", name) if name else None
+    if key == "legalName--firstName":
+        return _fill(q, "profile:personal.first_name", who.first_name)
+    if key == "legalName--lastName":
+        return _fill(q, "profile:personal.last_name", who.last_name)
+    if key in ("legalName--middleName", "legalName--social", "preferredCheck", "extension"):
+        return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
+    if key == "addressLine1":
+        return _fill(q, "profile:personal.address.street", a.street) if a.street else None
+    if key == "city":
+        return _fill(q, "profile:personal.address.city", a.city) if a.city else None
+    if key == "countryRegion":
+        name = state_name(c.profile)
+        return _fill(q, "profile:personal.address.state", name) if name else None
+    if key == "postalCode":
+        return (
+            _fill(q, "profile:personal.address.postal_code", a.postal_code)
+            if a.postal_code
+            else None
+        )
+    if key == "phoneType":
+        return _fill(q, "constant:mobile", "Mobile")
+    if key == "countryPhoneCode":
+        digits = re.sub(r"\D", "", who.phone_e164 or "")
+        if digits.startswith("1") and len(digits) == 11:
+            return _fill(q, "profile:personal.phone", "United States of America (+1)")
+        return None
+    if key == "phoneNumber":
+        digits = re.sub(r"\D", "", who.phone_e164 or who.phone)
+        national = digits[-10:] if len(digits) >= 10 else digits
+        return _fill(q, "profile:personal.phone", national) if national else None
+    if key == "phone-sms-opt-in":  # texts: no (what I said, 2026-12-03)
+        return Decision(q.key, Outcome.BLANK, "-", (), "text messages: left unticked")
+    return None
+
+
 def decide(q: Question, c: FillContext) -> Decision:
+    if c.ats == WORKDAY and (fixed := _workday_fixed(q, c)) is not None:
+        return fixed
     if is_cover_letter_box(q, c.ats):
         return _cover(q, c)
     fixed = _fixed(q, c)

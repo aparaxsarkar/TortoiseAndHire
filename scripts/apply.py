@@ -223,7 +223,7 @@ def run_lever(
 
 
 def run_workday_account(
-    job_id: uuid.UUID, launcher: ChromeLauncher, private: Path
+    job_id: uuid.UUID, launcher: ChromeLauncher, private: Path, *, fill: bool = False
 ) -> int:  # pragma: no cover - Chrome, the Keychain, the mailbox, the DB
     """Open one Workday job's apply page in the dedicated browser and settle the account there
     (roadmap 3.8b): sign in, or create the account and verify it from Workday's email. The tab
@@ -269,8 +269,15 @@ def run_workday_account(
             mailbox=browser.workday_mailbox(),
             shots=private / "apply" / "workday",
         )
-        tab = browser.workday_session()
+        tab = browser.workday_wizard() if fill else browser.workday_session()
         result = service.ensure(tab, url)
+        outcome = None
+        if fill and result.status is Status.READY:
+            from app.services.workday_fill import WorkdayFillService
+
+            filler = WorkdayFillService(loaded)
+            outcome = filler.run(tab, filler.context(job_id))  # type: ignore[arg-type]
+            filler.record(job_id, url, outcome)
     print(
         f"account {result.key}: {result.status.value}"
         + (f" ({result.reason})" if result.reason else "")
@@ -278,6 +285,13 @@ def run_workday_account(
     if result.reason == "workday_unavailable":
         print("Workday is down for maintenance (usually a weekend window): try again later.")
         return 3
+    if fill and outcome is not None:
+        done = sum(a.verified for a in outcome.audits)
+        print(
+            f"steps filled: {', '.join(outcome.steps) or 'none'}; "
+            f"{done} of {len(outcome.audits)} fields written and read back right"
+        )
+        print(f"stopped: {outcome.stopped}")
     print("created now" if result.created else "no new account was made")
     print(
         "The tab is left open" + (" - signed in." if result.status is Status.READY else " for you.")
@@ -323,6 +337,8 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         return 0
     if args.workday_account:
         return run_workday_account(uuid.UUID(args.workday_account), launcher, private)
+    if args.workday:
+        return run_workday_account(uuid.UUID(args.workday), launcher, private, fill=True)
     if args.skip:
         from app.services.apply import ApplyError, ApplyService
 
@@ -450,6 +466,12 @@ def main() -> None:  # pragma: no cover - argument plumbing
         default=None,
         metavar="JOB_ID",
         help="Workday: open this job's apply page and get signed in (creating the account)",
+    )
+    parser.add_argument(
+        "--workday",
+        default=None,
+        metavar="JOB_ID",
+        help="Workday: the account (as --workday-account), then fill the wizard (fill-and-stop)",
     )
     parser.add_argument(
         "--skip",

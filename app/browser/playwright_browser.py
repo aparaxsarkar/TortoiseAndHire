@@ -30,6 +30,7 @@ from app.browser.window import raise_chrome
 
 if TYPE_CHECKING:
     from app.browser.workday import PlaywrightWorkdaySession
+    from app.browser.workday_wizard import PlaywrightWorkdayWizard
 
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
@@ -607,6 +608,12 @@ class PlaywrightBrowser:
         from app.browser.workday import PlaywrightWorkdaySession  # (it imports this module)
 
         return PlaywrightWorkdaySession(self._context().new_page(), self._port)
+
+    def workday_wizard(self) -> PlaywrightWorkdayWizard:
+        """A new tab for one employer's Workday application (account steps and the wizard)."""
+        from app.browser.workday_wizard import PlaywrightWorkdayWizard
+
+        return PlaywrightWorkdayWizard(self._context().new_page(), self._port)
 
     def _context(self) -> BrowserContext:
         return self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()

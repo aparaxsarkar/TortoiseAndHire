@@ -12,6 +12,7 @@ import random
 import re
 import string
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from urllib.parse import urlparse
 
@@ -160,3 +161,16 @@ def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | No
         if tenant in host + where and hint.search(where):
             return link
     return None
+
+
+@dataclass(frozen=True)
+class WdField:
+    """One question on a step of Workday's application wizard, as the page shows it."""
+
+    key: str  # the page's own name for it (`formField-<key>`: "legalName--firstName")
+    label: str  # the words, without the asterisk
+    required: bool
+    control: str  # text | textarea | radio | dropdown | search | checkbox | file | other
+    element: str  # the id of the control inside it (where there is one)
+    options: tuple[str, ...] = ()  # radios: what they say; lists: read when asked
+    value: str = field(default="", repr=False)  # what it holds now (may be pre-filled)

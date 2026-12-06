@@ -18,7 +18,15 @@ from app.applying.driver import (
 )
 from app.applying.fill import fill_form
 from app.applying.mail import MailRow, MailUnavailable
-from app.applying.ports import Browser, FormPage, Mailbox, Notifier, SecretStore, WorkdaySession
+from app.applying.ports import (
+    Browser,
+    FormPage,
+    Mailbox,
+    Notifier,
+    SecretStore,
+    WorkdaySession,
+    WorkdayWizard,
+)
 from app.applying.types import (
     AttemptStatus,
     FieldAudit,
@@ -51,6 +59,7 @@ __all__ = [
     "PlanField",
     "SecretStore",
     "WorkdaySession",
+    "WorkdayWizard",
     "can_move",
     "detect",
     "fill_form",

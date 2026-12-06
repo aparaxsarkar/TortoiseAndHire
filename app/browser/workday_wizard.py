@@ -1,0 +1,232 @@
+"""The signed-in Workday application wizard in a tab (roadmap 3.8c).
+
+Written from what a real tenant's My Information step showed (2026-12-06, read before typing):
+every question is a `formField-<key>` block with one control inside - a text box, radios, a
+button that opens a list (`aria-haspopup=listbox`, the options are `li[role=option]`), a search
+box that opens a list of `promptOption`s (`data-uxi-widget-type=selectinput`), a tick box. The
+footer's "Save and Continue" (`pageFooterNextButton`) sits under the same kind of overlay as the
+sign-in buttons and is pressed the same way. Nothing here presses Submit.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+
+from app.applying.workday import WdField
+from app.browser.playwright_browser import pick_option
+from app.browser.workday import PlaywrightWorkdaySession
+
+_DROPDOWN = "ul[role=listbox]:not([data-automation-id=selectedItemList]) li[role=option]"
+_PROMPT = '[data-automation-id="activeListContainer"] [data-automation-id="promptOption"]'
+MAX_DEPTH = 4  # levels of a tree list to go down
+# where a posting is seen, best branch first
+_BRANCHES = (r"job|board", r"social|online|internet", r"web|career|site")
+
+
+def _branch(names: list[str]) -> int | None:
+    for pattern in _BRANCHES:
+        for i, name in enumerate(names):
+            if re.search(pattern, name.lower()):
+                return i
+    return None
+
+
+LIST_WAIT = 1.2  # seconds for a list to open or to filter
+MOVE_WAIT = 20.0  # seconds for "Save and Continue" to land on another step
+POLL = 0.5
+
+_STEP_NAME = re.compile(r"current step \d+ of \d+\s*(.*)", re.S | re.I)
+
+_FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formField-"]')].map(f => {
+  const key = f.getAttribute('data-automation-id').slice('formField-'.length);
+  const raw = (f.querySelector('label') || {innerText: ''}).innerText;
+  const radios = [...f.querySelectorAll('input[type=radio]')];
+  const btn = f.querySelector('button[aria-haspopup=listbox]');
+  const search = f.querySelector('input[data-uxi-widget-type=selectinput]');
+  const box = f.querySelector('input[type=checkbox]');
+  const area = f.querySelector('textarea');
+  const file = f.querySelector('input[type=file]');
+  const text = f.querySelector('input[type=text], input:not([type])');
+  const picked = [...f.querySelectorAll('[data-automation-id=selectedItem]')]
+    .map(e => e.innerText.trim().replace(/\\s+/g, ' '));
+  let control = 'other', element = '', options = [], value = '';
+  const name = r => ((r.labels && r.labels[0]) ? r.labels[0].innerText : r.value).trim();
+  if (radios.length) {
+    control = 'radio'; element = radios[0].name || radios[0].id;
+    options = radios.map(name); const on = radios.find(r => r.checked); value = on ? name(on) : '';
+  } else if (btn) {
+    control = 'dropdown'; element = btn.id;
+    const t = btn.innerText.trim(); value = /^select one$/i.test(t) ? '' : t;
+  } else if (search) {
+    control = 'search'; element = search.id; value = picked.join('\\n');
+  } else if (box) {
+    control = 'checkbox'; element = box.id; value = box.checked ? 'true' : 'false';
+  } else if (area) {
+    control = 'textarea'; element = area.id; value = area.value;
+  } else if (file) {
+    control = 'file'; element = file.id;
+  } else if (text) {
+    control = 'text'; element = text.id; value = text.value;
+  }
+  return {key, label: raw.replace(/\\*/g, '').replace(/\\s+/g, ' ').trim(),
+          required: raw.includes('*'), control, element, options, value};
+})"""
+
+
+class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
+    # -- looking -------------------------------------------------------------------------
+
+    def step(self) -> str:
+        text = self._page.locator('[data-automation-id="progressBarActiveStep"]').first
+        try:
+            found = _STEP_NAME.search(text.inner_text())
+        except Exception:
+            return ""
+        return " ".join(found.group(1).split()) if found else ""
+
+    def fields(self) -> list[WdField]:
+        found = self._page.evaluate(_FIELDS)
+        return [
+            WdField(
+                f["key"],
+                f["label"],
+                bool(f["required"]),
+                f["control"],
+                f["element"],
+                tuple(f["options"]),
+                f["value"],
+            )
+            for f in found
+        ]
+
+    def _control(self, item: WdField):  # type: ignore[no-untyped-def]
+        return self._page.locator(f'[id="{item.element}"]').first
+
+    def _close_lists(self) -> None:
+        self._page.keyboard.press("Escape")
+        time.sleep(0.3)
+
+    def options(self, item: WdField) -> tuple[str, ...]:
+        if item.control == "radio":
+            return item.options
+        if item.control not in ("dropdown", "search"):
+            return ()
+        self._open(item)
+        names = self._offered(item)
+        self._close_lists()
+        return tuple(names)
+
+    def _open(self, item: WdField) -> None:
+        self._close_lists()
+        ctl = self._control(item)
+        ctl.scroll_into_view_if_needed()
+        ctl.click(force=True)
+        time.sleep(LIST_WAIT)
+
+    def _offered(self, item: WdField) -> list[str]:
+        if item.control == "dropdown":
+            texts = self._page.locator(_DROPDOWN).all_inner_texts()
+            return [t.strip() for t in texts if t.strip() and t.strip().lower() != "select one"]
+        texts = self._page.locator(_PROMPT).all_inner_texts()
+        return [t.strip() for t in dict.fromkeys(texts) if t.strip()]
+
+    # -- writing -------------------------------------------------------------------------
+
+    def write(self, item: WdField, value: str) -> None:
+        if item.control in ("text", "textarea"):
+            self._control(item).fill(value)
+        elif item.control == "radio":
+            labels = self._page.locator(
+                f'[data-automation-id="formField-{item.key}"] input[type=radio]'
+            )
+            found = pick_option(list(item.options), [value])
+            if found is None:
+                raise LookupError("no such option")
+            labels.nth(found).check(force=True)
+        elif item.control == "checkbox":
+            self._control(item).set_checked(value.lower() == "true", force=True)
+        elif item.control == "dropdown":
+            self._open(item)
+            self._choose(item, "ul[role=listbox] li[role=option]", value)
+        elif item.control == "search":
+            self._open(item)
+            self._drill(item, value)
+        else:
+            raise LookupError("a control I don't write")
+
+    def _selected(self, item: WdField) -> int:
+        return self._page.locator(
+            f'[data-automation-id="formField-{item.key}"] [data-automation-id="selectedItem"]'
+        ).count()
+
+    def _drill(self, item: WdField, value: str) -> None:
+        """A search list may be a tree ("Job Sites" > "LinkedIn"): pick the wanted leaf where it
+        is; otherwise go down into the branch most like a place a job is seen, and look again.
+        A leaf that is not the wanted one is taken back out at once: nothing is left chosen that
+        was not asked for."""
+        before = self._selected(item)
+        for _ in range(MAX_DEPTH):
+            names = self._offered(item)
+            found = pick_option(names, [value])
+            if found is None:
+                found = _branch(names)
+            if found is None:
+                break
+            self._page.locator(_PROMPT).nth(found).click(force=True)
+            time.sleep(LIST_WAIT)
+            if self._selected(item) > before:
+                if not self._holds(item, value):  # a leaf, but not mine: take it back
+                    self._unselect(item)
+                    raise LookupError("no such option")
+                return
+        self._close_lists()
+        raise LookupError("no such option")
+
+    def _holds(self, item: WdField, value: str) -> bool:
+        now = next((f for f in self.fields() if f.key == item.key), None)
+        names = (now.value if now else "").split("\n")
+        return pick_option([n for n in names if n], [value]) is not None
+
+    def _unselect(self, item: WdField) -> None:
+        chip = self._page.locator(
+            f'[data-automation-id="formField-{item.key}"] [data-automation-id="DELETE_charm"]'
+        )
+        for _ in range(chip.count()):
+            chip.first.click(force=True)
+            time.sleep(0.5)
+
+    def _choose(self, item: WdField, selector: str, value: str) -> None:
+        options = self._page.locator(selector)
+        names = [t.strip() for t in options.all_inner_texts()]
+        found = pick_option(names, [value])
+        if found is None:
+            self._close_lists()
+            raise LookupError("no such option")
+        options.nth(found).click(force=True)
+        time.sleep(0.6)
+
+    def read(self, item: WdField) -> str:
+        now = next((f for f in self.fields() if f.key == item.key), None)
+        return now.value if now is not None else ""
+
+    # -- moving on -----------------------------------------------------------------------
+
+    def errors(self) -> list[str]:
+        where = (
+            '[data-automation-id="errorMessage"], [role="alert"], '
+            '[data-automation-id="errorBanner"]'
+        )
+        texts = self._page.locator(where).all_inner_texts()
+        return [" ".join(t.split()) for t in texts if t.strip()]
+
+    def next(self) -> bool:
+        before = self.step()
+        self._close_lists()
+        self._press("pageFooterNextButton")
+        deadline = time.monotonic() + MOVE_WAIT
+        while time.monotonic() < deadline:
+            time.sleep(POLL)
+            if self.step() != before or self.errors():
+                break
+        return self.step() != before
