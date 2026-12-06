@@ -154,6 +154,7 @@ class FillService:
             work.employment_type,
             render_text(*cover) if cover else "",
             cover is None and tried,
+            form_keys=frozenset(str(q.get("key", "")) for q in work.questions),
         )
         questions = tuple(question_from_stored(q) for q in work.questions)
         return JobPlan(
@@ -181,7 +182,13 @@ def _selector(ats: str, key: str) -> str:
             return f'[id="{key}"], [id="{key.removesuffix("[]")}"]'
         return f'[id="{key}"]'
     if ats == ASHBY:
-        return f'[id="{key}"]'
+        # (the input carries the question's id - or, in a survey or a place search, nothing: then
+        # it is the box inside the question's own block)
+        block = f'[data-field-path="{key}"]'
+        return (
+            f'[id="{key}"], {block} input:not([type=hidden]):not([type=checkbox])'
+            f":not([type=radio]):not([type=file]), {block} textarea"
+        )
     escaped = key.replace("\\", "\\\\").replace('"', '\\"')
     return f'[name="{escaped}"]'
 
@@ -206,7 +213,20 @@ def _kind(q: Question, ats: str = "lever") -> FieldKind:
             and re.search(r"\bdate\b|when (can|could|would) you (start|begin)", q.label, re.I)
         ):
             return "date"
-        if "location" in q.field_types or q.key == "_systemfield_location":
+        if (
+            "location" in q.field_types
+            or q.key == "_systemfield_location"
+            or (  # (forms stored before the marker: a place search by what it asks)
+                not q.options
+                and "textarea" not in q.field_types
+                and re.search(
+                    r"(current|your)\s+location|where are you (currently )?(located|based)"
+                    r"|^location\??$",
+                    q.label,
+                    re.I,
+                )
+            )
+        ):
             return "autocomplete"
         if q.multi:
             return "picks"

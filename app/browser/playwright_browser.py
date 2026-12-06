@@ -9,6 +9,7 @@ back from the element, so `verify` checks what the page really holds.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from app.browser.workday import PlaywrightWorkdaySession
     from app.browser.workday_wizard import PlaywrightWorkdayWizard
 
+SUGGEST_WAIT_MS = 4_000  # for a place box's suggestions, per query
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
 
@@ -50,21 +52,40 @@ _EMPTY_REQUIRED = """() => {
     } else if (el.type === 'file') { if (!(el.files && el.files.length)) empty.push(name); }
     else if (!el.value || !el.value.trim()) empty.push(name);
   }
+  // Ashby marks what is required on the question's title, not on the control: look at those
+  for (const e of document.querySelectorAll('[data-field-path]')) {
+    const title = e.querySelector('label.ashby-application-form-question-title');
+    const path = e.getAttribute('data-field-path');
+    if (!title || !/_required_/.test(title.className) || empty.includes(path)) continue;
+    if (e.querySelector('input[type=file]')) continue;
+    let answered;
+    if (e.querySelector('.ashby-application-form-input-yesno')) {
+      answered = !!e.querySelector('button[aria-pressed=true]');
+    } else if (e.querySelector('input[type=radio], input[type=checkbox]')) {
+      answered = !!e.querySelector('input:checked');
+    } else {
+      const boxes = [...e.querySelectorAll('input:not([type=hidden]), textarea')];
+      answered = boxes.length === 0 || boxes.some(i => i.value && i.value.trim());
+    }
+    if (!answered) empty.push(path);
+  }
   return empty;
 }"""
 
 # the questions on an Ashby page: its key, the words, whether it is required, and the control it
 # turned out to be (with the options a list of ticks or buttons offers)
 _LIVE_QUESTIONS = """() => {
-  const entries = document.querySelectorAll('.ashby-application-form-field-entry');
+  const entries = document.querySelectorAll('[data-field-path]');
   const yesno = '.ashby-application-form-input-yesno';
   const texts = 'input[type=text], input[type=email], input[type=tel], input[type=url]';
   return [...entries].map(e => {
-    const title = e.querySelector('label.ashby-application-form-question-title');
     const key = e.getAttribute('data-field-path') || '';
+    // (the survey's questions are plain labels in a fieldset, not the form's titled entries)
+    const title = e.querySelector('label.ashby-application-form-question-title')
+      || e.querySelector('fieldset > label, legend') || e.querySelector('label[for="' + key + '"]');
     const required = !!title && /_required_/.test(title.className);
-    const own = [...e.querySelectorAll('label')].filter(l => l !== title)
-      .map(l => l.innerText.trim());
+    const own = [...e.querySelectorAll('label')].filter(l => l !== title && l.htmlFor !== key)
+      .map(l => l.innerText.trim()).filter(t => t);
     let control = 'other', options = [];
     if (e.querySelector(yesno)) {
       control = 'yesno';
@@ -228,16 +249,31 @@ class PlaywrightFormPage:
 
     def _autocomplete(self, plan: PlanField) -> None:
         """Type like a person (key presses start the box's search), then pick the suggestion
-        that names the place; a box that offers nothing is a failure, not a guess."""
+        that names the place; a box that offers nothing is a failure, not a guess. Some boxes
+        find nothing for the whole "City, State, Country" but plenty for "City, State" or the
+        city: shorter and shorter is tried, and the suggestion that also names the state wins."""
         box = self._page.locator(plan.selector).first
-        box.click()
-        box.fill("")
-        box.press_sequentially(plan.value, delay=60)
+        parts = [p.strip() for p in plan.value.split(",") if p.strip()]
+        queries = [plan.value, *(", ".join(parts[:n]) for n in range(len(parts) - 1, 0, -1))]
         items = self._page.locator(plan.suggestions)
-        items.first.wait_for(state="visible", timeout=TIMEOUT_MS)
-        place = plan.value.split(",")[0].strip().lower()
+        for query in dict.fromkeys(queries):
+            box.click()
+            box.fill("")
+            box.press_sequentially(query, delay=90)
+            try:
+                items.first.wait_for(state="visible", timeout=SUGGEST_WAIT_MS)
+            except PlaywrightTimeoutError:
+                continue
+            break
+        else:
+            raise PlaywrightTimeoutError("no suggestions for the place")
+        city = parts[0].lower() if parts else ""
+        state = parts[1].lower() if len(parts) > 1 else ""
         texts = items.all_inner_texts()
-        wanted = next((i for i, t in enumerate(texts) if t.strip().lower().startswith(place)), 0)
+        mine = [i for i, t in enumerate(texts) if t.strip().lower().startswith(city)]
+        wanted = next((i for i in mine if state and state in texts[i].lower()), None)
+        if wanted is None:
+            wanted = mine[0] if mine else 0
         items.nth(wanted).click()
         self._await_value(box, texts[wanted].split("\n")[0])
 
@@ -449,8 +485,13 @@ class PlaywrightFormPage:
         if plan.kind == "choices":
             return self._tick(plan)
         loc = self._page.locator(plan.selector).first
+        if plan.kind == "text" and loc.get_attribute("role") == "combobox":
+            # a "text" question that is really a place search (a form stored before the marker)
+            return self._autocomplete(replace(plan, suggestions=ASHBY_OPTION))
         if plan.kind in ("text", "textarea", "phone"):
             loc.fill(plan.value)
+            if plan.kind == "phone":
+                self._decline_texts(loc)
         elif plan.kind == "select":
             try:
                 loc.select_option(label=plan.value)
@@ -460,6 +501,17 @@ class PlaywrightFormPage:
             loc.set_checked(plan.value.lower() == "true")
         else:  # file
             loc.set_input_files(plan.value)
+
+    def _decline_texts(self, box: Locator) -> None:
+        """Some phone questions carry a text-message consent (radios in the same block): "no"
+        (what I said, 2026-12-03: texts and calls are no)."""
+        entry = box.locator("xpath=ancestor::*[@data-field-path][1]")
+        if entry.count() == 0:
+            return
+        for label in entry.locator("label").all():
+            if re.match(r"\s*no\b.*(consent|text|sms)", label.inner_text(), re.I):
+                label.click()
+                return
 
     def read_back(self, plan: PlanField) -> str | None:
         if plan.kind == "pick":

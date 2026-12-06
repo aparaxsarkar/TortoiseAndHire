@@ -191,6 +191,8 @@ class Eeo(_Section):
     transgender: EeoAnswer = None  # "Are you transgender?": true / false / decline (never inferred)
     veteran_status: EeoAnswer = None
     disability_status: EeoAnswer = None
+    age: int | None = None  # "What is your current age?": the option whose range holds it
+    communities: Choices | None = None  # "Which communities do you belong to?" (multi-select)
 
 
 ResumeKey = Literal["sde", "ml", "cv", "research"]

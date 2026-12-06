@@ -94,6 +94,7 @@ class FillContext:
     cover_text: str = field(default="", repr=False)  # the finished cover letter, if there is one
     cover_tried: bool = False  # a letter was tried for this job (and did not pass): don't wait
     today: dt.date = field(default_factory=dt.date.today)  # for a "date" beside a signature
+    form_keys: frozenset[str] = frozenset()  # every question's key on this form (what it has)
 
     @property
     def internship(self) -> bool:
@@ -901,6 +902,47 @@ def _internship_terms(q: Question, c: FillContext, label: str) -> Decision | Non
     return _fill(q, "rule:internship-terms", *(mine if q.multi else mine[:1]))
 
 
+_AGE_RANGE = re.compile(
+    r"under (\d+)|(\d+)\s*(?:-|to)\s*(\d+)"
+    r"|(\d+)\s*(?:\+|or (?:older|over|more)|and (?:older|over|above))|over (\d+)"
+)
+
+
+def _age_in(option: str, age: int) -> bool:
+    found = _AGE_RANGE.search(norm(option).replace("–", "-"))
+    if not found:
+        return False
+    under, low, high, plus, over = found.groups()
+    if under:
+        return age < int(under)
+    if low and high:
+        return int(low) <= age <= int(high)
+    return age >= int(plus or over)
+
+
+@rule(r"\b(current|your) age\b|age (range|group|bracket)|how old are you")
+def _age(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "What is your current age?": a box takes the number, a list the range that holds it."""
+    age = c.profile.eeo.age
+    if age is None:
+        return None
+    if not q.options:
+        return _fill(q, "profile:eeo.age", str(age))
+    hit = next((o for o in q.options if _age_in(o, age)), None)
+    return _fill(q, "profile:eeo.age", hit) if hit else None
+
+
+@rule(r"communit(y|ies).*\b(belong|identify|part of)\b|\b(belong|identify).*communit(y|ies)")
+def _communities(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Which of the following communities do you belong to?": the ones I named, as they are
+    worded in the list; none named, nothing ticked."""
+    named = c.profile.eeo.communities
+    if not q.options or not named:
+        return None
+    hits = [h for n in named if (h := choose(q.options, [n]))]
+    return _fill(q, "profile:eeo.communities", *dict.fromkeys(hits)) if hits else None
+
+
 @rule(
     r"referred by|referral|employee referral|know anyone"
     r"|\brelatives?\b.*\b(employed|works?|working|retired)\b|\b(employed|works?)\b.*\brelatives?\b"
@@ -1243,6 +1285,19 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
         }.get(site)
         if link and link[1]:
             return _fill(q, f"profile:{link[0]}", link[1])
+        if site == "other":  # a link of mine the form has no box of its own for goes here
+            for boxes, name, url in (
+                (("portfolio", "website"), "links.portfolio", c.profile.links.portfolio),
+                (
+                    ("google scholar", "scholar"),
+                    "links.google_scholar",
+                    c.profile.links.google_scholar,
+                ),
+                (("github",), "links.github", c.profile.links.github),
+            ):
+                has_box = any(f"urls[{b}]" in {k.lower() for k in c.form_keys} for b in boxes)
+                if url and not has_box:
+                    return _fill(q, f"profile:{name}", url)
         return _nothing(q, f"no {site} link in the profile")
     return None
 

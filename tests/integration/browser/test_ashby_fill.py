@@ -105,6 +105,7 @@ def _loaded(tmp_path: Path) -> LoadedProfile:
     me = {
         **ME,
         "work_authorization": {**ME["work_authorization"], "status_note": "On OPT from spring."},
+        "eeo": {**ME["eeo"], "age": 24},
         "standing_answers": [
             {"matches": "field of study", "answer": "STEM"},
             {"matches": "languages have you used", "answer": "Python; Go"},
@@ -212,6 +213,10 @@ def test_an_ashby_form_is_filled_and_read_back(
             # a question the stored form never had, shown by the page after "Yes": answered
             assert page.input_value("#u-followup") == "On OPT from spring."
             assert "u-followup" in {a.key for a in result.fields}
+            # a survey question (a plain label in a fieldset, not a titled entry): answered too
+            assert page.locator("#u-age-0").is_checked() and "u-age" in {
+                a.key for a in result.fields
+            }
             assert page.locator("#resume-name").inner_text() == "sde.pdf"
             # education: the first school is picked from the search by its first line; the
             # second is found by its second name, and added with the page's own button

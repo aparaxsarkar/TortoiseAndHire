@@ -33,6 +33,7 @@ from app.applying.ports import Browser, FormPage, Mailbox, Notifier
 from app.applying.submission import detect_confirmation
 from app.applying.types import AttemptStatus, FieldAudit, LiveQuestion, PlanField
 
+FOLLOW_UP_WAIT = 1.5  # seconds before looking for questions the answers revealed
 MAX_FOLLOW_UPS = 3  # rounds of "questions the last answers revealed" per job
 MAX_REFILLS = 2  # after a check clears, fill again - but at most this many times per job
 SUBMIT_WAIT = 30.0  # seconds after Submit for the confirmation page (reset by each check cleared)
@@ -315,6 +316,7 @@ class Driver:
         audits: list[FieldAudit] = []
         for _ in range(MAX_FOLLOW_UPS):
             try:
+                page.wait(FOLLOW_UP_WAIT)  # (the page draws what an answer reveals a moment later)
                 shown = page.new_questions(seen)
             except Exception:  # a page that can't say: nothing more to look for
                 break

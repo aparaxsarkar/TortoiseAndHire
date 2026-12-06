@@ -1092,3 +1092,18 @@ def test_workday_questions_that_looked_like_other_topics_are_not_mistaken_for_th
     contractor = _q("Are you currently or have you in the past provided services to Acme as a "
                     "contract worker or consultant?", Kind.CHOICE, options=YN)  # fmt: skip
     assert _fill(contractor)[0] == "No"
+
+
+def test_a_link_the_form_has_no_box_for_goes_under_other_website() -> None:
+    other = _q("Other URL", Kind.PROFILE, key="urls[Other]", required=False)
+    me = {**ME["links"], "portfolio": "https://ada.example/work"}
+    ctx = _ctx(links=me)
+    # the form has a Portfolio box: nothing needs the Other box
+    with_box = replace(ctx, form_keys=frozenset({"urls[Portfolio]", "urls[Other]"}))
+    assert (
+        decide(other, with_box).outcome is Outcome.BLANK
+        or _fill(other, with_box)[0] != me["portfolio"]
+    )
+    # the form has no Portfolio box: it goes under Other
+    without = replace(ctx, form_keys=frozenset({"urls[LinkedIn]", "urls[Other]"}))
+    assert _fill(other, without) == ("https://ada.example/work", "profile:links.portfolio")
