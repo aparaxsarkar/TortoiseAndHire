@@ -109,6 +109,17 @@ field ("Work in {sector} is critical ...") is fixed text with only the sector fi
 searches), kept 30 days; a company nothing was found about gets its phrase from the job text, or none: then the letter
 simply leaves that sentence out (the company is named in the next one).
 
+## One answer per company
+
+The blanks (`family`, `respect`, `sector`, `product`) are about the **company**, so when the research
+found facts the model is asked about the company only - not about one job - and every job there
+sends the identical request and is answered from the cache. Two things follow: all of a company's
+letters open the same way, and it costs one small call per company, not per job. What differs
+between jobs is built by code at no cost: the tools sentence (those the resume and that job's text
+share), the project paragraph (the kind of role: software or machine learning) and the closing. A
+company nothing was found about is the exception: its request carries the job text, so it is
+decided per job.
+
 ## Cost
 
 About **2-3 cents a letter** (one small call, plus about 2 cents the first time a company is looked

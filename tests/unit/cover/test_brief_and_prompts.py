@@ -308,3 +308,24 @@ def test_the_tools_named_are_only_those_in_both_the_resume_and_the_job_text() ->
     assert common_skills("No tools listed.", "Python everywhere") == ()
     # "Go" must not be found inside "Google" or "good"; "C++" is a tool, "C" is not
     assert common_skills("Go, C++", "A good job at Google using C++", limit=1) == ("C++",)
+
+
+def test_with_facts_the_request_is_the_companys_so_every_job_there_shares_one_answer() -> None:
+    a = fill_request("Acme Robotics", "Intern", EXCERPT, BRIEF)
+    b = fill_request("Acme Robotics", "Staff Platform Engineer", "A different posting.", BRIEF)
+    assert a.cache_key("anthropic") == b.cache_key("anthropic")  # one cache entry for the company
+    assert "Intern" not in a.prompt and EXCERPT not in a.prompt  # nothing about one job
+    thin = CompanyBrief("Acme Robotics", ())
+    c = fill_request("Acme Robotics", "Intern", EXCERPT, thin)
+    d = fill_request("Acme Robotics", "Other", "Other text.", thin)
+    assert EXCERPT in c.prompt and c.cache_key("anthropic") != d.cache_key("anthropic")
+
+
+def test_the_feedback_names_the_words_the_passage_does_not_have() -> None:
+    _, problems = _check(respect="reusable gadgets")
+    [problem] = [p for p in problems if "says more than" in p]
+    assert (
+        "'reusa'" in problem
+        and "'gadge'" in problem
+        and "Use words that are in the quote" in problem
+    )
