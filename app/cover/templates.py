@@ -258,14 +258,14 @@ curious_sectors: '\\b(educat\\w+|edtech|school\\w*|learning|teaching|universit\\
 respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
 named_line: "I would like to do that work at {employer}."
 stress_line: >-
-  I love stress testing ideas and working on things that actually matter, so I feel I would have
-  a knack for this work.
+  I love stress testing ideas and working on things that actually matter. I am interested in this
+  role.
 curious_line: >-
-  I am curious to learn and I love coming up with creative solutions, so I feel I would have a
-  knack for this work.
+  I am curious to learn and I love coming up with creative solutions. I am interested in this
+  role.
 innovate_line: >-
-  I love to brainstorm new ideas and challenge the way things are done, so I feel I would have a
-  knack for this work.
+  I love to brainstorm new ideas and challenge the way things are done. I am interested in this
+  role.
 domain_new:
   - >-
     {respect_line} Work in {sector} is critical, and it has to be done right the first time.

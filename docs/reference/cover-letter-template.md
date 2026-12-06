@@ -44,9 +44,9 @@ past_sectors:                   # fields already worked in: the letter says so i
 curious_sectors: '\b(educat\w+|edtech|school\w*|learning|teaching)\b'   # these get curious_line
 respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
 named_line: "I would like to do that work at {employer}."   # used when there is no respect phrase
-stress_line: "I love stress testing ideas and working on things that actually matter, so I feel I would have a knack for this work."
-curious_line: "I am curious to learn and I love coming up with creative solutions, so I feel I would have a knack for this work."
-innovate_line: "I love to brainstorm new ideas and challenge the way things are done, so I feel I would have a knack for this work."
+stress_line: "I love stress testing ideas and working on things that actually matter. I am interested in this role."
+curious_line: "I am curious to learn and I love coming up with creative solutions. I am interested in this role."
+innovate_line: "I love to brainstorm new ideas and challenge the way things are done. I am interested in this role."
 domain_new:                     # a field where mistakes are costly (space, finance ...)
   - >-
     {respect_line} Work in {sector} is critical, and it has to be done right the first time.
@@ -79,7 +79,7 @@ added by code from the profile.
 >
 > What Muon Space has done with reusable rockets is the kind of work I want to be part of. Work in
 > space is critical, and it has to be done right the first time. I love stress testing ideas and
-> working on things that actually matter, so I feel I would have a knack for this work.
+> working on things that actually matter. I am interested in this role.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
 > company hackathon won third place. Since then I have won two more hackathons, which taught me to

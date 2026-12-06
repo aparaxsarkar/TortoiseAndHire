@@ -51,7 +51,10 @@ def test_a_domain_letter_opens_with_something_the_company_did_not_what_it_does()
     p1, p2, p3 = letter.paragraphs
     assert p1.startswith("What Muon Space has done with reusable rockets is the kind of work")
     assert "Work in space is critical, and it has to be done right the first time." in p1
-    assert p1.endswith("so I feel I would have a knack for this work.")
+    assert p1.endswith(
+        "I love stress testing ideas and working on things that actually matter. "
+        "I am interested in this role."
+    )
     assert "next challenge" not in p1
     assert "Initech" in p2 and "which taught me to work in a team" in p2
     assert "under pressure and tight time constraints" in p2 and "runs by the deadline" not in p2
