@@ -9,7 +9,6 @@ posting, and closing on a guess would hide a real chance.
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections.abc import Callable, Coroutine, Mapping
 from contextlib import AbstractContextManager
@@ -19,6 +18,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from app.applying.workday import Liveness, classify_posting
+from app.core.aio import run_sync
 from app.db.repositories.drafts import DraftRepository
 from app.db.repositories.jobs import JobRepository
 from app.db.session import session_scope
@@ -46,7 +46,7 @@ class WorkdayLiveness:
             payload = DraftRepository(session).payloads([job_id], "workday").get(job_id)
         if payload is None:
             return Liveness.UNKNOWN
-        answer = asyncio.run(self._probe(payload))
+        answer = run_sync(self._probe(payload))
         verdict = classify_posting(answer.status, answer.location, answer.body)
         if verdict is Liveness.CLOSED:
             with self._session_factory() as session:

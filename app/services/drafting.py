@@ -42,6 +42,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
+from app.core.aio import run_sync
 from app.core.logging import get_logger
 from app.db.repositories.drafts import DraftRepository, DraftRow, DraftWork, FormTarget
 from app.db.session import session_scope
@@ -214,7 +215,7 @@ class DraftService:
                     *repo.without_form(ats, limit=limit),
                     *repo.stale_forms(ats, version, limit=limit),
                 ]
-            results = asyncio.run(self._fetch_all(factory, targets))
+            results = run_sync(self._fetch_all(factory, targets))
             for target, questions in zip(targets, results, strict=True):
                 if questions is None:
                     report.failed += 1
