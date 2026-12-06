@@ -416,3 +416,21 @@ def test_a_company_in_education_gets_the_education_experience_whatever_its_kind(
     p1 = _row(db_session, job).paragraphs[0]
     assert "I have already worked in education, as a lecturer at Springfield College" in p1
     assert "curious to learn" in p1 and "stress testing" not in p1
+
+
+def test_only_the_named_jobs_stale_letters_are_redone(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    about_to_fill, not_yet = _job(db_session), _job(db_session)
+    repo = CoverRepository(db_session)
+    for job in (about_to_fill, not_yet):  # both have a letter written to an older wording
+        repo.store_letter(
+            job, status="ok", salutation="Dear A,", paragraphs=["old", "old", "old"], problems=[],
+            claims=[], facts_used=[], rounds=1, cost=Decimal("0"), resume_key="sde", version="old",
+        )  # fmt: skip
+    db_session.flush()
+    service = _service(session_factory, _Model([GOOD, GOOD]))
+    report = service.run(limit=10, redraft=True, only=[about_to_fill])
+    assert report.job_ids == [about_to_fill]  # a letter is redone when a form is about to use it
+    assert _row(db_session, about_to_fill).paragraphs[0] != "old"
+    assert _row(db_session, not_yet).paragraphs == ["old", "old", "old"]  # left as it was

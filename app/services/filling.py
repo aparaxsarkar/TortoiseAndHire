@@ -108,6 +108,11 @@ class FillService:
             if p.review and all(d.reason == WAITING_FOR_LETTER for _, d in p.review)
         ]
 
+    def ready(self, limit: int) -> list[uuid.UUID]:
+        """The first `limit` jobs, in the queue's order, whose form is complete and carries a
+        cover letter: the ones about to be filled, whose letter must be the current one."""
+        return [p.job_id for p in self.plans() if not p.review and p.cover is not None][:limit]
+
     def plan(self, job_id: uuid.UUID) -> JobPlan | None:
         return next((p for p in self.plans() if p.job_id == job_id), None)
 

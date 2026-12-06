@@ -44,6 +44,7 @@ from scripts.apply import LETTERS_DIR, PROFILE_DIR
 WAIT_MINUTES = 10.0
 FETCH_FORMS = 100  # new postings per ATS whose form is read (no AI) each run
 DRAFT_POSTINGS = 20  # postings drafted per run, best-ranked first (the AI caps bound the spend)
+READY_LETTERS = 40  # the next forms to be filled whose letter is redone if it is out of date
 LETTER_POSTINGS = 25  # cover letters written per run, best-ranked first (a few spare for failures)
 
 
@@ -96,8 +97,15 @@ def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pra
         service = CoverLetterService(
             area_resumes(loaded), client, templates, notes=load_notes(loaded)
         )
-        report = service.run(limit=LETTER_POSTINGS, first=FillService(loaded).letter_only())
-        return DraftSummary(len(report.letters), float(report.cost_usd), report.stopped)
+        fill = FillService(loaded)
+        # first, the letters of forms that are ready to be filled but were written to an older
+        # wording: a letter is redone only when a form is waiting to use it
+        stale = service.run(limit=READY_LETTERS, redraft=True, only=fill.ready(READY_LETTERS))
+        report = service.run(limit=LETTER_POSTINGS, first=fill.letter_only())
+        written = len(report.letters) + len(stale.letters)
+        return DraftSummary(
+            written, float(report.cost_usd + stale.cost_usd), report.stopped or stale.stopped
+        )
 
     return [prepare_step(prepare), draft_step(draft), cover_step(letters)]
 

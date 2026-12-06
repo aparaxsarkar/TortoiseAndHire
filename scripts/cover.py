@@ -7,6 +7,7 @@
     python -m scripts.cover --show            # print this run's finished letters to read
     python -m scripts.cover --read            # print every usable stored letter; no AI
     python -m scripts.cover --redraft         # redo letters made under an older prompt
+    python -m scripts.cover --ready           # redo out-of-date letters of forms about to be filled
     python -m scripts.cover --waiting         # the letters of the forms waiting for your Submit
     python -m scripts.cover --retry-review    # try again the letters that did not pass
     python -m scripts.cover --init-template   # start your private cover-letter.yml (an example)
@@ -118,12 +119,14 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - profile, DB, net
         print(f"\n{len(done)} letter(s)")
         return 0
     job = uuid.UUID(args.job) if args.job else None
+    fill = FillService(loaded)
     report = service.run(
         limit=args.limit,
-        redraft=args.redraft,
+        redraft=args.redraft or args.ready,
         retry_review=args.retry_review,
         job_id=job,
-        first=FillService(loaded).letter_only(),  # forms that only need their letter go first
+        first=fill.letter_only(),  # forms that only need their letter go first
+        only=fill.ready(args.limit) if args.ready else None,
     )
     print(format_report(report))
     if args.show:
@@ -143,6 +146,11 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--plan", action="store_true", help="what needs a letter; no AI")
     parser.add_argument("--show", action="store_true", help="print this run's letters")
     parser.add_argument("--read", action="store_true", help="print every usable letter; no AI")
+    parser.add_argument(
+        "--ready",
+        action="store_true",
+        help="redo the out-of-date letters of the next forms that are ready to be filled",
+    )
     parser.add_argument(
         "--waiting",
         action="store_true",

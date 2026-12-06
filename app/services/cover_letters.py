@@ -178,9 +178,11 @@ class CoverLetterService:
         retry_review: bool = False,
         job_id: uuid.UUID | None = None,
         first: Collection[uuid.UUID] = (),
+        only: Collection[uuid.UUID] | None = None,
     ) -> CoverReport:
         """`first`: jobs whose letter is all their form lacks (`FillService.letter_only`) go to
-        the front, in their own order, so the budget turns forms into fillable ones first."""
+        the front, in their own order, so the budget turns forms into fillable ones first. `only`
+        limits the run to these jobs (with `redraft`: redo the stale letters of just them)."""
         if self._client is None:
             raise RuntimeError("CoverLetterService.run needs an LLMClient")
         report = CoverReport()
@@ -188,6 +190,8 @@ class CoverLetterService:
         works.sort(key=lambda w: w.job_id not in first)  # (a stable sort: the rank is kept)
         if job_id is not None:
             works = [w for w in works if w.job_id == job_id]
+        if only is not None:
+            works = [w for w in works if w.job_id in only]
         for work in works[:limit]:
             try:
                 status = self.write_for(work, report)

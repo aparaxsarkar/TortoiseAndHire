@@ -310,3 +310,13 @@ def test_the_first_letter_forms_are_left_for_me_to_read_before_any_is_sent_for_m
     _letter_attempt(db_session, _job(db_session), "me", written=False)  # (no letter went in)
     assert ApplyAttemptRepository(db_session).letter_forms_submitted_by_me() == 2
     assert run(2) == ([True], 0)  # I have checked two: this one goes
+
+
+def test_ready_lists_the_complete_forms_that_carry_a_letter_in_order(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    with_letter, without_letter = _job(db_session), _job(db_session)
+    _store(db_session, with_letter)
+    fill = FillService(_loaded(tmp_path), session_factory=session_factory, today=lambda: TODAY)
+    assert fill.ready(10) == [with_letter]  # the other one still waits for its letter
+    assert without_letter in fill.letter_only() and fill.ready(0) == []

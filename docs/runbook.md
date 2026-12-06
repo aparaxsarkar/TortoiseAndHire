@@ -501,6 +501,11 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   waiting for your Submit right now (with your letterhead), `a=--read` every usable letter; the same
   letter is the PDF in `cover-letters/<job id>/` and what the open tab shows as attached. `make
   apply` says how many it left for you for this reason.
+  **Out-of-date letters:** a letter is redone only when a form is about to use it - the scheduled
+  run first redoes the stale letters of the next 40 forms that are complete and carry one (a
+  wording or research change makes older letters stale), then writes the missing ones;
+  `make cover a=--ready` does the same by hand. Letters of forms that are not ready, or cancelled,
+  are left alone.
   **AI spend cap:** `TORTOISEANDHIRE_LLM_DAILY_CAP_USD` ($5 a day) and the monthly one ($50) stop
   every AI call. For one day only, `TORTOISEANDHIRE_LLM_DAILY_CAP_EXTRA_USD` adds to the daily cap on
   the date in `TORTOISEANDHIRE_LLM_DAILY_CAP_EXTRA_FOR` (`2026-12-06`) and on no other day, so it
