@@ -226,3 +226,18 @@ def test_a_letter_does_not_talk_about_documents() -> None:
     ):
         assert any("Never mention" in p for p in _lint(_with(1, sentence + " " + P2)))
     assert not any("Never mention" in p for p in _lint(GOOD))
+
+
+def test_the_employers_name_said_twice_is_not_a_repeated_phrase() -> None:
+    """A long name makes "at <name>" a four-word phrase in two paragraphs: it is a name."""
+    letter = Letter(
+        "Dear Samsung Semiconductor Research Hiring Team,",
+        (
+            "I like the work. That is what interests me about working at "
+            "Samsung Semiconductor Research.",
+            "I built a service.",
+            "I would be glad to discuss this role at Samsung Semiconductor Research further.",
+        ),
+    )
+    found = lint(letter, company="Samsung Semiconductor Research", templated=True)
+    assert not any("Phrase repeated" in p for p in found), found

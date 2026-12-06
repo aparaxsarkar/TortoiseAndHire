@@ -52,8 +52,8 @@ def test_a_domain_letter_opens_with_something_the_company_did_not_what_it_does()
     assert p1.startswith("What Muon Space has done with reusable rockets is the kind of work")
     assert "Work in space is critical, and it has to be done right the first time." in p1
     assert p1.endswith(
-        "I love stress testing ideas and working on things that actually matter. "
-        "I am interested in this role."
+        "I love stress testing ideas and working on things that actually matter, "
+        "and that is what interests me about working at Muon Space."
     )
     assert "next challenge" not in p1
     assert "Initech" in p2 and "which taught me to work in a team" in p2
@@ -68,7 +68,7 @@ def test_a_domain_letter_opens_with_something_the_company_did_not_what_it_does()
 def test_a_company_nothing_concrete_was_found_about_is_only_named() -> None:
     p1 = _letter(_domain(respect="")).paragraphs[0]
     assert p1.startswith("Work in space is critical")
-    assert p1.endswith("I would like to do that work at Muon Space.")  # named, not described
+    assert p1.endswith("and that is what interests me about working at Muon Space.")  # named
     assert "What Muon Space has done" not in p1
 
 
@@ -112,7 +112,7 @@ def test_a_company_whose_work_is_not_critical_gets_the_things_people_use_line() 
     assert "I love working on things that people actually use" in p1
     assert "critical" not in p1 and "stress testing" not in p1
     bare = _letter(Slots(Family.EVERYDAY, "", "retail"), employer="Homeware Inc.")
-    assert "I would like to do that work at Homeware" in bare.paragraphs[0]
+    assert "what interests me about working at Homeware" in bare.paragraphs[0]
 
 
 def test_a_technology_company_gets_a_line_about_new_ideas_and_nothing_about_energy() -> None:
@@ -124,7 +124,7 @@ def test_a_technology_company_gets_a_line_about_new_ideas_and_nothing_about_ener
     assert "brainstorm new ideas" in p1 and "internships" not in p1
     plain = _letter(Slots(Family.TECH, "", "cloud"), employer="Toolco").paragraphs[0]
     assert plain.startswith("I love to brainstorm new ideas")  # nothing said about the company
-    assert plain.endswith("I would like to do that work at Toolco.")
+    assert plain.endswith("and that is what interests me about working at Toolco.")
 
 
 def test_the_project_follows_the_kind_of_role() -> None:
@@ -214,6 +214,8 @@ def test_names_are_cleaned_for_a_letter() -> None:
     assert employer_name("Corporation Street Ltd") == "Corporation Street"
     assert employer_name("Tenstorrent University Jobs") == "Tenstorrent"
     assert employer_name("Acme Careers, Inc.") == "Acme"
+    assert employer_name("ATOMS Careers page") == "ATOMS"
+    assert employer_name("Acme Career Site") == "Acme"
     assert employer_name("Jobs") == "Jobs"  # nothing left to strip it to
     assert role_name("Software Engineering Intern (Summer 2027)") == "Software Engineering Intern"
     assert role_name("Research Engineer - Applied AI Team") == "Research Engineer"
@@ -258,19 +260,23 @@ def _broken(**changes: object) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"domain_new": ["{respect_line} {named} {sector} {mystery}"]}, "unknown blank {mystery}"),
-        ({"domain_new": ["{respect_line} {named} {stakes}"]}, "unknown blank {stakes}"),
-        ({"domain_new": ["{respect_line} {named} {personal}"]}, "every variant must have {sector}"),
-        ({"domain_new": ["{respect_line} {sector}"]}, "every variant must have {named}"),
+        (
+            {"domain_new": ["{respect_line} {sector} {personal} {mystery}"]},
+            "unknown blank {mystery}",
+        ),
+        ({"domain_new": ["{respect_line} {personal} {stakes}"]}, "unknown blank {stakes}"),
+        ({"domain_new": ["{respect_line} {personal}"]}, "every variant must have {sector}"),
+        ({"domain_new": ["{respect_line} {sector}"]}, "every variant must have {personal}"),
+        ({"domain_new": ["{respect_line} {sector} {personal} {named}"]}, "unknown blank {named}"),
         ({"respect_line": "What {employer} did is good."}, "respect_line: needs {respect}"),
         ({"respect_line": "What {employer} did with {respect} and {oops}."}, "unknown blank"),
-        ({"named_line": "I would like to work there."}, "named_line: needs {employer}"),
+        ({"stress_line": "I love stress testing ideas."}, "stress_line: needs {employer}"),
         ({"stress_line": ""}, "stress_line: needs a sentence"),
         ({"curious_line": "I am curious about {oops}."}, "unknown blank"),
         ({"innovate_line": 5}, "innovate_line: needs a sentence"),
         ({"curious_sectors": "("}, "curious_sectors"),
         ({"close": ["Thanks for {mystery}."]}, "unknown blank {mystery}"),
-        ({"everyday": ["{respect_line} {named}"]}, "every variant must have {personal}"),
+        ({"everyday": ["{respect_line}"]}, "every variant must have {personal}"),
         ({"everyday": []}, "everyday: needs a list"),
         ({"tech": []}, "tech: needs a list"),
         ({"close": "Thank you."}, "close: needs a list"),

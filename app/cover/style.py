@@ -181,7 +181,13 @@ def lint(
     if not (letter.salutation.startswith("Dear ") and letter.salutation.endswith(",")):
         found.append("The greeting must look like 'Dear ..., '.")
 
-    grams = [tuple(_words(s)[i : i + 4]) for s in sentences for i in range(len(_words(s)) - 3)]
+    # the employer's name is not "a phrase said twice": it is said wherever the letter needs it
+    names = sorted(filter(None, [company, *aliases]), key=len, reverse=True)
+    masked = [
+        re.sub("|".join(re.escape(n) for n in names), "EMPLOYER", s, flags=re.I) if names else s
+        for s in sentences
+    ]
+    grams = [tuple(_words(s)[i : i + 4]) for s in masked for i in range(len(_words(s)) - 3)]
     repeated = {g for g in grams if grams.count(g) > 1}
     if repeated:
         found.append(f"Phrase repeated: '{' '.join(sorted(repeated)[0])}'. Say it once.")

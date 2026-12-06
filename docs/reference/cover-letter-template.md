@@ -43,23 +43,22 @@ past_sectors:                   # fields already worked in: the letter says so i
      matters: "Work in {sector} is crucial, and it has to be done well."}  # its own line; default: "... is critical ..."
 curious_sectors: '\b(educat\w+|edtech|school\w*|learning|teaching)\b'   # these get curious_line
 respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
-named_line: "I would like to do that work at {employer}."   # used when there is no respect phrase
-stress_line: "I love stress testing ideas and working on things that actually matter. I am interested in this role."
-curious_line: "I am curious to learn and I love coming up with creative solutions. I am interested in this role."
-innovate_line: "I love to brainstorm new ideas and challenge the way things are done. I am interested in this role."
+stress_line: "I love stress testing ideas and working on things that actually matter, and that is what interests me about working at {employer}."
+curious_line: "I am curious to learn and I love coming up with creative solutions, and that is what interests me about working at {employer}."
+innovate_line: "I love to brainstorm new ideas and challenge the way things are done, and that is what interests me about working at {employer}."
 domain_new:                     # a field where mistakes are costly (space, finance ...)
   - >-
     {respect_line} Work in {sector} is critical, and it has to be done right the first time.
-    {personal} {named}         # {personal}: stress_line (a field where mistakes are costly),
+    {personal}                # {personal}: stress_line (a field where mistakes are costly),
                                # curious_line (education, consumer products), innovate_line (tech)
 domain_same:                    # a company in a field already worked in - any kind of company
   - >-
     {respect_line} I have already worked in {past}, {where}, and I want to keep working in it.
-    {matters} {personal} {named}
+    {matters} {personal}
 everyday:                       # things people use every day
-  - "{respect_line} I love working on things that people actually use. {personal} {named}"
+  - "{respect_line} I love working on things that people actually use. {personal}"
 tech:                           # a technology company
-  - "{respect_line} {personal} {named}"
+  - "{respect_line} {personal}"
 fit:                            # paragraph 2, by kind of role
   sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
   ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
@@ -79,7 +78,8 @@ added by code from the profile.
 >
 > What Muon Space has done with reusable rockets is the kind of work I want to be part of. Work in
 > space is critical, and it has to be done right the first time. I love stress testing ideas and
-> working on things that actually matter. I am interested in this role.
+> working on things that actually matter, and that is what interests me about working at Muon
+> Space.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
 > company hackathon won third place. Since then I have won two more hackathons, which taught me to
@@ -106,8 +106,8 @@ The only claims about the company are the `respect` phrase (and `product`), and 
 passage of a cited https page - or of the job text - that code finds. The claims about the applicant
 are in the fixed sentences, which the applicant wrote and approved. The sentence about the
 field ("Work in {sector} is critical ...") is fixed text with only the sector filled in. One web search call per company (cheap model, at most three
-searches), kept 30 days; a company nothing was found about gets its phrase from the job text, or none: then one fixed
-sentence only names it ("I would like to do that work at Acme").
+searches), kept 30 days; a company nothing was found about gets its phrase from the job text, or none: then the letter
+simply leaves that sentence out (the company is named in the next one).
 
 ## Cost
 

@@ -97,7 +97,6 @@ class TemplateSet:
     # the pieces the first paragraph is built from (see `compose`)
     # "What {employer} has done with {respect} is ..." (said only when there is a respect)
     respect_line: str = ""
-    named_line: str = ""  # names the employer when there is no respect line
     # why the applicant would be good at the work, by kind of company: testing ideas (a field
     # where mistakes are costly), curiosity (education, consumer products), brainstorming new
     # ideas (technology itself)
@@ -110,7 +109,7 @@ class TemplateSet:
     def voice(self) -> str:
         """All of the applicant's own sentences: a word in them is theirs, not a stock word."""
         parts = [*self.domain_new, *self.domain_same, *self.everyday, *self.tech, *self.skills]
-        parts += [self.respect_line, self.named_line, self.stress_line, self.curious_line]
+        parts += [self.respect_line, self.stress_line, self.curious_line]
         parts += [self.innovate_line]
         parts += [*self.close, *(p.matters for p in self.past)]
         parts += [text for texts in self.fit.values() for text in texts]
@@ -123,21 +122,21 @@ class TemplateError(ValueError):
 
 # the blanks each kind of sentence may use
 _ALLOWED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"employer", "respect_line", "named", "personal", "sector"}),
+    "domain_new": frozenset({"employer", "respect_line", "personal", "sector"}),
     "domain_same": frozenset(
-        {"employer", "respect_line", "named", "personal", "sector", "past", "where", "matters"}
+        {"employer", "respect_line", "personal", "sector", "past", "where", "matters"}
     ),
-    "everyday": frozenset({"employer", "respect_line", "named", "personal", "sector"}),
-    "tech": frozenset({"employer", "respect_line", "named", "personal", "sector", "where_tech"}),
+    "everyday": frozenset({"employer", "respect_line", "personal", "sector"}),
+    "tech": frozenset({"employer", "respect_line", "personal", "sector", "where_tech"}),
     "fit": frozenset({"skills_sentence"}),
     "skills": frozenset({"skills", "are", "stack"}),
     "close": frozenset({"employer"}),
 }
 _REQUIRED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"respect_line", "named", "personal", "sector"}),
-    "domain_same": frozenset({"respect_line", "named", "personal", "past"}),
-    "everyday": frozenset({"respect_line", "named", "personal"}),
-    "tech": frozenset({"respect_line", "named", "personal"}),
+    "domain_new": frozenset({"respect_line", "personal", "sector"}),
+    "domain_same": frozenset({"respect_line", "personal", "past"}),
+    "everyday": frozenset({"respect_line", "personal"}),
+    "tech": frozenset({"respect_line", "personal"}),
     "fit": frozenset({"skills_sentence"}),
     "skills": frozenset({"skills"}),
     "close": frozenset(),
@@ -222,10 +221,9 @@ def parse_templates(data: object) -> TemplateSet:
         skills=sections["skills"],
         close=sections["close"],
         respect_line=_line(data, "respect_line", {"employer", "respect"}, {"employer", "respect"}),
-        named_line=_line(data, "named_line", {"employer"}, {"employer"}),
-        stress_line=_line(data, "stress_line", {"sector"}, set()),
-        curious_line=_line(data, "curious_line", {"sector"}, set()),
-        innovate_line=_line(data, "innovate_line", {"sector"}, set()),
+        stress_line=_line(data, "stress_line", {"sector", "employer"}, {"employer"}),
+        curious_line=_line(data, "curious_line", {"sector", "employer"}, {"employer"}),
+        innovate_line=_line(data, "innovate_line", {"sector", "employer"}, {"employer"}),
         curious=curious,
     )
 
@@ -256,28 +254,27 @@ past_sectors:
      matters: "Work in {sector} is crucial, and it has to be done well."}
 curious_sectors: '\\b(educat\\w+|edtech|school\\w*|learning|teaching|universit\\w+)\\b'
 respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
-named_line: "I would like to do that work at {employer}."
 stress_line: >-
-  I love stress testing ideas and working on things that actually matter. I am interested in this
-  role.
+  I love stress testing ideas and working on things that actually matter, and that is what
+  interests me about working at {employer}.
 curious_line: >-
-  I am curious to learn and I love coming up with creative solutions. I am interested in this
-  role.
+  I am curious to learn and I love coming up with creative solutions, and that is what interests
+  me about working at {employer}.
 innovate_line: >-
-  I love to brainstorm new ideas and challenge the way things are done. I am interested in this
-  role.
+  I love to brainstorm new ideas and challenge the way things are done, and that is what interests
+  me about working at {employer}.
 domain_new:
   - >-
     {respect_line} Work in {sector} is critical, and it has to be done right the first time.
-    {personal} {named}
+    {personal}
 domain_same:
   - >-
     {respect_line} I have already worked in {past}, {where}, and I want to keep working in it.
-    {matters} {personal} {named}
+    {matters} {personal}
 everyday:
-  - "{respect_line} I love working on things that people actually use. {personal} {named}"
+  - "{respect_line} I love working on things that people actually use. {personal}"
 tech:
-  - "{respect_line} {personal} {named}"
+  - "{respect_line} {personal}"
 fit:
   sde:
     - >-
@@ -306,7 +303,9 @@ EXAMPLE: TemplateSet = parse_templates(yaml.safe_load(EXAMPLE_YAML))
 _LEGAL = re.compile(r",?\s+(inc|llc|ltd|corp|co|corporation|incorporated|limited)\.?$", re.I)
 # what a job board adds to a company's name ("Tenstorrent University Jobs", "Acme Careers")
 _BOARD = re.compile(
-    r"\s+(university jobs|university recruiting|jobs|careers|recruiting|talent)$", re.I
+    r"\s+(university jobs|university recruiting|careers? (?:page|site)|jobs|careers|recruiting"
+    r"|talent)$",
+    re.I,
 )
 
 
@@ -368,7 +367,6 @@ def compose(
     respect_line = (
         templates.respect_line.format(employer=employer, respect=respect) if respect else ""
     )
-    named = "" if respect else templates.named_line.format(employer=employer)
     # energy and education come into a letter only for a company in that very field: then the
     # applicant has worked in it. Never as a general claim
     past = past_sector(sector, templates)
@@ -380,7 +378,7 @@ def compose(
         line = templates.innovate_line
     else:
         line = templates.curious_line
-    personal = line.format(sector=sector)
+    personal = line.format(sector=sector, employer=employer)
     if past:
         variants = templates.domain_same
     elif slots.family is Family.DOMAIN:
@@ -392,7 +390,6 @@ def compose(
     p1 = variants[seed % len(variants)].format(
         employer=employer,
         respect_line=respect_line,
-        named=named,
         personal=personal,
         sector=sector,
         past=past.name if past else "",
