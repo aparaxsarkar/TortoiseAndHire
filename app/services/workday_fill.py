@@ -41,9 +41,16 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 PAGE_WAIT = 25.0  # seconds for a step's questions to be drawn (the frame comes first)
 MAX_STEPS = 10  # a wizard has six or seven; more is something this code does not understand
+# the steps with a filler so far
 KNOWN_STEPS = frozenset(
-    {"my information", "my experience", "application questions"}
-)  # the steps with a filler so far
+    {
+        "my information",
+        "my experience",
+        "application questions",
+        "voluntary disclosures",
+        "self identify",
+    }
+)
 
 _FIELD_TYPES = {
     "text": ("input_text",),
@@ -52,6 +59,8 @@ _FIELD_TYPES = {
     "dropdown": ("multi_value_single_select",),
     "search": ("multi_value_single_select",),
     "checkbox": ("multi_value_single_select",),
+    "checks": ("multi_value_multi_select",),
+    "date": ("input_text",),
 }
 
 
@@ -76,12 +85,18 @@ def _kind(item: WdField) -> FieldKind:
         return "pick"
     if item.control == "checkbox":
         return "checkbox"
+    if item.control == "checks":
+        return "picks"
+    if item.control == "date":
+        return "date"
     if item.control == "file":
         return "file"
     return "textarea" if item.control == "textarea" else "text"
 
 
 def _question(item: WdField, options: tuple[str, ...]):  # type: ignore[no-untyped-def]
+    if item.control == "checkbox":  # a lone tick: its own words are the one thing to agree to
+        options = (item.label,)
     stored = {
         "key": item.key,
         "label": item.label,
@@ -158,16 +173,17 @@ def fill_step(
             if item.required and not item.value:
                 problems.append(f"required and nothing to put: {item.label[:60]}")
             continue
-        plan = PlanField(item.key, item.label[:90], item.element, kind, d.source, d.value)
+        value = "true" if item.control == "checkbox" else d.value  # (a fill of a tick is a tick)
+        plan = PlanField(item.key, item.label[:90], item.element, kind, d.source, value)
         if item.value and verify(plan, wizard.read(item)):  # already what I would write
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
         try:
             try:
-                wizard.write(item, d.value)
+                wizard.write(item, value)
             except Exception:  # a list that was still closing from the last answer: once more
                 sleep(1.0)
-                wizard.write(item, d.value)
+                wizard.write(item, value)
             got = wizard.read(item)
         except Exception as exc:
             audits.append(
@@ -203,10 +219,15 @@ def fill_step(
 
 class WorkdayFillService:
     def __init__(
-        self, loaded: LoadedProfile, *, session_factory: SessionFactory = session_scope
+        self,
+        loaded: LoadedProfile,
+        *,
+        session_factory: SessionFactory = session_scope,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._loaded = loaded
         self._session_factory = session_factory
+        self._sleep = sleep
 
     def context(self, job_id: uuid.UUID) -> FillContext:
         with self._session_factory() as session:
@@ -233,12 +254,20 @@ class WorkdayFillService:
         """Fill the steps from where the tab is, stopping at the first thing not clean."""
         out = WorkdayRun()
         for _ in range(MAX_STEPS):
-            _drawn(wizard, time.sleep, PAGE_WAIT)
+            _drawn(wizard, self._sleep, PAGE_WAIT)
             name = wizard.step()
+            if name.lower() == "review":  # every step is filled: the rest (Submit) is mine
+                out.steps.append(name)
+                out.status = (
+                    AttemptStatus.FILLED
+                    if all(a.verified for a in out.audits)
+                    else (AttemptStatus.NEEDS_REVIEW)
+                )
+                return out
             if name.lower() not in KNOWN_STEPS:
                 out.stopped = f"step not built yet: {name or 'unknown'}"
                 return out
-            result = fill_step(wizard, ctx)
+            result = fill_step(wizard, ctx, sleep=self._sleep)
             out.audits.extend(result.audits)
             out.steps.append(result.name)
             if result.problems:

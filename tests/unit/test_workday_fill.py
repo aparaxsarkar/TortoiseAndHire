@@ -141,3 +141,55 @@ def test_the_best_branch_of_a_tree_list_is_where_a_job_is_seen() -> None:
     names = ["Career Fair", "Employee Referral", "Job Sites", "Word of Mouth"]
     assert _branch(names) == 2
     assert _branch(["Facebook", "Word of Mouth"]) is None
+
+
+def test_the_self_identification_form_and_the_terms_are_answered() -> None:
+    import datetime as dt
+    from dataclasses import replace
+
+    c = replace(_ctx(), today=dt.date(2026, 12, 6))
+    assert decide(_q("dateSignedOn", "Date"), c).value == "12/06/2026"
+    assert decide(_q("disabilityForm", "Language"), c).value == "English"
+    assert decide(_q("employeeId", "Employee ID (if applicable)"), c).outcome is Outcome.BLANK
+    disability = _q(
+        "disabilityStatus",
+        "Please check one of the boxes below:",
+        ("Yes, I have a disability, or have had one", "No, I do not have a disability",
+         "I do not want to answer"),
+    )  # fmt: skip
+    assert decide(disability, c).outcome is Outcome.FILL  # per the profile's answer
+    terms = "I willingly accept the Terms and Conditions for submitting an application."
+    got = decide(_q("acceptTermsAndAgreements", terms, (terms,)), c)
+    assert got.outcome is Outcome.FILL and got.source == "rule:consent-processing"
+
+
+def test_a_veteran_who_is_not_one_picks_i_am_not_a_veteran() -> None:
+    options = (
+        "I identify as one or more of the classifications of protected veterans listed above",
+        "I identify as a veteran, just not a protected veteran",
+        "I am not a veteran",
+        "I do not wish to self-identify",
+    )
+    q = Question(
+        "veteranStatus", "Please indicate whether you identify as a protected veteran.",
+        Kind.ELIGIBILITY, False, ("multi_value_single_select",), options,
+    )  # fmt: skip
+    assert decide(q, _ctx()).values == ("I am not a veteran",)
+
+
+def test_a_clean_run_ends_at_review_filled_and_presses_nothing_after_it() -> None:
+    from app.services.workday_fill import WorkdayFillService
+
+    class Wizard(_Tab):
+        steps = ["My Information", "Review"]
+
+        def next(self) -> bool:
+            self.pressed += 1
+            self.name = "Review"
+            return True
+
+    tab = Wizard([_wd("city", "City")])
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    out = service.run(tab, _ctx())  # type: ignore[arg-type]
+    assert out.steps == ["My Information", "Review"] and out.stopped is None
+    assert out.status.value == "filled" and tab.pressed == 1  # Save and Continue once, never Submit

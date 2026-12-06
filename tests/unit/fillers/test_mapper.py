@@ -1107,3 +1107,12 @@ def test_a_link_the_form_has_no_box_for_goes_under_other_website() -> None:
     # the form has no Portfolio box: it goes under Other
     without = replace(ctx, form_keys=frozenset({"urls[LinkedIn]", "urls[Other]"}))
     assert _fill(other, without) == ("https://ada.example/work", "profile:links.portfolio")
+
+
+def test_the_communities_i_named_are_found_inside_the_options_words() -> None:
+    options = ("Veteran", "Parent", "Refugee or immigrant", "None of the above")
+    q = _q("Which of the following communities do you belong to? Select all that apply.",
+           options=options, types=("multi_value_multi_select",))  # fmt: skip
+    ctx = _ctx(eeo={**ME["eeo"], "communities": ["immigrant"]})
+    assert decide(q, ctx).values == ("Refugee or immigrant",)
+    assert decide(q, _ctx()).outcome is not Outcome.FILL  # none named: nothing ticked

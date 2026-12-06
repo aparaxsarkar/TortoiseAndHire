@@ -230,7 +230,7 @@ _AGREED_TOPICS = re.compile(
     r"acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b|"
     r"record(ed|ing)|transcription|transcribe|notetaker|arbitrat|at will|safe sender|"
     r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
-    r"have read.*export control"
+    r"have read.*export control|terms (and|&) conditions|terms of use"
 )
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
@@ -939,7 +939,8 @@ def _communities(q: Question, c: FillContext, label: str) -> Decision | None:
     named = c.profile.eeo.communities
     if not q.options or not named:
         return None
-    hits = [h for n in named if (h := choose(q.options, [n]))]
+    # (what I named is a word of the option: "immigrant" is in "Refugee or immigrant")
+    hits = [h for n in named if (h := choose(q.options, [n]) or choose_containing(q.options, [n]))]
     return _fill(q, "profile:eeo.communities", *dict.fromkeys(hits)) if hits else None
 
 
@@ -1140,7 +1141,8 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
         return tri(
             e.veteran_status,
             r"identify as one or more|am a (protected )?veteran|^yes",
-            r"not a (protected )?veteran|^no\b",
+            r"^(i am |am )?not a (protected )?veteran|^no\b"
+            r"|^(?!.*identify as a veteran).*not a (protected )?veteran",
             "veteran_status",
         )
     if "disabilit" in label:
@@ -1191,7 +1193,9 @@ def place(profile: Profile) -> str | None:
     return None
 
 
-_ACK_OPTION = re.compile(r"^i (have read|acknowledge|accept|agree|understand|consent)")
+_ACK_OPTION = re.compile(
+    r"^i (willingly |hereby |freely )?(have read|acknowledge|accept|agree|understand|consent)"
+)
 _SELF_ID_KEYS = re.compile(r"^eeo\[")
 _SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
 
@@ -1402,6 +1406,14 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
         if c.resume_path:
             return _fill(q, "resume:chosen", c.resume_path)
         return None
+    if key == "dateSignedOn":  # the date that closes a self-identification form: today
+        return _fill(q, "constant:today", c.today.strftime("%m/%d/%Y"))
+    if key == "disabilityForm":  # the form's language
+        return _fill(q, "constant:english", "English")
+    if key == "employeeId":
+        return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
+    if key == "disabilityStatus":  # (CC-305: the box's own words say nothing of "disability")
+        return _eeo(q, c, "disability status")
     if key == "phone-sms-opt-in":  # texts: no (what I said, 2026-12-03)
         return Decision(q.key, Outcome.BLANK, "-", (), "text messages: left unticked")
     return None

@@ -52,7 +52,8 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   const radios = [...f.querySelectorAll('input[type=radio]')];
   const btn = f.querySelector('button[aria-haspopup=listbox]');
   const search = f.querySelector('input[data-uxi-widget-type=selectinput]');
-  const box = f.querySelector('input[type=checkbox]');
+  const ticks = [...f.querySelectorAll('input[type=checkbox]')];
+  const box = ticks.length === 1 ? ticks[0] : null;
   const area = f.querySelector('textarea');
   const file = f.querySelector('input[type=file]');
   const text = f.querySelector('input[type=text], input:not([type])');
@@ -60,7 +61,14 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
     .map(e => e.innerText.trim().replace(/\\s+/g, ' '));
   let control = 'other', element = '', options = [], value = '';
   const name = r => ((r.labels && r.labels[0]) ? r.labels[0].innerText : r.value).trim();
-  if (radios.length) {
+  const part = k => f.querySelector('[data-automation-id="dateSection' + k + '-input"]');
+  const month = part('Month');
+  if (month) {
+    control = 'date'; element = f.getAttribute('data-automation-id');
+    const v = [part('Month'), part('Day'), part('Year')].map(i => (i ? i.value : ''));
+    const two = x => (x.length === 1 ? '0' + x : x);
+    value = v.every(x => x) ? [two(v[0]), two(v[1]), v[2]].join('/') : '';
+  } else if (radios.length) {
     control = 'radio'; element = radios[0].name || radios[0].id;
     options = radios.map(name); const on = radios.find(r => r.checked); value = on ? name(on) : '';
   } else if (btn) {
@@ -68,6 +76,9 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
     const t = btn.innerText.trim(); value = /^select one$/i.test(t) ? '' : t;
   } else if (search) {
     control = 'search'; element = search.id; value = picked.join('\\n');
+  } else if (ticks.length > 1) {
+    control = 'checks'; element = f.getAttribute('data-automation-id');
+    options = ticks.map(name); value = ticks.filter(t => t.checked).map(name).join('\\n');
   } else if (box) {
     control = 'checkbox'; element = box.id; value = box.checked ? 'true' : 'false';
   } else if (area) {
@@ -171,6 +182,24 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             if found is None:
                 raise LookupError("no such option")
             labels.nth(found).check(force=True)
+        elif item.control == "date":  # MM/DD/YYYY: typed into the month box, it moves on itself
+            month = self._page.locator(
+                f'[data-automation-id="{item.element}"] '
+                '[data-automation-id="dateSectionMonth-input"]'
+            ).first
+            month.focus()  # (the box lies under its display text: focus, not click)
+            self._page.keyboard.type(value.replace("/", ""), delay=60)
+            self._page.keyboard.press("Tab")
+        elif item.control == "checks":
+            wanted = [v for v in value.split("\n") if v.strip()]
+            chosen = {pick_option(list(item.options), [w]) for w in wanted}
+            if None in chosen:
+                raise LookupError("no such option")
+            boxes = self._page.locator(
+                f'[data-automation-id="{item.element}"] input[type=checkbox]'
+            )
+            for i in range(boxes.count()):
+                boxes.nth(i).set_checked(i in chosen, force=True)
         elif item.control == "checkbox":
             self._control(item).set_checked(value.lower() == "true", force=True)
         elif item.control == "dropdown":
@@ -250,7 +279,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     def errors(self) -> list[str]:
         where = (
             '[data-automation-id="errorMessage"], [role="alert"], '
-            '[data-automation-id="errorBanner"]'
+            '[data-automation-id="errorBanner"], [data-automation-id="errorHeading"]'
         )
         texts = self._page.locator(where).all_inner_texts()
         found = [" ".join(t.split()) for t in texts if t.strip()]
