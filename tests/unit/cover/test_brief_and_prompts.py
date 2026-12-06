@@ -329,3 +329,15 @@ def test_the_feedback_names_the_words_the_passage_does_not_have() -> None:
         and "'gadge'" in problem
         and "Use words that are in the quote" in problem
     )
+
+
+def test_on_the_last_try_an_unusable_product_name_is_left_out_too() -> None:
+    quote = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
+    raw = {
+        **GOOD, "family": "tech", "sector": "developer tools", "respect_quote": quote,
+        "product": "The Very Long Product Name Here",
+    }  # fmt: skip
+    slots, problems = check_slots(raw, ATLAS, EXCERPT, "Acme Robotics")
+    assert slots is None and any("at most four words" in p for p in problems)
+    slots, problems = check_slots(raw, ATLAS, EXCERPT, "Acme Robotics", lenient=True)
+    assert problems == [] and slots is not None and slots.product == ""

@@ -312,7 +312,9 @@ _BOARD = re.compile(
 def employer_name(name: str) -> str:
     """The company's name as a letter says it: no "Inc." or "Careers" at the end, no stray
     spaces."""
-    name = _BOARD.sub("", _LEGAL.sub("", " ".join(name.split()))).strip()
+    name = " ".join(name.split())
+    name = re.split(r"\s+[-\u2013\u2014]\s+", name)[0]  # "DMC Engineering - Campus Recruiting"
+    name = _BOARD.sub("", _LEGAL.sub("", name)).strip()
     return _LEGAL.sub("", name).strip()
 
 

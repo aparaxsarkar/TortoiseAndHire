@@ -294,12 +294,17 @@ def check_slots(
         problems.append("sector is a field, not the company's name")
     product_out = ""
     if family is Family.TECH:
+        product_problem = ""
         if len(product.split()) > 4:
-            problems.append("product is a name of at most four words, or empty")
+            product_problem = "product is a name of at most four words, or empty"
         elif product and _squash(product) not in _squash(
             f"{quote} {brief.evidence_text()} {excerpt}"
         ):
-            problems.append("product must appear in the evidence exactly as named")
+            product_problem = "product must appear in the evidence exactly as named"
+        if product_problem and lenient:  # optional too: left out on the last try
+            product = ""
+        elif product_problem:
+            problems.append(product_problem)
         product_out = product
     sector_out = sector.lower()
     if problems:

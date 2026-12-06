@@ -13,6 +13,7 @@ import datetime as dt
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -129,9 +130,13 @@ class RepositoryLedger:
                 raise KeyError((batch_id, custom_id))
 
 
-def caps_from(settings: Settings) -> Caps:
+def caps_from(settings: Settings, now: dt.datetime | None = None) -> Caps:
+    daily = Decimal(str(settings.llm_daily_cap_usd))
+    moment = (now or dt.datetime.now(dt.UTC)).astimezone(ZoneInfo(settings.timezone))
+    if settings.llm_daily_cap_extra_for == moment.date().isoformat():  # today's top-up only
+        daily += Decimal(str(settings.llm_daily_cap_extra_usd))
     return Caps(
-        daily_usd=Decimal(str(settings.llm_daily_cap_usd)),
+        daily_usd=daily,
         monthly_usd=Decimal(str(settings.llm_monthly_cap_usd)),
         timezone=settings.timezone,
     )

@@ -215,6 +215,7 @@ def test_names_are_cleaned_for_a_letter() -> None:
     assert employer_name("Tenstorrent University Jobs") == "Tenstorrent"
     assert employer_name("Acme Careers, Inc.") == "Acme"
     assert employer_name("ATOMS Careers page") == "ATOMS"
+    assert employer_name("DMC Engineering - Campus Recruiting") == "DMC Engineering"
     assert employer_name("Acme Career Site") == "Acme"
     assert employer_name("Jobs") == "Jobs"  # nothing left to strip it to
     assert role_name("Software Engineering Intern (Summer 2027)") == "Software Engineering Intern"

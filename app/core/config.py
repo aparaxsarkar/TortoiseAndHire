@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     # runaway loop; the monthly one is the budget.
     llm_monthly_cap_usd: float = Field(default=50.0, gt=0)
     llm_daily_cap_usd: float = Field(default=5.0, gt=0)
+    # A one-day top-up (decided 2026-12-06: "another $5 for the rest of today"): this much is added
+    # to the daily cap on the calendar day (in `timezone`) named by `llm_daily_cap_extra_for`
+    # ("2026-12-06"), and on no other day - it expires by itself, so nothing is left to undo.
+    llm_daily_cap_extra_usd: float = Field(default=0.0, ge=0, le=100)
+    llm_daily_cap_extra_for: str = ""
     # Auto-submit (roadmap 3.6, ADR-0014 §4-5): at most this many applications a day in total
     # (and three per company, fixed), over the calendar day in `timezone`. Only matters once an
     # ATS has earned auto-submit with its 20 clean runs.

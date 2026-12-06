@@ -144,7 +144,7 @@ def test_deleting_a_job_keeps_what_was_spent(ledger: RepositoryLedger, db_sessio
 
 
 def test_the_client_end_to_end_stops_at_the_cap(session_factory: SessionFactory) -> None:
-    settings = Settings(llm_daily_cap_usd=1000, llm_monthly_cap_usd=1000)
+    settings = Settings(_env_file=None, llm_daily_cap_usd=1000, llm_monthly_cap_usd=1000)
     client = build_llm_client(settings, provider=FakeProvider(), session_factory=session_factory)
     marker = uuid.uuid4().hex
     request = LLMRequest(Purpose.DRAFT, SONNET, "Instructions.", f"posting {marker}", 500)
@@ -153,7 +153,9 @@ def test_the_client_end_to_end_stops_at_the_cap(session_factory: SessionFactory)
     assert client.complete(request).cached
 
     spent_today, _ = client.spent()
-    tight = Settings(llm_daily_cap_usd=float(spent_today) + 0.0001, llm_monthly_cap_usd=1000)
+    tight = Settings(
+        _env_file=None, llm_daily_cap_usd=float(spent_today) + 0.0001, llm_monthly_cap_usd=1000
+    )
     capped = build_llm_client(tight, provider=FakeProvider(), session_factory=session_factory)
     with pytest.raises(SpendCapReached, match="daily"):
         capped.complete(LLMRequest(Purpose.DRAFT, SONNET, "Instructions.", f"other {marker}", 500))
@@ -166,7 +168,9 @@ def test_the_client_end_to_end_stops_at_the_cap(session_factory: SessionFactory)
 
 def test_caps_come_from_settings() -> None:
     caps = caps_from(
-        Settings(llm_daily_cap_usd=5, llm_monthly_cap_usd=50, timezone="America/New_York")
+        Settings(
+            _env_file=None, llm_daily_cap_usd=5, llm_monthly_cap_usd=50, timezone="America/New_York"
+        )
     )
     assert (caps.daily_usd, caps.monthly_usd, caps.timezone) == (
         Decimal(5),
@@ -206,3 +210,20 @@ def test_spend_reads_the_ledger_without_a_key(
         Settings(anthropic_api_key=None), session_factory=session_factory, now=later
     )
     assert (today - today_before, month - month_before) == (Decimal("0.25"), Decimal("0.25"))
+
+
+def test_a_one_day_top_up_raises_the_daily_cap_on_that_day_only() -> None:
+    settings = Settings(
+        _env_file=None,
+        llm_daily_cap_usd=5,
+        llm_daily_cap_extra_usd=4.5,
+        llm_daily_cap_extra_for="2026-12-06",
+        timezone="America/New_York",
+    )
+    noon = dt.datetime(2026, 12, 6, 17, 0, tzinfo=dt.UTC)  # 12:00 in New York
+    assert caps_from(settings, noon).daily_usd == Decimal("9.5")
+    late = dt.datetime(2026, 12, 7, 4, 59, tzinfo=dt.UTC)  # still the 6th at 23:59 in New York
+    assert caps_from(settings, late).daily_usd == Decimal("9.5")
+    next_day = dt.datetime(2026, 12, 7, 5, 1, tzinfo=dt.UTC)  # past midnight there
+    assert caps_from(settings, next_day).daily_usd == Decimal(5)  # gone by itself
+    assert caps_from(Settings(_env_file=None, llm_daily_cap_usd=5), noon).daily_usd == Decimal(5)
