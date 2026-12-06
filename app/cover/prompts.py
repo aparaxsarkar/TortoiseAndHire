@@ -30,13 +30,13 @@ from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
 RESEARCH_VERSION = "2026-12-05.b"
-FILL_VERSION = "2026-12-05.g"
+FILL_VERSION = "2026-12-06.a"
 RESEARCH_TOKENS = 3_000
 FILL_TOKENS = 1_500
 MAX_SEARCHES = 3
 MIN_QUOTE_CHARS = 20
-HOOK_WORDS = 18
-SUPPORT = 0.8  # of the hook's content words, this share must be in its quote
+RESPECT_WORDS = 8
+SUPPORT = 0.8  # of the respect phrase's content words, this share must be in its quote
 
 WEB_SEARCH: Mapping[str, Any] = {
     "type": "web_search_20250305",
@@ -76,14 +76,18 @@ travel, media, home services, education for consumers.
 platforms and labs, data platforms, and large software companies.
 
 The blanks:
-- hook: what the company makes or does for its customers, as a phrase that FOLLOWS its name in a \
-sentence ("designs, builds and operates its own satellite constellations", "is building a \
-marketplace for local home services"). At most 18 words. Plain, no adjectives that sell. Its \
-products or mission, not how it is organised, manufactures or sells. It must say nothing that \
-the passage around your hook_quote does not.
-- hook_source: "research" if hook_quote is from the company facts, "posting" if from the job text.
-- hook_quote: a passage of that source that supports the hook, copied exactly, character for \
-character, at least 20 characters. (For "research", copy from under "the page said".)
+- respect: ONE concrete thing this company has built or done that a person could respect, as a \
+short noun phrase of 1 to 8 words that fills "What the company has done with ___ is the kind of \
+work I want to be part of": "reusable rockets", "its open chip architecture", "payments for \
+small shops". Take it from a passage of the company facts (or the job text). It is a thing, not \
+a verb phrase ("building ...") and not praise. Not what the company does in general, not a \
+slogan, not a superlative, no adjectives that sell. If the sources do not state one clearly, \
+leave respect, respect_source and respect_quote empty: no phrase is better than a vague one.
+- respect_source: "research" if respect_quote is from the company facts, "posting" if from the \
+job text, "none" if respect is empty.
+- respect_quote: a passage of that source that says the thing, copied exactly, character for \
+character, at least 20 characters. (For "research", copy from under "the page said".) Empty if \
+respect is empty.
 - sector (domain only, otherwise empty): the field in one to three lower-case words that fit \
 "Work in ___ is critical": "space", "finance", "health care", "defense". If the job is on an \
 internal team (finance, data, operations), the field is that team's.
@@ -100,17 +104,17 @@ _SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "family": {"type": "string", "enum": [f.value for f in Family]},
-        "hook": {"type": "string"},
-        "hook_source": {"type": "string", "enum": ["research", "posting"]},
-        "hook_quote": {"type": "string"},
+        "respect": {"type": "string"},
+        "respect_source": {"type": "string", "enum": ["research", "posting", "none"]},
+        "respect_quote": {"type": "string"},
         "sector": {"type": "string"},
         "product": {"type": "string"},
     },
     "required": [
         "family",
-        "hook",
-        "hook_source",
-        "hook_quote",
+        "respect",
+        "respect_source",
+        "respect_quote",
         "sector",
         "product",
     ],  # fmt: skip
@@ -208,9 +212,9 @@ def _around(source: str, quote: str, width: int = 400) -> str:
     return source[max(0, at - width) : at + len(quote) + width]
 
 
-def hook_supported(hook: str, quote: str) -> bool:
-    """Does the passage say what the hook says? Most of the hook's content words must be in it."""
-    wanted = _stems(hook)
+def respect_supported(respect: str, quote: str) -> bool:
+    """Does the passage say it? Most of the phrase's content words must be in the passage."""
+    wanted = _stems(respect)
     return not wanted or len(wanted & _stems(quote)) / len(wanted) >= SUPPORT
 
 
@@ -223,19 +227,28 @@ def check_slots(
         family = Family(raw["family"])
     except ValueError:
         return None, ["family must be 'domain' or 'tech'"]
-    hook, quote = raw["hook"].strip().rstrip("."), raw["hook_quote"].strip()
-    source = raw["hook_source"]
-    if not hook or len(hook.split()) > HOOK_WORDS:
-        problems.append(f"hook must be 1 to {HOOK_WORDS} words")
-    elif re.match(rf"(?i){re.escape(employer)}\b", hook) or hook.lower().startswith(("a ", "an ")):
-        problems.append("hook must follow the company's name (a verb phrase), not repeat it")
-    evidence = brief.evidence_text() if source == "research" else excerpt
-    if len(_squash(quote)) < MIN_QUOTE_CHARS or _squash(quote) not in _squash(evidence):
-        problems.append(
-            f"hook_quote must be copied exactly from the {'company facts (under "the page said")' if source == 'research' else 'job text'}, at least {MIN_QUOTE_CHARS} characters"  # noqa: E501
-        )
-    elif not hook_supported(hook, _around(evidence, quote)):
-        problems.append("the hook says more than the passage around hook_quote does: say less")
+    respect, quote = raw["respect"].strip().rstrip("."), raw["respect_quote"].strip()
+    source = raw["respect_source"]
+    if not respect:
+        pass  # none found: the letter names the company without saying anything about it
+    elif len(respect.split()) > RESPECT_WORDS:
+        problems.append(f"respect must be at most {RESPECT_WORDS} words, or empty")
+    elif re.search(rf"(?i)\b{re.escape(employer)}\b", respect):
+        problems.append("respect is a thing the company has done, not its name")
+    elif re.match(r"(?i)[a-z]+ing\b", respect) or respect.lower().startswith(("a ", "an ")):
+        problems.append("respect is a noun phrase like 'reusable rockets', not a verb phrase")
+    elif source not in ("research", "posting"):
+        problems.append("respect_source must be 'research' or 'posting' when respect is given")
+    else:
+        evidence = brief.evidence_text() if source == "research" else excerpt
+        where = 'company facts (under "the page said")' if source == "research" else "job text"
+        if len(_squash(quote)) < MIN_QUOTE_CHARS or _squash(quote) not in _squash(evidence):
+            problems.append(
+                f"respect_quote must be copied exactly from the {where}, "
+                f"at least {MIN_QUOTE_CHARS} characters"
+            )
+        elif not respect_supported(respect, _around(evidence, quote)):
+            problems.append("the respect phrase says more than the passage around its quote does")
     sector, product = raw["sector"].strip(), raw["product"].strip()
     if family is Family.DOMAIN:
         if not 1 <= len(sector.split()) <= 3 or re.search(r"\d", sector):
@@ -248,12 +261,14 @@ def check_slots(
     else:
         if len(product.split()) > 4:
             problems.append("product is a name of at most four words, or empty")
-        elif product and _squash(product) not in _squash(f"{quote} {evidence}"):
+        elif product and _squash(product) not in _squash(
+            f"{quote} {brief.evidence_text()} {excerpt}"
+        ):
             problems.append("product must appear in the evidence exactly as named")
         sector_out, product_out = "", product
     if problems:
         return None, problems
-    return Slots(family, hook, sector_out, product_out), []
+    return Slots(family, respect, sector_out, product_out), []
 
 
 # --- the tools to name: what the resume and the job text share ---------------------------------

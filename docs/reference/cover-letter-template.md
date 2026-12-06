@@ -23,7 +23,7 @@ fills a few short blanks, and code checks each before the letter is assembled:
 | blank | what it is | how it is checked |
 |---|---|---|
 | `family` | `domain` (a field where mistakes are costly: space, finance, energy, health, defense ...), `everyday` (things people use daily: consumer products, retail, food, travel) or `tech` (technology is the product) | must be one of the three |
-| `hook` | what the company makes or does, as a phrase after its name ("designs, builds and operates satellite constellations") | at most 18 words; its quote must be **really in** a cited company page or the job text; the passage around the quote must contain most of its content words |
+| `respect` | **one concrete thing the company has done**, as a short noun phrase ("reusable rockets"), or empty when the sources say nothing clear. The letter never says what the company *does*: the reader works there | at most 8 words, a noun phrase (not "building ..."), not the company's name; its quote must be **really in** a cited company page or the job text; the passage around the quote must contain most of its content words |
 | `sector` | the field, 1-3 words ("space", "finance"); `domain` only | short, not the company's name |
 | `product` | a named product or platform (`tech` only) | at most 4 words; must appear in the evidence |
 | tools | the tools both the resume and the job text name | **chosen by code**, never by the model |
@@ -41,52 +41,56 @@ past_sectors:                   # fields already worked in: the letter says so i
   - {name: energy, pattern: '\b(energy|oil|gas|power)\b', where: at Initech}
   - {name: education, pattern: '\b(educat\w+|school\w*)\b', where: as a lecturer at Springfield College,
      matters: "Work in {sector} is crucial, and it has to be done well."}  # its own line; default: "... is critical ..."
+stress_sectors: '\b(financ\w*|fintech|bank\w*|payments?|insurance|trading|risk|security)\b'
+respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
+named_line: "I would like to do that work at {employer}."   # used when there is no respect phrase
+stress_line: "I love stress testing ideas and working on things that actually matter, so I feel I would have a knack for this work."
+plain_line: "I love working on things that actually matter, and this is one of them."
 domain_new:                     # a field where mistakes are costly, not yet worked in
   - >-
-    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge, which happens to be {sector}. Work in {sector} is critical, and it has to be
-    done right the first time. I love working on things that actually matter, and this is one of them.
-domain_same:                    # one already worked in ({past}, {where})
+    {respect_line} Work in {sector} is critical, and it has to be done right the first time.
+    {personal} {named}       # {personal}: stress_line in the stress_sectors, else plain_line
+domain_same:                    # one already worked in ({past}, {where}, {matters})
   - >-
-    {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    {matters} I love working on things that actually matter, and this is one of them.
+    {respect_line} I have already worked in {past}, {where}, and I want to keep working in it.
+    {matters} {personal} {named}
 everyday:                       # things people use every day
   - >-
-    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge. I love working on things that people actually use, and this is one of them.
+    {respect_line} I love working on things that people actually use, and this is one of them.
+    {named}
 tech:                           # a technology company ({where_tech}: the product, else the company)
   - >-
-    {employer} {hook}. My internships and hackathons have been the applied work, in energy, in
-    education and in care. Now I want to work on the technology itself, and {where_tech} is where
-    I would like to do that.
+    {respect_line} My internships and hackathons have been the applied work, in energy and in
+    education. Now I want to work on the technology itself, and {where_tech} is where I would like
+    to do that.
 fit:                            # paragraph 2, by kind of role
   sde: [ "At Initech I built a Java API that made report retrieval five times faster ...{skills_sentence}" ]
   ml:  [ "At Fixture Labs I worked on parameter-efficient fine-tuning ...{skills_sentence}" ]
 skills:                         # named only when the resume and the job text share tools
   - " I have worked extensively with {skills}, so I can take ownership of projects quickly."
 close:
-  - "Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role."
+  - "Thank you for your time. I hope to hear from you soon, and I would be glad to discuss the {role} role at {employer} further."
 ```
 
-Each list takes several variants (so different companies do not all read the same); a job always
-gets the same one. The letterhead (name, contact line, date), the "Re:" line and the sign-off are
+Each list may take several variants (a job always gets the same one); the applicant keeps one of
+each, because two letters from the same person should read like it. The letterhead (name, contact line, date), the "Re:" line and the sign-off are
 added by code from the profile.
 
 ## An example letter (fictional)
 
 > Dear Muon Space Hiring Team,
 >
-> Muon Space designs, builds, and operates satellite constellations. I have already worked in energy
-> and in education, and I am looking for my next challenge, which happens to be space. Work in
+> What Muon Space has done with reusable rockets is the kind of work I want to be part of. Work in
 > space is critical, and it has to be done right the first time. I love working on things that
 > actually matter, and this is one of them.
 >
 > At Initech I built a Java API that made report retrieval five times faster, and my entry in the
-> company hackathon won third place. Since then I have won two more hackathons, so I know how to
-> work in a team and ship something that runs by the deadline. I have worked
+> company hackathon won third place. Since then I have won two more hackathons, which taught me to
+> work in a team and ship something that works under pressure and tight time constraints. I have worked
 > extensively with Python, TypeScript and PostgreSQL, so I can take ownership of projects quickly.
 >
-> Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the role.
+> Thank you for your time. I hope to hear from you soon, and I would be glad to discuss the
+> Software Engineer I role at Muon Space further.
 
 ## What keeps it from sounding machine-made
 
@@ -101,11 +105,12 @@ fails is kept as `review` and **never sent**.
 
 ## What keeps it true
 
-The only claims about the company are the `hook` (and `product`), and they must be backed by a
+The only claims about the company are the `respect` phrase (and `product`), and they must be backed by a
 passage of a cited https page - or of the job text - that code finds. The claims about the applicant
 are in the fixed sentences, which the applicant wrote and approved. The sentence about the
 field ("Work in {sector} is critical ...") is fixed text with only the sector filled in. One web search call per company (cheap model, at most three
-searches), kept 30 days; a company nothing was found about gets its hook from the job text.
+searches), kept 30 days; a company nothing was found about gets its phrase from the job text, or none: then one fixed
+sentence only names it ("I would like to do that work at Acme").
 
 ## Cost
 

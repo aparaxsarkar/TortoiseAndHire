@@ -1,8 +1,8 @@
 """The cover letter as a letter with blanks (roadmap 3.9).
 
 Most of every letter is written once by the applicant, in their own words: the model never
-writes a sentence of it. It fills a few short blanks - the sector, what the company does, a
-product name - and code checks each one
+writes a sentence of it. It fills a few short blanks - the sector, one concrete thing the company
+has done that is worth respecting (optional), a product name - and code checks each one
 (`prompts.check_slots`). Which projects to mention is decided by the kind of role (the resume the
 job gets), and the tools to name by what the resume and the job text share.
 
@@ -63,7 +63,7 @@ class Slots:
     """The blanks, as the model filled them (and code checked them)."""
 
     family: Family
-    hook: str  # what the company does, after its name: "designs and builds satellites"
+    respect: str = ""  # one thing the company has done ("reusable rockets"); empty: none found
     sector: str = ""  # domain: "space", "finance"
     product: str = ""  # tech: the company's named product or platform, if there is one
     skills: tuple[str, ...] = ()  # tools in both the resume and the job text (chosen by code)
@@ -94,11 +94,19 @@ class TemplateSet:
     fit: Mapping[Track, tuple[str, ...]]  # paragraph 2, by kind of role
     skills: tuple[str, ...]  # the sentence naming the shared tools
     close: tuple[str, ...]
+    # the pieces the first paragraph is built from (see `compose`)
+    # "What {employer} has done with {respect} is ..." (said only when there is a respect)
+    respect_line: str = ""
+    named_line: str = ""  # names the employer when there is no respect line
+    stress_line: str = ""  # why the applicant fits a field that is about testing ideas
+    plain_line: str = ""  # ... and any other field
+    stress: re.Pattern[str] | None = None  # the sectors where `stress_line` fits
 
     @property
     def voice(self) -> str:
         """All of the applicant's own sentences: a word in them is theirs, not a stock word."""
         parts = [*self.domain_new, *self.domain_same, *self.everyday, *self.tech, *self.skills]
+        parts += [self.respect_line, self.named_line, self.stress_line, self.plain_line]
         parts += [*self.close, *(p.matters for p in self.past)]
         parts += [text for texts in self.fit.values() for text in texts]
         return "\n".join(parts)
@@ -110,19 +118,21 @@ class TemplateError(ValueError):
 
 # the blanks each kind of sentence may use
 _ALLOWED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"employer", "hook", "sector"}),
-    "domain_same": frozenset({"employer", "hook", "sector", "past", "where", "matters"}),
-    "everyday": frozenset({"employer", "hook"}),
-    "tech": frozenset({"employer", "hook", "where_tech"}),
+    "domain_new": frozenset({"employer", "respect_line", "named", "personal", "sector"}),
+    "domain_same": frozenset(
+        {"employer", "respect_line", "named", "personal", "sector", "past", "where", "matters"}
+    ),
+    "everyday": frozenset({"employer", "respect_line", "named"}),
+    "tech": frozenset({"employer", "respect_line", "where_tech"}),
     "fit": frozenset({"skills_sentence"}),
     "skills": frozenset({"skills", "are", "stack"}),
-    "close": frozenset({"employer"}),
+    "close": frozenset({"employer", "role"}),
 }
 _REQUIRED: dict[str, frozenset[str]] = {
-    "domain_new": frozenset({"hook", "sector"}),
-    "domain_same": frozenset({"hook", "past"}),
-    "everyday": frozenset({"hook"}),
-    "tech": frozenset({"hook"}),
+    "domain_new": frozenset({"respect_line", "named", "sector"}),
+    "domain_same": frozenset({"respect_line", "named", "past"}),
+    "everyday": frozenset({"respect_line", "named"}),
+    "tech": frozenset({"respect_line"}),
     "fit": frozenset({"skills_sentence"}),
     "skills": frozenset({"skills"}),
     "close": frozenset(),
@@ -151,6 +161,22 @@ def _variants(data: Mapping[str, Any], section: str, where: str) -> tuple[str, .
     return tuple(" ".join(text.split()) for text in raw)
 
 
+def _line(data: Mapping[str, Any], key: str, allowed: set[str], required: set[str]) -> str:
+    """One sentence of the file (not a list), with the blanks it may and must have."""
+    raw = data.get(key)
+    if not isinstance(raw, str) or not raw.strip():
+        raise TemplateError(f"{key}: needs a sentence")
+    names = {name for _, name, _, _ in string.Formatter().parse(raw) if name}
+    if names - allowed:
+        raise TemplateError(
+            f"{key}: unknown blank {{{sorted(names - allowed)[0]}}} "
+            f"(allowed: {', '.join(sorted(allowed)) or 'none'})"
+        )
+    if required - names:
+        raise TemplateError(f"{key}: needs {{{sorted(required - names)[0]}}}")
+    return " ".join(raw.split())
+
+
 def parse_templates(data: object) -> TemplateSet:
     if not isinstance(data, dict):
         raise TemplateError("the file must be a YAML mapping")
@@ -171,6 +197,12 @@ def parse_templates(data: object) -> TemplateSet:
         name: _variants(data, name, name)
         for name in ("domain_new", "domain_same", "everyday", "tech", "skills", "close")
     }
+    try:
+        stress = (
+            re.compile(str(data["stress_sectors"]), re.I) if data.get("stress_sectors") else None
+        )
+    except re.error as exc:
+        raise TemplateError(f"stress_sectors: not a valid pattern ({exc})") from exc
     tracks = {}
     for track in Track:
         raw = fit.get(track.value)
@@ -185,6 +217,11 @@ def parse_templates(data: object) -> TemplateSet:
         fit=tracks,
         skills=sections["skills"],
         close=sections["close"],
+        respect_line=_line(data, "respect_line", {"employer", "respect"}, {"employer", "respect"}),
+        named_line=_line(data, "named_line", {"employer"}, {"employer"}),
+        stress_line=_line(data, "stress_line", {"sector"}, set()),
+        plain_line=_line(data, "plain_line", {"sector"}, set()),
+        stress=stress,
     )
 
 
@@ -212,49 +249,37 @@ past_sectors:
   - {name: education, pattern: '\\b(educat\\w+|edtech|school\\w*|teaching|universit\\w+)\\b',
      where: as a lecturer at Springfield College,
      matters: "Work in {sector} is crucial, and it has to be done well."}
+stress_sectors: '\\b(financ\\w*|fintech|bank\\w*|payments?|insurance|trading|risk|security)\\b'
+respect_line: "What {employer} has done with {respect} is the kind of work I want to be part of."
+named_line: "I would like to do that work at {employer}."
+stress_line: >-
+  I love stress testing ideas and working on things that actually matter, so I feel I would have
+  a knack for this work.
+plain_line: "I love working on things that actually matter, and this is one of them."
 domain_new:
   - >-
-    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge, which happens to be {sector}. Work in {sector} is critical, and it has to be
-    done right the first time. I love working on things that actually matter, and this is one of
-    them.
-  - >-
-    Work in {sector} is critical, and it has to be done right the first time. I love working on
-    things that actually matter, and this is one of them. {employer} {hook}, and after energy and
-    education it is the next challenge I want.
+    {respect_line} Work in {sector} is critical, and it has to be done right the first time.
+    {personal} {named}
 domain_same:
   - >-
-    {employer} {hook}. I have already worked in {past}, {where}, and I want to keep working in it.
-    {matters} I love working on things that actually matter, and this is one of them.
-  - >-
-    {matters} I have already worked in {past}, {where}, and I love working on things that
-    actually matter. {employer} {hook}, and I would like to be part of that.
+    {respect_line} I have already worked in {past}, {where}, and I want to keep working in it.
+    {matters} {personal} {named}
 everyday:
   - >-
-    {employer} {hook}. I have already worked in energy and in education, and I am looking for my
-    next challenge. I love working on things that people actually use, and this is one of them.
-  - >-
-    I love working on things that people actually use. I have already worked in energy and in
-    education, and {employer} {hook}, which makes it the next challenge I want.
+    {respect_line} I love working on things that people actually use, and this is one of them.
+    {named}
 tech:
   - >-
-    {employer} {hook}. My internships and hackathons have been the applied work, in energy, in
-    education and in care. Now I want to work on the technology itself, and {where_tech} is where
-    I would like to do that.
-  - >-
-    I have spent my internships and hackathons using technology to solve other people's problems,
-    in energy, in education and in care. {employer} {hook}, and that is the technology I want to
-    work on directly.
+    {respect_line} My internships and hackathons have been the applied work, in energy and in
+    education. Now I want to work on the technology itself, and {where_tech} is where I would like
+    to do that.
 fit:
   sde:
     - >-
       At Initech I built a Java API that made report retrieval five times faster, and my entry in
-      the company hackathon won third place. Since then I have won two more hackathons, so I know
-      how to work in a team and ship something that runs by the deadline.{skills_sentence}
-    - >-
-      Three hackathon wins taught me to work in a team and to ship something that works by the
-      deadline. At Initech I also built a Java API that made report retrieval five times
-      faster.{skills_sentence}
+      the company hackathon won third place. Since then I have won two more hackathons, which taught
+      me to work in a team and ship something that works under pressure and tight time
+      constraints.{skills_sentence}
   ml:
     - >-
       At Fixture Labs I worked on parameter-efficient fine-tuning of language models. I was able
@@ -262,21 +287,13 @@ fit:
       the accuracy using LoRA with 90 times fewer parameters. I have also won three hackathons,
       building in teams against a deadline, which taught me to ship something that works under
       pressure and tight time constraints.{skills_sentence}
-    - >-
-      I have won three hackathons, each one a team building against a deadline. At Fixture Labs I
-      then worked on fine-tuning language models efficiently. I was able to cut the training time
-      of models by 40 percent using adapters, and to retain 96 percent of the accuracy using LoRA
-      with 90 times fewer parameters.{skills_sentence}
 skills:
   - I have worked extensively with {skills}, so I can take ownership of projects quickly.
   - I have worked extensively with {skills}, and I can take ownership of projects quickly.
 close:
   - >-
-    Thank you for your time. I hope to hear from you soon, and I would be glad to talk about the
-    role.
-  - >-
-    Thank you for reading. I hope to hear back from you soon, and I would be glad to talk about
-    the role at {employer}.
+    Thank you for your time. I hope to hear from you soon, and I would be glad to discuss the
+    {role} role at {employer} further.
 """
 
 EXAMPLE: TemplateSet = parse_templates(yaml.safe_load(EXAMPLE_YAML))
@@ -295,8 +312,27 @@ def employer_name(name: str) -> str:
     return _LEGAL.sub("", name).strip()
 
 
+# words that make the part of a title before a colon a job, not an employer
+JOB_WORDS = re.compile(
+    r"engineer|intern|developer|scientist|manager|analyst|researcher|designer|architect|"
+    r"associate|specialist|program|co-op|fellow|student",
+    re.IGNORECASE,
+)
+
+
+def employer_in_title(title: str) -> str:
+    """A posting under a program or a staffing page names its employer before a colon:
+    "ProFound Therapeutics: AI/ML Engineering" - that employer, or "" when there is none."""
+    head, colon, _ = title.partition(":")
+    head = head.strip()
+    return head if colon and 3 <= len(head) <= 60 and not JOB_WORDS.search(head) else ""
+
+
 def role_name(title: str) -> str:
-    """The role as a letter says it: no season or year in brackets, nothing after a long dash."""
+    """The role as a letter says it: no employer before a colon, no season or year in brackets,
+    nothing after a long dash."""
+    if employer_in_title(title):
+        title = title.partition(":")[2].strip() or title
     short = re.sub(r"\s*\([^)]*\)", "", title)
     short = re.split(r"\s+[-–—]\s+", short)[0]
     return " ".join(short.split()).strip(" ,-") or title
@@ -315,12 +351,21 @@ def _list(items: tuple[str, ...]) -> str:
 
 
 def compose(
-    slots: Slots, templates: TemplateSet, *, employer: str, track: Track, seed: int
+    slots: Slots, templates: TemplateSet, *, employer: str, role: str, track: Track, seed: int
 ) -> Letter:
     """The finished greeting and three paragraphs: the fixed sentences with the blanks filled."""
     employer = employer_name(employer)
     sector = slots.sector.strip().lower()
     where_tech = slots.product.strip() or employer
+    respect = slots.respect.strip().rstrip(".")
+    # one thing the company has done, said with respect - or, when the research found nothing
+    # concrete, a sentence that only names the company (never a description of what it does)
+    respect_line = (
+        templates.respect_line.format(employer=employer, respect=respect) if respect else ""
+    )
+    named = "" if respect else templates.named_line.format(employer=employer)
+    stress = templates.stress is not None and templates.stress.search(sector)
+    personal = (templates.stress_line if stress else templates.plain_line).format(sector=sector)
     past: PastSector | None = None
     if slots.family is Family.DOMAIN:
         past = past_sector(sector, templates)
@@ -331,7 +376,9 @@ def compose(
         variants = templates.tech
     p1 = variants[seed % len(variants)].format(
         employer=employer,
-        hook=slots.hook.strip().rstrip("."),
+        respect_line=respect_line,
+        named=named,
+        personal=personal,
         sector=sector,
         past=past.name if past else "",
         where=past.where if past else "",
@@ -352,7 +399,7 @@ def compose(
         )
     fit = templates.fit[track]
     p2 = fit[seed % len(fit)].format(skills_sentence=skills)
-    p3 = templates.close[seed % len(templates.close)].format(employer=employer)
+    p3 = templates.close[seed % len(templates.close)].format(employer=employer, role=role)
     return Letter(
         f"Dear {employer} Hiring Team,",
         (" ".join(p1.split()), " ".join(p2.split()), " ".join(p3.split())),

@@ -23,7 +23,6 @@ them on the laptop. The AI spend stops at the client's own daily and monthly cap
 from __future__ import annotations
 
 import datetime as dt
-import re
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
@@ -45,7 +44,14 @@ from app.cover.prompts import (
     research_request,
 )
 from app.cover.style import lint
-from app.cover.templates import TemplateSet, compose, employer_name, role_name, track_for
+from app.cover.templates import (
+    TemplateSet,
+    compose,
+    employer_in_title,
+    employer_name,
+    role_name,
+    track_for,
+)
 from app.db.repositories.cover import CoverRepository
 from app.db.repositories.drafts import DraftRepository, DraftWork
 from app.db.session import session_scope
@@ -62,11 +68,6 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 MAX_ROUNDS = 3  # the blanks are asked for, and up to twice more with what was wrong
 BRIEF_DAYS = 30  # a company's facts are looked up again after this
 THIN_DAYS = 7  # ... and a company nothing was found about, sooner
-_JOB_WORDS = re.compile(
-    r"engineer|intern|developer|scientist|manager|analyst|researcher|designer|architect|"
-    r"associate|specialist|program|co-op|fellow|student",
-    re.IGNORECASE,
-)
 
 
 @dataclass
@@ -89,10 +90,8 @@ class CoverReport:
 def _aliases(title: str) -> tuple[str, ...]:
     """A posting under a program or a staffing page names its employer in the title: "ProFound
     Therapeutics: AI/ML Engineering - ..." - the letter names that one."""
-    head, colon, _ = title.partition(":")
-    head = head.strip()
-    ok = colon and 3 <= len(head) <= 60 and not _JOB_WORDS.search(head)
-    return (head,) if ok else ()
+    head = employer_in_title(title)
+    return (head,) if head else ()
 
 
 def has_cover_letter_box(work: DraftWork) -> bool:
@@ -114,6 +113,7 @@ def build_header(profile: Profile, company: str, role: str, today: dt.date) -> H
             place,
             _short(links.linkedin) if links.linkedin else "",
             _short(links.github) if links.github else "",
+            _short(links.portfolio) if links.portfolio else "",
         )
         if x
     )
@@ -213,7 +213,8 @@ class CoverLetterService:
             work, excerpt, brief, key, common_skills(resume.text, excerpt)
         )
         report.cost_usd += cost
-        used = [i for i, f in enumerate(brief.facts) if slots.get("hook_quote", "") in f.evidence]
+        quote = slots.get("respect_quote", "")
+        used = [i for i, f in enumerate(brief.facts) if quote and quote in f.evidence]
         with self._session_factory() as session:
             CoverRepository(session).store_letter(
                 work.job_id,
@@ -292,6 +293,7 @@ class CoverLetterService:
                     replace(slots, skills=skills),
                     self._templates,
                     employer=employer,
+                    role=role_name(work.title),
                     track=track,
                     seed=seed,
                 )

@@ -5,11 +5,13 @@ Every company is made up."""
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
+from app.cover.letter import Letter
 from app.cover.style import lint
 from app.cover.templates import (
     EXAMPLE,
@@ -28,73 +30,95 @@ from app.cover.templates import (
     track_for,
 )
 
-HOOK = "designs, builds and operates its own satellite constellations"
+RESPECT = "reusable rockets"
+ROLE = "Software Engineer I"
 
 
-def _domain(sector: str = "space", skills: tuple[str, ...] = ("Python", "Docker")) -> Slots:
-    return Slots(Family.DOMAIN, HOOK, sector, skills=skills)
+def _letter(
+    slots: Slots, *, employer: str = "Muon Space", track: Track = Track.SDE, seed: int = 0
+) -> Letter:
+    return compose(slots, EXAMPLE, employer=employer, role=ROLE, track=track, seed=seed)
 
 
-def test_a_domain_letter_tells_the_story_of_moving_into_the_field() -> None:
-    letter = compose(_domain(), EXAMPLE, employer="Muon Space", track=Track.SDE, seed=0)
+def _domain(
+    sector: str = "space", respect: str = RESPECT, skills: tuple[str, ...] = ("Python", "Docker")
+) -> Slots:
+    return Slots(Family.DOMAIN, respect, sector, skills=skills)
+
+
+def test_a_domain_letter_opens_with_something_the_company_did_not_what_it_does() -> None:
+    letter = _letter(_domain())
     assert letter.salutation == "Dear Muon Space Hiring Team,"
     p1, p2, p3 = letter.paragraphs
-    assert p1.startswith(
-        "Muon Space designs, builds and operates its own satellite constellations."
-    )
-    assert "worked in energy and in education" in p1 and "which happens to be space" in p1
+    assert p1.startswith("What Muon Space has done with reusable rockets is the kind of work")
     assert "Work in space is critical, and it has to be done right the first time." in p1
     assert p1.endswith("I love working on things that actually matter, and this is one of them.")
-    assert "satellite" not in p1.split("constellations.")[-1]  # nothing more about the field
-    assert "Initech" in p2
+    assert "worked in energy" not in p1 and "next challenge" not in p1  # no abrupt move
+    assert "Initech" in p2 and "which taught me to work in a team" in p2
+    assert "under pressure and tight time constraints" in p2
     assert "I have worked extensively with Python and Docker" in p2
-    assert "take ownership of projects quickly" in p2 and "required for this role" not in p2
-    assert p3.startswith("Thank you for your time. I hope to hear from you soon")
+    assert p3 == (
+        "Thank you for your time. I hope to hear from you soon, and I would be glad to discuss "
+        "the Software Engineer I role at Muon Space further."
+    )
 
 
-def test_a_field_the_applicant_has_worked_in_is_not_a_new_challenge() -> None:
-    energy = compose(_domain("oil and gas"), EXAMPLE, employer="Gridwell", track=Track.SDE, seed=0)
-    assert (
-        "I have already worked in energy, at Initech, and I want to keep working in it"
-        in (energy.paragraphs[0])
-    )
-    assert "my next challenge" not in energy.paragraphs[0]
-    school = compose(_domain("education"), EXAMPLE, employer="Tutorly", track=Track.SDE, seed=0)
-    assert (
-        "I have already worked in education, as a lecturer at Springfield College"
-        in school.paragraphs[0]
-    )
-    assert "Work in education is crucial, and it has to be done well." in school.paragraphs[0]
-    assert "critical" not in school.paragraphs[0]  # education is crucial, not critical
+def test_a_company_nothing_concrete_was_found_about_is_only_named() -> None:
+    p1 = _letter(_domain(respect="")).paragraphs[0]
+    assert p1.startswith("Work in space is critical")
+    assert p1.endswith("I would like to do that work at Muon Space.")  # named, not described
+    assert "What Muon Space has done" not in p1
+
+
+def test_stress_testing_is_said_only_where_it_fits() -> None:
+    finance = _letter(_domain("finance")).paragraphs[0]
+    assert "I love stress testing ideas" in finance and "knack for this work" in finance
+    for sector in ("space", "health care", "energy", "logistics"):
+        assert "stress testing" not in _letter(_domain(sector)).paragraphs[0], sector
+    assert "stress testing" in _letter(_domain("cyber security")).paragraphs[0]
+
+
+def test_a_field_the_applicant_has_worked_in_says_so_instead_of_a_new_challenge() -> None:
+    energy = _letter(_domain("oil and gas"), employer="Gridwell").paragraphs[0]
+    kept = "I have already worked in energy, at Initech, and I want to keep working in it"
+    assert kept in energy
+    assert "Work in oil and gas is critical" in energy
+    school = _letter(_domain("education"), employer="Tutorly").paragraphs[0]
+    worked = "I have already worked in education, as a lecturer at Springfield College"
+    assert worked in school
+    assert "Work in education is crucial, and it has to be done well." in school
+    assert "critical" not in school  # education is crucial, not critical
     assert past_sector("space", EXAMPLE) is None and past_sector("finance", EXAMPLE) is None
     assert past_sector("renewable energy", EXAMPLE) is not None
 
 
 def test_a_company_whose_work_is_not_critical_gets_the_things_people_use_line() -> None:
-    slots = Slots(Family.EVERYDAY, "makes vacuum cleaners and kitchen appliances")
-    letter = compose(slots, EXAMPLE, employer="Homeware Inc.", track=Track.SDE, seed=0)
-    p1 = letter.paragraphs[0]
-    assert p1.startswith("Homeware makes vacuum cleaners and kitchen appliances.")
+    slots = Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances")
+    p1 = _letter(slots, employer="Homeware Inc.").paragraphs[0]
+    assert p1.startswith("What Homeware has done with vacuum cleaners and kitchen appliances")
     assert "I love working on things that people actually use" in p1
-    assert "critical" not in p1 and "next challenge" in p1  # no claim that it is critical
+    assert "critical" not in p1 and "stress testing" not in p1
+    assert (
+        "I would like to do that work at Homeware"
+        in _letter(Slots(Family.EVERYDAY), employer="Homeware Inc.").paragraphs[0]
+    )
 
 
 def test_a_technology_company_gets_the_applied_work_to_the_technology_story() -> None:
-    slots = Slots(Family.TECH, "builds a cloud database", product="Atlas")
-    letter = compose(slots, EXAMPLE, employer="DataCo, Inc.", track=Track.SDE, seed=0)
+    slots = Slots(Family.TECH, "its open chip architecture", product="Atlas")
+    letter = _letter(slots, employer="DataCo, Inc.")
     assert letter.salutation == "Dear DataCo Hiring Team,"  # no "Inc."
     p1 = letter.paragraphs[0]
-    assert "DataCo builds a cloud database." in p1 and "work on the technology itself" in p1
-    assert "Atlas is where I would like to do that" in p1
-    plain = compose(
-        Slots(Family.TECH, "builds tools"), EXAMPLE, employer="Toolco", track=Track.SDE, seed=0
-    )
-    assert "Toolco is where I would like to do that" in plain.paragraphs[0]  # no product named
+    assert p1.startswith("What DataCo has done with its open chip architecture")
+    assert "work on the technology itself" in p1 and "Atlas is where I would like to do that" in p1
+    plain = _letter(Slots(Family.TECH), employer="Toolco").paragraphs[0]
+    assert plain.startswith("My internships and hackathons")  # nothing said about the company
+    assert "Toolco is where I would like to do that" in plain  # no product named: the company
 
 
 def test_the_project_follows_the_kind_of_role() -> None:
-    sde = compose(_domain(), EXAMPLE, employer="Acme", track=Track.SDE, seed=0).paragraphs[1]
-    ml = compose(_domain(), EXAMPLE, employer="Acme", track=Track.ML, seed=0).paragraphs[1]
+    sde = _letter(_domain(), employer="Acme").paragraphs[1]
+    ml = _letter(_domain(), employer="Acme", track=Track.ML).paragraphs[1]
     assert "Initech" in sde and "Fixture Labs" not in sde
     assert "Fixture Labs" in ml and "LoRA" in ml and "Initech" not in ml
     assert "autograding" not in sde + ml  # not the grading pipeline
@@ -103,42 +127,31 @@ def test_the_project_follows_the_kind_of_role() -> None:
 
 
 def test_the_tools_are_named_only_when_there_are_some() -> None:
-    none = compose(_domain(skills=()), EXAMPLE, employer="Acme", track=Track.SDE, seed=0)
+    none = _letter(_domain(skills=()), employer="Acme")
     assert "worked extensively" not in none.paragraphs[1]
-    three = compose(
-        _domain(skills=("Python", "Go", "Rust", "Docker")),
-        EXAMPLE,
-        employer="A",
-        track=Track.SDE,
-        seed=0,
-    )
+    four = _domain(skills=("Python", "Go", "Rust", "Docker"))
+    three = _letter(four, employer="A")
     assert "worked extensively with Python, Go and Rust" in three.paragraphs[1]  # three at most
-    one = compose(_domain(skills=("Java",)), EXAMPLE, employer="A", track=Track.SDE, seed=0)
+    one = _letter(_domain(skills=("Java",)), employer="A")
     assert "worked extensively with Java," in one.paragraphs[1]
-    other = compose(_domain(), EXAMPLE, employer="A", track=Track.SDE, seed=1)
-    assert "with Python and Docker, and I can take ownership" in other.paragraphs[1]
+    assert "required for this role" not in three.paragraphs[1] + one.paragraphs[1]
 
 
-def test_a_job_always_gets_the_same_variant_and_other_jobs_can_differ() -> None:
-    again = [
-        compose(_domain(), EXAMPLE, employer="Acme", track=Track.SDE, seed=4) for _ in range(2)
-    ]
+def test_a_job_always_gets_the_same_letter() -> None:
+    again = [_letter(_domain(), employer="Acme", seed=4) for _ in range(2)]
     assert again[0] == again[1]
-    seen = {
-        compose(_domain(), EXAMPLE, employer="Acme", track=Track.SDE, seed=s).body for s in range(6)
-    }
-    assert len(seen) > 1
 
 
 def _slots(family: Family) -> Slots:
     if family is Family.DOMAIN:
-        return Slots(family, HOOK, "space", skills=("Python",))
-    return Slots(family, HOOK, product="Atlas", skills=("Python",))
+        return Slots(family, RESPECT, "space", skills=("Python",))
+    return Slots(family, RESPECT, product="Atlas", skills=("Python",))
 
 
 def test_no_blank_is_left_unfilled() -> None:
-    for family, track, seed in itertools.product(Family, Track, range(4)):
-        text = compose(_slots(family), EXAMPLE, employer="Acme", track=track, seed=seed).body
+    for family, track, seed, respect in itertools.product(Family, Track, range(4), (RESPECT, "")):
+        slots = replace(_slots(family), respect=respect)
+        text = _letter(slots, employer="Acme", track=track, seed=seed).body
         assert "{" not in text and "}" not in text and "  " not in text
 
 
@@ -158,10 +171,11 @@ TYPICAL = [
     _domain("finance", skills=()),
     _domain("oil and gas"),
     _domain("education", skills=("Java",)),
-    Slots(Family.TECH, "builds a cloud database used by developers", product="Atlas",
-          skills=("Go", "Python")),
-    Slots(Family.TECH, "builds developer tools"),
-    Slots(Family.EVERYDAY, "makes vacuum cleaners and kitchen appliances", skills=("Python",)),
+    _domain("space", respect=""),
+    Slots(Family.TECH, "its cloud database", product="Atlas", skills=("Go", "Python")),
+    Slots(Family.TECH),
+    Slots(Family.EVERYDAY, "vacuum cleaners and kitchen appliances", skills=("Python",)),
+    Slots(Family.EVERYDAY),
 ]  # fmt: skip
 
 
@@ -171,14 +185,14 @@ TYPICAL = [
 def test_every_variant_passes_the_wording_check_for_typical_blanks(
     slots: Slots, seed: int, track: Track
 ) -> None:
-    letter = compose(slots, EXAMPLE, employer="Muon Space", track=track, seed=seed)
+    letter = _letter(slots, track=track, seed=seed)
     assert lint(letter, company="Muon Space", templated=True, voice=EXAMPLE.voice) == [], (
         letter.body
     )
 
 
-def test_every_sentence_of_every_variant_exists_for_both_tracks() -> None:
-    assert len(EXAMPLE.fit[Track.SDE]) == len(EXAMPLE.fit[Track.ML]) >= 2
+def test_every_kind_of_role_has_a_paragraph() -> None:
+    assert len(EXAMPLE.fit[Track.SDE]) >= 1 and len(EXAMPLE.fit[Track.ML]) >= 1
 
 
 def test_names_are_cleaned_for_a_letter() -> None:
@@ -191,6 +205,9 @@ def test_names_are_cleaned_for_a_letter() -> None:
     assert role_name("Software Engineering Intern (Summer 2027)") == "Software Engineering Intern"
     assert role_name("Research Engineer - Applied AI Team") == "Research Engineer"
     assert role_name("Backend Engineer") == "Backend Engineer"
+    # a posting under a program names its employer before a colon: that is not part of the role
+    assert role_name("ProFound Therapeutics: AI/ML Engineering") == "AI/ML Engineering"
+    assert role_name("Co-Op: Software Engineer") == "Co-Op: Software Engineer"  # a job word
 
 
 # --- the applicant's own file (in the private folder) ---------------------------------------
@@ -228,12 +245,16 @@ def _broken(**changes: object) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        (
-            {"domain_new": ["{employer} {hook}. {sector} {mystery}"]},
-            "unknown blank {mystery}",
-        ),
-        ({"domain_new": ["{employer} {hook}. {stakes}"]}, "unknown blank {stakes}"),
-        ({"domain_new": ["{employer} {hook}."]}, "every variant must have {sector}"),
+        ({"domain_new": ["{respect_line} {named} {sector} {mystery}"]}, "unknown blank {mystery}"),
+        ({"domain_new": ["{respect_line} {named} {stakes}"]}, "unknown blank {stakes}"),
+        ({"domain_new": ["{respect_line} {named}"]}, "every variant must have {sector}"),
+        ({"domain_new": ["{respect_line} {sector}"]}, "every variant must have {named}"),
+        ({"respect_line": "What {employer} did is good."}, "respect_line: needs {respect}"),
+        ({"respect_line": "What {employer} did with {respect} and {oops}."}, "unknown blank"),
+        ({"named_line": "I would like to work there."}, "named_line: needs {employer}"),
+        ({"stress_line": ""}, "stress_line: needs a sentence"),
+        ({"stress_sectors": "("}, "stress_sectors"),
+        ({"close": ["Thanks for {mystery}."]}, "unknown blank {mystery}"),
         ({"everyday": []}, "everyday: needs a list"),
         ({"tech": []}, "tech: needs a list"),
         ({"close": "Thank you."}, "close: needs a list"),

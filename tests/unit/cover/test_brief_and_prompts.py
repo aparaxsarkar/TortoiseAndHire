@@ -14,9 +14,9 @@ from app.cover.prompts import (
     check_slots,
     common_skills,
     fill_request,
-    hook_supported,
     parse_slots,
     research_request,
+    respect_supported,
 )
 from app.cover.templates import Family, Slots
 from app.drafting.answers import DraftAnswerError
@@ -122,9 +122,9 @@ def test_the_schema_uses_only_what_the_api_accepts() -> None:
 
 GOOD = {
     "family": "domain",
-    "hook": "designs, builds and operates its own warehouse robots",
-    "hook_source": "research",
-    "hook_quote": "Acme Robotics designs, builds and operates its own warehouse robots.",
+    "respect": "its own warehouse robots",
+    "respect_source": "research",
+    "respect_quote": "Acme Robotics designs, builds and operates its own warehouse robots.",
     "sector": "logistics",
     "product": "",
 }
@@ -138,21 +138,25 @@ def test_good_blanks_become_slots() -> None:
     slots, problems = _check()
     assert problems == [] and slots is not None
     assert (slots.family, slots.sector) == (Family.DOMAIN, "logistics")
-    assert slots.hook == "designs, builds and operates its own warehouse robots"
+    assert slots.respect == "its own warehouse robots"
 
 
-def test_the_company_phrase_must_be_backed_by_a_passage_that_is_really_there() -> None:
-    _, problems = _check(hook_quote="Acme Robotics was founded on Mars in 1850 by a team.")
+def test_no_respect_phrase_is_allowed_the_letter_then_only_names_the_company() -> None:
+    slots, problems = _check(respect="", respect_source="none", respect_quote="")
+    assert problems == [] and slots is not None and slots.respect == ""
+    assert (slots.family, slots.sector) == (Family.DOMAIN, "logistics")  # the rest still counts
+
+
+def test_the_respect_phrase_must_be_backed_by_a_passage_that_is_really_there() -> None:
+    _, problems = _check(respect_quote="Acme Robotics was founded on Mars in 1850 by a team.")
     assert any("copied exactly" in p for p in problems)
-    _, short = _check(hook_quote="warehouse robots")  # too short to prove anything
+    _, short = _check(respect_quote="warehouse robots")  # too short to prove anything
     assert any("at least 20 characters" in p for p in short)
-    _, too_much = _check(hook="designs robots and raised a large funding round last year")
+    _, too_much = _check(respect="robots and a large funding round last year")
     assert any("says more than" in p for p in too_much)
 
 
-def test_a_hook_may_start_with_is_and_may_use_the_words_next_to_the_quote() -> None:
-    slots, problems = _check(hook="is building warehouse robots")
-    assert problems == [] and slots is not None  # "Acme Robotics is building ..." reads fine
+def test_the_respect_phrase_may_use_the_words_next_to_the_quote() -> None:
     # the quote is one sentence; the sentence beside it names the product: allowed
     brief = CompanyBrief(
         "Acme Robotics",
@@ -168,35 +172,38 @@ def test_a_hook_may_start_with_is_and_may_use_the_words_next_to_the_quote() -> N
     )
     raw = {
         **GOOD,
-        "hook": "runs fulfilment warehouses and sells the Atlas picking arm",
-        "hook_quote": "Acme Robotics runs fulfilment warehouses with its own robots.",
+        "respect": "the Atlas picking arm",
+        "respect_quote": "Acme Robotics runs fulfilment warehouses with its own robots.",
     }
     slots, problems = check_slots(raw, brief, EXCERPT, "Acme Robotics")
     assert problems == [] and slots is not None
-    far = {**raw, "hook": "runs warehouses and raised a large funding round from investors"}
+    far = {**raw, "respect": "its large funding round from investors"}
     _, unsupported = check_slots(far, brief, EXCERPT, "Acme Robotics")
     assert any("says more than" in p for p in unsupported)  # nothing near the quote says that
 
 
-def test_the_company_phrase_may_come_from_the_job_text_instead() -> None:
-    posting = {"hook_source": "posting", "hook_quote": "Acme builds warehouse robots."}
-    slots, problems = _check(hook="builds warehouse robots", **posting)
+def test_the_respect_phrase_may_come_from_the_job_text_instead() -> None:
+    posting = {"respect_source": "posting", "respect_quote": "Acme builds warehouse robots."}
+    slots, problems = _check(respect="warehouse robots", **posting)
     assert problems == [] and slots is not None
     pages_only = "Acme Robotics designs, builds and operates its own warehouse robots."
-    _, wrong = _check(hook="builds warehouse robots", hook_source="posting", hook_quote=pages_only)
+    _, wrong = _check(
+        respect="warehouse robots", respect_source="posting", respect_quote=pages_only
+    )
     assert any("job text" in p for p in wrong)  # that passage is from the pages, not the posting
 
 
-LONG_HOOK = "is a company that builds many different things in many places for many people today"
-FOLLOWS = "follow the company's name"
+LONG_PHRASE = "its many different products and services in many places for many people"
 
 
 @pytest.mark.parametrize(
     ("changes", "fragment"),
     [
-        ({"hook": "Acme Robotics designs and builds warehouse robots"}, FOLLOWS),
-        ({"hook": "a company that builds warehouse robots"}, FOLLOWS),
-        ({"hook": LONG_HOOK + " and then some more besides"}, "1 to 18"),
+        ({"respect": "Acme Robotics warehouse robots"}, "not its name"),
+        ({"respect": "building warehouse robots"}, "noun phrase"),
+        ({"respect": "a platform for warehouse robots"}, "noun phrase"),
+        ({"respect": LONG_PHRASE}, "at most 8 words"),
+        ({"respect_source": "none"}, "respect_source must be"),
         ({"family": "other"}, "family must be"),
         ({"sector": ""}, "sector must be"),
         ({"sector": "the field of warehouse robotics and logistics"}, "sector must be"),
@@ -223,7 +230,7 @@ ATLAS = CompanyBrief(
 
 def test_a_technology_company_has_a_product_or_none() -> None:
     quote = "Acme Robotics designs, builds and operates its own warehouse robots on Atlas OS."
-    base = {"family": "tech", "sector": "", "hook_quote": quote}
+    base = {"family": "tech", "sector": "", "respect_quote": quote}
 
     def check(product: str) -> tuple[Slots | None, list[str]]:
         return check_slots({**GOOD, **base, "product": product}, ATLAS, EXCERPT, "Acme Robotics")
@@ -244,7 +251,7 @@ def test_only_the_blanks_of_the_kind_of_company_are_kept() -> None:
     slots, _ = _check(family="tech", sector="space")  # a technology company: no sector
     assert slots is not None and slots.sector == ""
     slots, problems = _check(family="everyday", sector="space", product="Atlas")
-    assert problems == [] and slots is not None  # nothing but the hook is needed
+    assert problems == [] and slots is not None  # nothing but the respect is needed
     assert (slots.family, slots.sector, slots.product) == (Family.EVERYDAY, "", "")
 
 
@@ -266,8 +273,8 @@ def test_blanks_are_read_from_the_models_json() -> None:
 
 def test_the_support_test_is_about_content_words_not_wording() -> None:
     quote = "Muon Space designs, builds, and operates its own satellite constellations."
-    assert hook_supported("designs and operates its own satellite constellations", quote)
-    assert not hook_supported("raised money to build rockets for governments", quote)
+    assert respect_supported("designs and operates its own satellite constellations", quote)
+    assert not respect_supported("raised money to build rockets for governments", quote)
 
 
 def test_the_tools_named_are_only_those_in_both_the_resume_and_the_job_text() -> None:

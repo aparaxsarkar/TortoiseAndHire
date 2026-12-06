@@ -37,9 +37,9 @@ EVIDENCE = "Acme Robotics designs, builds and operates its own warehouse robots 
 HIT = Citation("https://acme.example/about", "About Acme", EVIDENCE)
 GOOD = {
     "family": "domain",
-    "hook": "designs, builds and operates its own warehouse robots",
-    "hook_source": "research",
-    "hook_quote": EVIDENCE,
+    "respect": "its own warehouse robots",
+    "respect_source": "research",
+    "respect_quote": EVIDENCE,
     "sector": "logistics",
     "product": "",
 }
@@ -141,7 +141,7 @@ def test_a_letter_is_researched_filled_checked_composed_and_stored(
     assert row.status == "ok" and row.version == service.version and row.problems == []
     assert row.salutation.startswith("Dear ") and row.salutation.endswith("Hiring Team,")
     p1, p2, p3 = row.paragraphs
-    assert "designs, builds and operates its own warehouse robots" in p1
+    assert "has done with its own warehouse robots" in p1
     assert "Work in logistics is critical" in p1 and "things that actually matter" in p1
     assert "Initech" in p2 and "Fixture Labs" not in p2  # an SDE role: the internship
     assert "Python" in p2 and "Docker" in p2  # the tools the resume and the job text share
@@ -165,12 +165,12 @@ def test_a_blank_the_pages_do_not_back_is_asked_for_again_with_what_was_wrong(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    invented = {**GOOD, "hook_quote": "Acme Robotics was founded on Mars by a team of eleven."}
+    invented = {**GOOD, "respect_quote": "Acme Robotics was founded on Mars by a team of eleven."}
     model = _Model([invented, GOOD])
     assert _run(_service(session_factory, model)).counts == {"ok": 1}
     first, second = model.of(Purpose.COVER)
     assert "previous answer" not in first.prompt
-    assert "hook_quote must be copied exactly" in second.prompt
+    assert "respect_quote must be copied exactly" in second.prompt
     assert _row(db_session, job).rounds == 2
 
 
@@ -189,7 +189,7 @@ def test_blanks_that_keep_failing_leave_a_letter_for_review_that_is_never_used(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     job = _job(db_session)
-    bad = {**GOOD, "hook_quote": "nothing like the pages at all, none of it"}
+    bad = {**GOOD, "respect_quote": "nothing like the pages at all, none of it"}
     assert _run(_service(session_factory, _Model([bad, bad, bad]))).counts == {"review": 1}
     row = _row(db_session, job)
     assert row.status == "review" and row.rounds == 3 and row.paragraphs == []
@@ -201,8 +201,12 @@ def test_the_hook_may_come_from_the_job_text_when_the_web_had_nothing(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
     _job(db_session)
-    posting = {**GOOD, "hook_source": "posting", "hook_quote": "Acme builds warehouse robots.",
-               "hook": "builds warehouse robots"}  # fmt: skip
+    posting = {
+        **GOOD,
+        "respect_source": "posting",
+        "respect_quote": "Acme builds warehouse robots.",
+        "respect": "warehouse robots",
+    }
     model = _Model([posting], found=[Segment("No pages were found.", ())])
     assert _run(_service(session_factory, model)).counts == {"ok": 1}
     assert db_session.scalars(select(CompanyResearch)).one().status == "thin"
@@ -236,7 +240,7 @@ def test_a_technology_company_gets_the_story_about_the_technology(
     tech = {**GOOD, "family": "tech", "sector": "", "product": "Atlas OS"}
     _run(_service(session_factory, _Model([tech])))
     p1 = _row(db_session, job).paragraphs[0]
-    assert "technology" in p1 and "energy, in education" in p1  # the applied-work story
+    assert "technology" in p1 and "energy and in education" in p1  # the applied-work story
 
 
 def test_a_posting_under_a_program_names_the_real_employer(
@@ -365,3 +369,24 @@ def test_jobs_named_first_are_written_first(
     report = service.run(limit=1, first=[second_in_rank])
     assert report.job_ids == [second_in_rank]  # the budget went to the one named first
     assert first_in_rank not in report.job_ids
+
+
+def test_the_letterhead_carries_the_portfolio_link_when_there_is_one() -> None:
+    plain = build_header(PROFILE, "Acme", "Intern", dt.date(2026, 1, 9))
+    assert not any("portfolio" in c for c in plain.contact)
+    links = {**ME["links"], "portfolio": "https://www.portfolio.example/ada/"}
+    with_site = Profile.model_validate({**ME, "links": links})
+    header = build_header(with_site, "Acme", "Intern", dt.date(2026, 1, 9))
+    assert header.contact[-1] == "portfolio.example/ada"  # last, without the scheme and "www."
+
+
+def test_a_company_with_nothing_concrete_found_is_only_named_in_its_letter(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _job(db_session)
+    blank = {**GOOD, "respect": "", "respect_source": "none", "respect_quote": ""}
+    report = _run(_service(session_factory, _Model([blank])))
+    assert report.counts == {"ok": 1}
+    p1, _, p3 = _row(db_session, job).paragraphs
+    assert "What Acme" not in p1 and "I would like to do that work at Acme" in p1
+    assert "discuss the " in p3 and " role at Acme further" in p3  # the closing names the role
