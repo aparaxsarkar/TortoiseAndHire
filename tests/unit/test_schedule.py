@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,12 +12,16 @@ from scripts.schedule import (
     APPLY_LABEL,
     APPLY_WRAPPER,
     CHECK_LABEL,
+    CYCLE_LABEL,
+    CYCLE_WRAPPER,
     DEFAULT_EVERY,
     DEFAULT_HOURS,
     DOCKER_APP_BIN,
     INTERVAL_SECONDS,
     LABEL,
+    REPO,
     WRAPPER,
+    _label,
     agent_path,
     log_dir,
     parse_hours,
@@ -130,3 +136,67 @@ def test_run_now_says_so_when_the_agent_was_never_installed(
     assert "make apply-schedule-install" in capsys.readouterr().out
     assert schedule.run_now("ingest") == 1
     assert "make schedule-install" in capsys.readouterr().out
+
+
+def test_the_cycle_agent_runs_the_cycle_on_the_clock_every_four_hours(tmp_path: Path) -> None:
+    agent = plistlib.loads(
+        render_apply_agent(
+            wrapper=CYCLE_WRAPPER,
+            venv=Path("/v"),
+            logs=tmp_path,
+            path="/x",
+            hours=parse_hours(DEFAULT_HOURS, DEFAULT_EVERY),
+            label=CYCLE_LABEL,
+        )
+    )
+    assert agent["Label"] == CYCLE_LABEL and CYCLE_LABEL not in (LABEL, APPLY_LABEL)
+    assert agent["ProgramArguments"] == ["/bin/bash", str(CYCLE_WRAPPER)]
+    assert [slot["Hour"] for slot in agent["StartCalendarInterval"]] == [0, 4, 8, 12, 16, 20]
+    assert all(slot["Minute"] == 0 for slot in agent["StartCalendarInterval"])
+    assert "StartInterval" not in agent and "RunAtLoad" not in agent  # the clock, not a timer
+    assert _label("cycle") == CYCLE_LABEL and _label("apply") == APPLY_LABEL
+    assert _label("ingest") == LABEL
+
+
+def _fake_repo(tmp_path: Path, ingest_exit: int, apply_exit: int) -> tuple[Path, Path]:
+    """The cycle wrapper beside stand-ins for the two halves, each just noting that it ran."""
+    scripts = tmp_path / "repo" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("scheduled_cycle.sh", "schedule_common.sh"):
+        shutil.copy(REPO / "scripts" / name, scripts / name)
+    order = tmp_path / "order.txt"
+    for name, code in (("scheduled_ingest.sh", ingest_exit), ("scheduled_apply.sh", apply_exit)):
+        (scripts / name).write_text(
+            f'#!/bin/bash\necho "{name} $*" >> "{order}"\nexit {code}\n', encoding="utf-8"
+        )
+    return scripts / "scheduled_cycle.sh", order
+
+
+def _run_cycle(wrapper: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "TORTOISEANDHIRE_CYCLE_AWAKE": "1",  # (no caffeinate in a test)
+        "TORTOISEANDHIRE_LOG_DIR": str(tmp_path / "logs"),
+    }
+    return subprocess.run(
+        ["/bin/bash", str(wrapper), *args], env=env, capture_output=True, text=True, timeout=30
+    )
+
+
+def test_the_cycle_runs_discovery_first_and_apply_only_after_it(tmp_path: Path) -> None:
+    wrapper, order = _fake_repo(tmp_path, ingest_exit=0, apply_exit=0)
+    done = _run_cycle(wrapper, tmp_path, "--check")
+    assert done.returncode == 0
+    assert order.read_text().splitlines() == ["scheduled_ingest.sh ", "scheduled_apply.sh --check"]
+    [log] = (tmp_path / "logs").glob("cycle-*.log")  # its own log says what happened
+    text = log.read_text()
+    assert "discovery first" in text and "apply next" in text and "cycle finished" in text
+
+
+def test_apply_still_runs_when_discovery_fails_and_the_cycle_says_it_failed(tmp_path: Path) -> None:
+    wrapper, order = _fake_repo(tmp_path, ingest_exit=1, apply_exit=0)
+    done = _run_cycle(wrapper, tmp_path)
+    assert done.returncode != 0  # launchd sees that something went wrong
+    assert order.read_text().splitlines() == ["scheduled_ingest.sh ", "scheduled_apply.sh "]
+    [log] = (tmp_path / "logs").glob("cycle-*.log")
+    assert "discovery exited with status 1" in log.read_text()

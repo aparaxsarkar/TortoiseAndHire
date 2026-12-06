@@ -65,14 +65,14 @@ make migrate      # alembic upgrade head
 make seed         # insert the `sources` rows (idempotent)
 make run          # uvicorn app.main:app --reload
 make ingest       # run discovery for config/sources.yml now (s=greenhouse for one source)
-make schedule-install   # ...and every 4 hours from launchd (status / run-now / remove too)
+make cycle-install      # ...and 0, 4, 8, 12, 16, 20 from launchd: discovery, then apply (status / run-now / remove too)
 ```
 
 Copy `.env.example` to `.env` before running anything that touches the
 database or the API — it defaults to local Postgres and
 `TORTOISEANDHIRE_DEPLOYMENT=personal`. Keep the clone out of OneDrive / iCloud
 Drive (`~/Projects/TortoiseAndHire`): macOS won't let the scheduled job read them.
-Discovery runs every 4 hours on the laptop once `make schedule-install` is done;
+Discovery (and then the apply run) runs every 4 hours by the clock on the laptop once `make cycle-install` is done;
 see [`docs/runbook.md`](docs/runbook.md).
 
 ## Deploy (the public demo)

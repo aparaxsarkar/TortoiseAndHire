@@ -114,7 +114,22 @@ This is `scripts/run_ingestion.py`, run directly against whatever
 `trigger=cli` in `ingestion_runs`. The scheduled job (below) and the demo's
 `ingest.yml` call the same script with `--trigger scheduled`.
 
-### Scheduled discovery (every 4 hours)
+### Scheduled cycle: discovery, then apply (0, 4, 8, 12, 16, 20)
+
+`make cycle-install` (2026-12-06) is the one scheduled job: launchd starts
+`scripts/scheduled_cycle.sh` **on the clock** at 0:00, 4:00, 8:00, 12:00, 16:00 and 20:00, and it
+runs discovery and, **as soon as discovery is done**, the apply run - so apply always has every
+posting found in the last four hours however long discovery took. The whole cycle runs under
+`caffeinate`; each half keeps its own log (`ingest-*.log`, `apply-*.log`) beside `cycle-*.log`; if
+discovery fails the apply run still goes ahead on what is stored. Installing it **removes** the two
+separate agents (they would run the same work twice); `make cycle-status` / `cycle-run-now` /
+`cycle-remove`. macOS runs a clock-time job that came due while the Mac slept as soon as it wakes
+(the Mac's regular background wakes start it within about 15 minutes); it cannot be forced to wake
+a closed, battery-powered Mac without an administrator `pmset` wake schedule. The old separate
+agents (`make schedule-install`, `make apply-schedule-install`) still exist but should not be
+installed together with the cycle.
+
+### Scheduled discovery alone (every 4 hours)
 
 ```bash
 make schedule-install    # launchd agent: every 4 h + at login; first run starts now

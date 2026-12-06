@@ -5,12 +5,20 @@
     python -m scripts.schedule status    # make schedule-status
     python -m scripts.schedule run-now   # make schedule-run-now
 
+    python -m scripts.schedule install --agent cycle [--hours 0-23] [--every 4]
+                                         # make cycle-install: discovery, then apply, on the clock
+    python -m scripts.schedule remove|status|run-now --agent cycle
     python -m scripts.schedule install --agent apply [--hours 0-23] [--every 4]
-                                         # make apply-schedule-install (the apply worker)
+                                         # make apply-schedule-install (the apply worker alone)
     python -m scripts.schedule remove|status|run-now --agent apply
     python -m scripts.schedule check --agent apply      # make apply-schedule-check
 
-The discovery agent runs `scripts/scheduled_ingest.sh` every 4 hours and once at login.
+**The one to use is the cycle agent**: `scripts/scheduled_cycle.sh` at 0, 4, 8, 12, 16 and 20 by the
+clock, which runs discovery and, when it is done, the apply run - so apply always has everything
+discovery found. Installing it removes the two agents below (they would run the same work twice).
+The discovery agent alone runs `scripts/scheduled_ingest.sh` every 4 hours and once at login - an
+"every 4 hours" timer that does not count the time the Mac sleeps, so it can go most of a day
+without firing; the cycle's clock times do not have that problem.
 The apply agent runs `scripts/scheduled_apply.sh` at the top of the chosen hours (default: every
 4 hours all day, six runs: 0, 4, 8, 12, 16, 20), not at login; `check` proves launchd can run it
 and read everything it needs by running one `--check` pass (nothing is filled) in a temporary agent.
@@ -34,6 +42,7 @@ from pathlib import Path
 
 LABEL = "com.tortoiseandhire.ingest"
 APPLY_LABEL = "com.tortoiseandhire.apply"
+CYCLE_LABEL = "com.tortoiseandhire.cycle"
 CHECK_LABEL = "com.tortoiseandhire.apply-check"  # the temporary agent `check` runs
 INTERVAL_SECONDS = 4 * 60 * 60
 DEFAULT_HOURS = "0-23"
@@ -41,6 +50,7 @@ DEFAULT_EVERY = 4
 REPO = Path(__file__).resolve().parent.parent
 WRAPPER = REPO / "scripts" / "scheduled_ingest.sh"
 APPLY_WRAPPER = REPO / "scripts" / "scheduled_apply.sh"
+CYCLE_WRAPPER = REPO / "scripts" / "scheduled_cycle.sh"
 DOCKER_APP_BIN = "/Applications/Docker.app/Contents/Resources/bin"
 _BASE_PATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 
@@ -122,6 +132,14 @@ def render_apply_agent(
     return plistlib.dumps(agent)
 
 
+def _label(agent: str) -> str:
+    return {"apply": APPLY_LABEL, "cycle": CYCLE_LABEL}.get(agent, LABEL)
+
+
+def _log_prefix(agent: str) -> str:
+    return {"apply": "apply", "cycle": "cycle"}.get(agent, "ingest")
+
+
 def _domain() -> str:
     return f"gui/{os.getuid()}"
 
@@ -136,11 +154,11 @@ def install(agent: str = "ingest", hours: str = DEFAULT_HOURS, every: int = DEFA
         return 1
     logs = log_dir()
     logs.mkdir(parents=True, exist_ok=True)
-    label = APPLY_LABEL if agent == "apply" else LABEL
+    label = _label(agent)
     plist = agent_path(label=label)
     plist.parent.mkdir(parents=True, exist_ok=True)
     path = search_path(shutil.which("docker"))
-    if agent == "apply":
+    if agent in ("apply", "cycle"):
         try:
             slots = parse_hours(hours, every)
         except ValueError as exc:
@@ -148,19 +166,34 @@ def install(agent: str = "ingest", hours: str = DEFAULT_HOURS, every: int = DEFA
             return 1
         plist.write_bytes(
             render_apply_agent(
-                wrapper=APPLY_WRAPPER, venv=Path(sys.prefix), logs=logs, path=path, hours=slots
+                wrapper=CYCLE_WRAPPER if agent == "cycle" else APPLY_WRAPPER,
+                venv=Path(sys.prefix),
+                logs=logs,
+                path=path,
+                hours=slots,
+                label=label,
             )
         )
+        if agent == "cycle":  # the cycle replaces the two: left in, each would run its half twice
+            for old in ("ingest", "apply"):
+                _launchctl("bootout", f"{_domain()}/{_label(old)}", check=False)
+                old_plist = agent_path(label=_label(old))
+                if old_plist.exists():
+                    old_plist.unlink()
+                    print(f"Removed the separate {old} agent ({old_plist.name}).")
     else:
         plist.write_bytes(
             render_agent(wrapper=WRAPPER, venv=Path(sys.prefix), logs=logs, path=path)
         )
     _launchctl("bootout", f"{_domain()}/{label}", check=False)  # replace an older install
     _launchctl("bootstrap", _domain(), str(plist))
-    if agent == "apply":
+    if agent in ("apply", "cycle"):
         times = ", ".join(f"{h}:00" for h in slots)
         print(f"Installed {plist}\nRuns at {times} (your Mac's time), not at login.")
-        print("Fills the next forms of each ATS and ends with a notification; see the runbook.")
+        if agent == "cycle":
+            print("Each run: discovery first, then - when it is done - the apply run.")
+        else:
+            print("Fills the next forms of each ATS and ends with a notification; see the runbook.")
     else:
         print(f"Installed {plist}\nRuns every 4 h and at login; the first run starts now.")
     print(f"Logs: {logs}")
@@ -168,7 +201,7 @@ def install(agent: str = "ingest", hours: str = DEFAULT_HOURS, every: int = DEFA
 
 
 def remove(agent: str = "ingest") -> int:
-    label = APPLY_LABEL if agent == "apply" else LABEL
+    label = _label(agent)
     _launchctl("bootout", f"{_domain()}/{label}", check=False)
     plist = agent_path(label=label)
     if plist.exists():
@@ -180,7 +213,7 @@ def remove(agent: str = "ingest") -> int:
 
 
 def status(agent: str = "ingest") -> int:
-    label = APPLY_LABEL if agent == "apply" else LABEL
+    label = _label(agent)
     loaded = _launchctl("print", f"{_domain()}/{label}", check=False)
     if loaded.returncode != 0:
         print("Not installed.")
@@ -188,7 +221,7 @@ def status(agent: str = "ingest") -> int:
     for line in loaded.stdout.splitlines():
         if any(k in line for k in ("state =", "last exit code", "run interval", "runs =", "Hour")):
             print(line.strip())
-    runs = sorted(log_dir().glob("apply-*.log" if agent == "apply" else "ingest-*.log"))
+    runs = sorted(log_dir().glob(f"{_log_prefix(agent)}-*.log"))
     if runs:
         print(f"latest log: {runs[-1]}")
         print(runs[-1].read_text(encoding="utf-8")[-1500:])
@@ -196,10 +229,12 @@ def status(agent: str = "ingest") -> int:
 
 
 def run_now(agent: str = "ingest") -> int:
-    label = APPLY_LABEL if agent == "apply" else LABEL
+    label = _label(agent)
     started = _launchctl("kickstart", f"{_domain()}/{label}", check=False)
     if started.returncode != 0:  # launchd's 113 is "no such service": it was never installed
-        target = "apply-schedule-install" if agent == "apply" else "schedule-install"
+        target = {"apply": "apply-schedule-install", "cycle": "cycle-install"}.get(
+            agent, "schedule-install"
+        )
         print(f"Not installed (launchd exit {started.returncode}): run `make {target}` first.")
         return 1
     print(f"Started. Follow it in {log_dir()}")
@@ -259,7 +294,7 @@ def check(wait: float = 300.0) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage the scheduled runs.")
     parser.add_argument("action", choices=["install", "remove", "status", "run-now", "check"])
-    parser.add_argument("--agent", choices=["ingest", "apply"], default="ingest")
+    parser.add_argument("--agent", choices=["ingest", "apply", "cycle"], default="ingest")
     parser.add_argument("--hours", default=DEFAULT_HOURS, help="apply: first-last hour, e.g. 0-23")
     parser.add_argument("--every", type=int, default=DEFAULT_EVERY, help="apply: every N hours")
     args = parser.parse_args()

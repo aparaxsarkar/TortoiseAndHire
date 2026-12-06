@@ -20,13 +20,12 @@ it is [`docs/runbook.md`](docs/runbook.md); the code's shape is
 | Database | Docker Compose service `postgres`, data in the named volume `tortoiseandhire_tortoiseandhire-postgres-data` (not in the repo). `docker compose exec -T postgres psql -U tortoiseandhire -d tortoiseandhire` |
 | Tests' database | always a `*_test` database, auto-created; tests can never touch the personal one |
 | Personal data | `~/.local/share/TortoiseAndHire-private/` (`profile.yml`, `resumes/`, `cover-letter.yml`) — outside the repo. Moved out of `~/Documents` on 2026-12-04 because macOS blocks launchd jobs from reading it; `~/Documents/TortoiseAndHire-private` is a symlink to it. `make check-profile` validates it without printing values |
-| Scheduled discovery | launchd agent `com.tortoiseandhire.ingest`, every 4 h + at login; `make schedule-status`; logs in `~/Library/Logs/TortoiseAndHire/` |
-| Scheduled applying | launchd agent `com.tortoiseandhire.apply` (3.7), at the chosen hours, not at login; `make apply-schedule-install` / `-status` / `-check`; logs `apply-*.log` next to the discovery ones |
+| Scheduled cycle | launchd agent `com.tortoiseandhire.cycle` (2026-12-06), **on the clock at 0, 4, 8, 12, 16, 20**: discovery first, then - when it is done - the apply run (3.7); `make cycle-install` / `cycle-status` / `cycle-run-now` / `cycle-remove`; `make apply-schedule-check` tests the apply half; logs `cycle-*.log` (and `ingest-*`, `apply-*`) in `~/Library/Logs/TortoiseAndHire/`. It replaced the two separate agents (`.ingest`, `.apply`): an "every 4 h" timer does not count the time the Mac sleeps, so discovery went a whole day without firing |
 | Secrets | `.env` (git-ignored — never commit it) |
 
 **If the repo folder is ever moved or renamed:** re-run
 `uv pip install --python ~/.venvs/tortoiseandhire/bin/python --no-deps -e .` and
-`make schedule-install` from the new location (both store the absolute path),
+`make cycle-install` from the new location (both store the absolute path),
 then update the paths in this file, `README.md` and `docs/runbook.md`.
 
 ## How work is delivered
