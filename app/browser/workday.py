@@ -185,11 +185,16 @@ class PlaywrightWorkdaySession:
         while time.monotonic() < deadline:
             if self._stage() is Stage.CHECK:
                 return Result.CHECK
-            if self._text(_ERRORS):
-                return Result.UNKNOWN
-            if not self._shown("resetPasswordButton") or _RESET_SENT.search(
+            errors = self._text(_ERRORS)
+            # (Workday says it was sent in an alert box: "You will receive an email with
+            # instructions ...", so the words decide, not whether it is an alert)
+            if _RESET_SENT.search(errors) or _RESET_SENT.search(
                 self._text('[data-automation-id="signInContent"]')
             ):
+                return Result.SENT
+            if errors:
+                return Result.UNKNOWN
+            if not self._shown("resetPasswordButton"):
                 return Result.SENT
             time.sleep(POLL)
         return Result.UNKNOWN

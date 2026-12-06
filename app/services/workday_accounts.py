@@ -111,18 +111,20 @@ class WorkdayAccountService:
             return self._blocked(session, key, "unknown_page")
         password = self._secrets.get(key)
         if password is not None:
-            return self._sign_in_known(session, key, password)
-        return self._create(session, key)
+            return self._sign_in_known(session, key, password, url)
+        return self._create(session, key, url)
 
-    def _sign_in_known(self, session: WorkdaySession, key: str, password: str) -> AccountResult:
+    def _sign_in_known(
+        self, session: WorkdaySession, key: str, password: str, url: str
+    ) -> AccountResult:
         result = session.sign_in(self._email, password)
         if result is Result.UNVERIFIED:
             return self._verify(session, key, password, seen=set(), created=False)
         if result is Result.BAD_CREDENTIALS:  # not the account's password any more: reset it
-            return self._recover(session, key)
+            return self._recover(session, key, url)
         return self._finish(session, key, result, created=False)
 
-    def _create(self, session: WorkdaySession, key: str) -> AccountResult:
+    def _create(self, session: WorkdaySession, key: str, url: str) -> AccountResult:
         seen = self._seen_mail()
         result = Result.UNKNOWN
         for _ in range(MAX_PASSWORD_TRIES):
@@ -139,7 +141,7 @@ class WorkdayAccountService:
             # password nobody has - the way back in is "Forgot your password?"
             if result is Result.EXISTS:
                 self._secrets.delete(key)  # (not this account's password: don't keep it)
-            return self._recover(session, key)
+            return self._recover(session, key, url)
         return self._finish(session, key, result, created=True)
 
     def _finish(
@@ -157,7 +159,7 @@ class WorkdayAccountService:
 
     # -- forgot password -----------------------------------------------------------------
 
-    def _recover(self, session: WorkdaySession, key: str) -> AccountResult:
+    def _recover(self, session: WorkdaySession, key: str, url: str) -> AccountResult:
         """Get back into an account that is mine but whose password is lost: ask for the reset
         email, follow this employer's link, set a new password (kept in the Keychain first)."""
         if self._mailbox is None:
@@ -186,6 +188,12 @@ class WorkdayAccountService:
             return self._blocked(session, key, "password_rules")
         if changed is not Result.OK:
             return self._blocked(session, key, "reset_unknown")
+        # the reset page may leave me on a plain login page: go back to the job's own apply flow
+        stage = session.open(url)
+        if stage is Stage.SIGNED_IN:
+            return self._finish(session, key, Result.OK, created=False)
+        if stage is not Stage.SIGN_IN:
+            return self._blocked(session, key, "unknown_page")
         result = session.sign_in(self._email, password)
         if result is Result.UNVERIFIED:
             return self._verify(session, key, password, seen=set(), created=False)

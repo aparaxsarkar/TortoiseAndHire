@@ -93,7 +93,7 @@ function forgotForm() {
   document.querySelector('.click-filter').onclick = function () {
     if (bot()) return error('Something went wrong.');
     document.getElementById('forms').innerHTML = '';
-    document.getElementById('msg').textContent = 'Check your email: we sent a link to reset your password.';
+    document.getElementById('msg').innerHTML = '<div role="alert" data-automation-id="errorMessage">You will receive an email with instructions to reset your password if an account exists for this email address.</div>';
   };
 }
 function resetPage() {  // what the emailed reset link opens
