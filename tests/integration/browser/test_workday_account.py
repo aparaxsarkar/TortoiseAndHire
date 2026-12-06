@@ -96,3 +96,31 @@ def test_a_human_check_is_reported_and_nothing_is_done(
             assert tab.open(server.url("workday_like.html", "mode=check")) is Stage.CHECK
         finally:
             tab.close()
+
+
+def test_a_page_whose_frame_is_drawn_before_its_form_is_not_taken_for_signed_in(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = _session(browser)
+        try:
+            # the progress bar shows step 1 for 1.5 s before the form: that is not "signed in"
+            assert tab.open(server.url("workday_like.html", "mode=slow")) is Stage.SIGN_IN
+        finally:
+            tab.close()
+
+
+def test_a_tenant_that_opens_on_create_account_can_still_sign_in(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = _session(browser)
+        try:
+            url = server.url("workday_like.html", "mode=createfirst")
+            assert tab.open(url) is Stage.SIGN_IN
+            assert tab.create_account(EMAIL, PASSWORD) is Result.NEEDS_VERIFICATION
+            tab.visit(server.url("workday_like.html", "activate=1"))
+            assert tab.open(url) is Stage.SIGN_IN  # opens on Create Account again
+            assert tab.sign_in(EMAIL, PASSWORD) is Result.OK
+        finally:
+            tab.close()

@@ -2,7 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><title>Acme Careers (a made-up Workday-shaped page for tests)</title>
 <style>.wrap{position:relative;display:inline-block} .click-filter{position:absolute;inset:0;cursor:pointer}</style>
 </head><body>
-<!-- modes: ?mode=verify (default) | direct | exists | rules | check ; ?activate=1 is the emailed link -->
+<!-- modes: ?mode=verify (default) | direct | exists | rules | check | slow | createfirst ;
+     ?activate=1 is the emailed link. slow: the frame and progress bar are drawn 1.5 s before the
+     sign-in form (as a real tenant does). createfirst: the page opens on Create Account. -->
 <div data-automation-id="legalNotice">
   <button data-automation-id="legalNoticeDeclineButton">Decline</button>
   <button data-automation-id="legalNoticeAcceptButton">Accept Cookies</button>
@@ -15,7 +17,13 @@
   <a data-automation-id="applyManually" href="#">Apply Manually</a>
   <a data-automation-id="useMyLastApplication" href="#">Use My Last Application</a>
 </div>
-<div id="flow" hidden data-automation-id="applyFlowPage"></div>
+<div id="flow" hidden data-automation-id="applyFlowPage">
+  <ol data-automation-id="progressBar">
+    <li data-automation-id="progressBarActiveStep" id="step">current step 1 of 7 Create Account/Sign In</li>
+    <li data-automation-id="progressBarInactiveStep">step 2 of 7 My Information</li>
+  </ol>
+  <div id="body"></div>
+</div>
 <div id="done" hidden>Your account has been verified. You can sign in now.</div>
 <script>
 var q = new URLSearchParams(location.search), mode = q.get('mode') || 'verify';
@@ -42,13 +50,18 @@ function wrapped(button, label) {  // the button sits under an overlay that take
          '</button><div class="click-filter" data-automation-id="click_filter"></div></div>';
 }
 function signInPage(message) {
-  var f = document.getElementById('flow');
-  f.innerHTML = '<div data-automation-id="signInContent">' +
+  var f = document.getElementById('flow'), b = document.getElementById('body');
+  if (mode === 'slow' && !window.drawn) {  // the frame first, the form a moment later
+    show(f, true); window.drawn = true;
+    setTimeout(function () { signInPage(message); }, 1500); return;
+  }
+  b.innerHTML = '<div data-automation-id="signInContent">' +
     '<button data-automation-id="GoogleSignInButton">Sign in with Google</button>' +
     '<button data-automation-id="SignInWithEmailButton">Sign in with email</button>' +
     '<div id="forms"></div><div id="msg">' + (message || '') + '</div></div>';
   $('SignInWithEmailButton').onclick = function () { emailForm(); };
   show(f, true);
+  if (mode === 'createfirst') { createForm(); $('SignInWithEmailButton').remove(); }
 }
 function honeypot() { return '<input data-automation-id="beecatcher" type="text" style="position:absolute;left:-9999px" tabindex="-1">'; }
 function emailForm() {
@@ -72,7 +85,8 @@ function error(text) {
   $('errorMessage').textContent = text;
 }
 function wizard() {
-  document.getElementById('flow').innerHTML = '<div data-automation-id="myInformationPage">My Information</div>';
+  document.getElementById('step').textContent = 'current step 2 of 7 My Information';
+  document.getElementById('body').innerHTML = '<div data-automation-id="myInformationPage">My Information</div>';
 }
 function bot() { return $('beecatcher').value !== ''; }
 function signIn() {

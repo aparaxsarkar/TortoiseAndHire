@@ -31,6 +31,7 @@ OPEN_WAIT = 45.0  # seconds for a job page to reach its sign-in page
 ANSWER_WAIT = 25.0  # seconds for a sign-in / sign-up to be answered
 POLL = 0.5
 
+_STEP = re.compile(r"step\s+(\d+)\s+of")
 _ERRORS = '[data-automation-id="errorMessage"], [role="alert"]'
 _UNVERIFIED = re.compile(r"verif|activat|confirm your (email|account)")
 _BAD_PASSWORD = re.compile(r"incorrect|invalid|did not match|doesn.t match|wrong|not recogni[sz]ed")
@@ -77,9 +78,16 @@ class PlaywrightWorkdaySession:
             return Stage.CHECK
         if self._shown("signInContent"):
             return Stage.SIGN_IN
-        if self._shown("applyFlowPage") and not self._shown("signInContent"):
+        # the frame and its progress bar are drawn before the sign-in form is: signed in means
+        # the bar has moved past step 1 ("Create Account/Sign In"), nothing less
+        if self._shown("applyFlowPage") and self._step() >= 2:
             return Stage.SIGNED_IN
         return None
+
+    def _step(self) -> int:
+        """The wizard's current step number (1 = Create Account / Sign In), 0 if not shown."""
+        found = _STEP.search(self._text('[data-automation-id="progressBarActiveStep"]'))
+        return int(found.group(1)) if found else 0
 
     def _text(self, selector: str) -> str:
         try:
@@ -120,8 +128,18 @@ class PlaywrightWorkdaySession:
         else:
             self._aid(button).first.click()
 
+    def _show_sign_in_form(self) -> None:
+        """Some tenants open on Create Account (no sign-in choice): "Sign In" is the link."""
+        if self._shown("verifyPassword") and self._shown("signInLink"):
+            self._aid("signInLink").first.click()
+            self._page.wait_for_selector(
+                '[data-automation-id="signInSubmitButton"]', timeout=10_000
+            )
+        else:
+            self._show_email_form()
+
     def sign_in(self, email: str, password: str) -> Result:
-        self._show_email_form()
+        self._show_sign_in_form()
         self._aid("email").first.fill(email)
         self._aid("password").first.fill(password)
         self._submit("signInSubmitButton")
