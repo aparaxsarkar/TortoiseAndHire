@@ -27,11 +27,14 @@ from app.applying.challenge import detect
 from app.applying.workday import Result, Stage, is_maintenance
 from app.browser.playwright_browser import PlaywrightFormPage
 
+PRESS_DELAY = 6.0  # seconds on the form before a button is pressed: the page ignores a press
+# that comes within a few seconds of the page (tried 2026-12-06: 0-3 s nothing, 6 s answered)
 OPEN_WAIT = 45.0  # seconds for a job page to reach its sign-in page
 ANSWER_WAIT = 25.0  # seconds for a sign-in / sign-up to be answered
 POLL = 0.5
 
-_STEP = re.compile(r"step\s+(\d+)\s+of")
+_STEP = re.compile(r"step\s+\d+\s+of")
+_SIGN_IN_STEP = re.compile(r"create account|sign in")
 _ERRORS = '[data-automation-id="errorMessage"], [role="alert"]'
 _UNVERIFIED = re.compile(r"verif|activat|confirm your (email|account)")
 _BAD_PASSWORD = re.compile(r"incorrect|invalid|did not match|doesn.t match|wrong|not recogni[sz]ed")
@@ -55,6 +58,7 @@ _SENT = re.compile(
 class PlaywrightWorkdaySession:
     def __init__(self, page: Page, port: int | None = None) -> None:
         self._page = page
+        self._typed: dict[str, str] = {}  # what I typed into this form (the page may wipe it)
         self._form = PlaywrightFormPage(page, port)  # for `signals` (the human-check look)
 
     # -- looking -------------------------------------------------------------------------
@@ -89,15 +93,15 @@ class PlaywrightWorkdaySession:
         if self._shown("signInContent"):
             return Stage.SIGN_IN
         # the frame and its progress bar are drawn before the sign-in form is: signed in means
-        # the bar has moved past step 1 ("Create Account/Sign In"), nothing less
-        if self._shown("applyFlowPage") and self._step() >= 2:
+        # the bar's current step is no longer "Create Account / Sign In" (the bar is 7 steps long
+        # before sign-in and 6 after it: a number would be wrong, the name is not)
+        if self._shown("applyFlowPage") and self._past_sign_in():
             return Stage.SIGNED_IN
         return None
 
-    def _step(self) -> int:
-        """The wizard's current step number (1 = Create Account / Sign In), 0 if not shown."""
-        found = _STEP.search(self._text('[data-automation-id="progressBarActiveStep"]'))
-        return int(found.group(1)) if found else 0
+    def _past_sign_in(self) -> bool:
+        step = self._text('[data-automation-id="progressBarActiveStep"]')
+        return bool(_STEP.search(step)) and not _SIGN_IN_STEP.search(step)
 
     def _text(self, selector: str) -> str:
         try:
@@ -132,9 +136,35 @@ class PlaywrightWorkdaySession:
             self._aid("SignInWithEmailButton").first.click()
             self._page.wait_for_selector('[data-automation-id="email"]', timeout=10_000)
 
+    def _type(self, name: str, value: str) -> None:
+        self._aid(name).first.fill(value)
+        self._typed[name] = value
+
+    def _retype(self) -> None:
+        """The page redraws a form a moment after it appears and can empty what was typed (a
+        sign-in then complains "enter a valid email"): put back anything that went missing."""
+        for name, value in self._typed.items():
+            if self._shown(name) and self._aid(name).first.input_value() != value:
+                self._aid(name).first.fill(value)
+
+    def _press(self, name: str) -> None:
+        """Press a button with the mouse, as I would: the page ignores the script-made click that
+        `Locator.click` sends to the overlay (a sign-in then goes nowhere), and answers a pointer
+        that moves onto the button and presses it. (I said to go ahead, 2026-12-06.)"""
+        time.sleep(PRESS_DELAY)
+        self._retype()
+        self._aid(name).first.scroll_into_view_if_needed()  # (a press below the screen is lost)
+        box = self._aid(name).first.bounding_box()
+        if box is None:
+            raise LookupError(name)
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self._page.mouse.move(x, y, steps=6)
+        self._page.mouse.down()
+        self._page.mouse.up()
+
     def _submit(self, button: str) -> None:
         if self._shown("click_filter"):
-            self._aid("click_filter").first.click()  # the overlay over the button takes the click
+            self._press("click_filter")  # the overlay over the button takes the click
         else:
             self._aid(button).first.click()
 
@@ -149,9 +179,10 @@ class PlaywrightWorkdaySession:
             self._show_email_form()
 
     def sign_in(self, email: str, password: str) -> Result:
+        self._typed = {}
         self._show_sign_in_form()
-        self._aid("email").first.fill(email)
-        self._aid("password").first.fill(password)
+        self._type("email", email)
+        self._type("password", password)
         self._submit("signInSubmitButton")
         deadline = time.monotonic() + ANSWER_WAIT
         while time.monotonic() < deadline:
@@ -171,6 +202,7 @@ class PlaywrightWorkdaySession:
         return Result.UNKNOWN
 
     def request_reset(self, email: str) -> Result:
+        self._typed = {}
         self._show_email_form()
         if self._shown("forgotPasswordLink"):
             self._aid("forgotPasswordLink").first.click()
@@ -179,7 +211,7 @@ class PlaywrightWorkdaySession:
             )
         elif not self._shown("resetPasswordButton"):
             return Result.UNKNOWN
-        self._aid("email").first.fill(email)
+        self._type("email", email)
         self._submit("resetPasswordButton")
         deadline = time.monotonic() + ANSWER_WAIT
         while time.monotonic() < deadline:
@@ -200,15 +232,16 @@ class PlaywrightWorkdaySession:
         return Result.UNKNOWN
 
     def set_password(self, password: str) -> Result:
+        self._typed = {}
         try:
             self._page.wait_for_selector('[data-automation-id="password"]', timeout=20_000)
         except Exception:
             return Result.UNKNOWN
-        self._aid("password").first.fill(password)
+        self._type("password", password)
         if self._shown("verifyPassword"):
-            self._aid("verifyPassword").first.fill(password)
+            self._type("verifyPassword", password)
         if self._shown("click_filter"):
-            self._aid("click_filter").first.click()
+            self._press("click_filter")
         else:
             button = next((b for b in _SUBMITS if self._shown(b)), None)
             if button is None:
@@ -219,21 +252,25 @@ class PlaywrightWorkdaySession:
             if self._stage() is Stage.CHECK:
                 return Result.CHECK
             errors = self._text(_ERRORS)
+            # ("Password has been reset" comes in an alert box: the words decide, not the box)
+            if _RESET_DONE.search(errors) or _RESET_DONE.search(self._text("body")):
+                return Result.OK
             if errors:
                 return Result.RULES if _RULES.search(errors) else Result.UNKNOWN
-            if not self._shown("password") or _RESET_DONE.search(self._text("body")):
+            if not self._shown("password"):
                 return Result.OK
             time.sleep(POLL)
         return Result.UNKNOWN
 
     def create_account(self, email: str, password: str) -> Result:
+        self._typed = {}
         self._show_email_form()
         if self._shown("createAccountLink"):
             self._aid("createAccountLink").first.click()
             self._page.wait_for_selector('[data-automation-id="verifyPassword"]', timeout=10_000)
-        self._aid("email").first.fill(email)
-        self._aid("password").first.fill(password)
-        self._aid("verifyPassword").first.fill(password)
+        self._type("email", email)
+        self._type("password", password)
+        self._type("verifyPassword", password)
         if self._shown("createAccountCheckbox"):  # the employer's terms: part of making an account
             self._aid("createAccountCheckbox").first.set_checked(True)
         self._submit("createAccountSubmitButton")

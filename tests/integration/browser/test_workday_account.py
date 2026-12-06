@@ -15,6 +15,14 @@ from tests.integration.browser.test_fixture_attempt import chrome as chrome  # n
 
 pytestmark = pytest.mark.browser
 
+
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.browser import workday
+
+    monkeypatch.setattr(workday, "PRESS_DELAY", 0.0)  # (the made-up page answers at once)
+
+
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "forms"
 EMAIL, PASSWORD = "ada.example@mail.test", "Zq9!fixture-password_Q7"
 

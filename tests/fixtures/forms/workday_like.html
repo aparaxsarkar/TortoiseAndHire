@@ -105,7 +105,7 @@ function resetPage() {  // what the emailed reset link opens
     if ($('password').value !== $('verifyPassword').value) return error('The passwords do not match.');
     db.pw = $('password').value; db.verified = true; save();
     document.getElementById('forms').innerHTML = '';
-    document.getElementById('msg').textContent = 'Your password has been reset.';
+    document.getElementById('msg').innerHTML = '<div role="alert" data-automation-id="errorMessage">Password has been reset</div>';
   };
 }
 function error(text) {
@@ -113,7 +113,7 @@ function error(text) {
   $('errorMessage').textContent = text;
 }
 function wizard() {
-  document.getElementById('step').textContent = 'current step 2 of 7 My Information';
+  document.getElementById('step').textContent = 'current step 1 of 6 My Information';
   document.getElementById('body').innerHTML = '<div data-automation-id="myInformationPage">My Information</div>';
 }
 function bot() { return $('beecatcher').value !== ''; }
