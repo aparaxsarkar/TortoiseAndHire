@@ -193,7 +193,8 @@ def verify(plan: PlanField, got: str | None) -> bool:
     if plan.kind == "choices":
         want = {_squash(v).lower() for v in plan.value.split("\n") if v.strip()}
         return {_squash(v).lower() for v in got.split("\n") if v.strip()} == want
-    return _squash(got) == _squash(plan.value)
+    # (a text question the page drew as a list holds one of the other wordings)
+    return any(_squash(got) == _squash(w) for w in (plan.value, *plan.alternatives))
 
 
 @dataclass(frozen=True)

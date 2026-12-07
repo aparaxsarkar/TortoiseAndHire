@@ -1256,3 +1256,9 @@ def test_a_box_asking_to_provide_my_country_of_citizenship_gets_my_own_words() -
         types=("textarea",),
     )
     assert _fill(q, _ctx(work_authorization=wa))[0] == "Testland (citizen)"
+
+
+def test_a_school_text_question_carries_my_other_wordings_for_a_page_that_draws_a_list() -> None:
+    d = decide(_q("Which school do you attend?", Kind.PROFILE), _ctx())
+    assert d.value == "Example State University"  # what a text box gets
+    assert "Example State University - New Brunswick" in d.alternatives

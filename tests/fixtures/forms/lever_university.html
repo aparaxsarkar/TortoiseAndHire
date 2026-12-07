@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Made-up Lever card with a university picker</title></head>
+<body>
+<form onsubmit="return false">
+  <div class="application-university">
+    <select data-qa="university-dropdown" name="cards[c][field1]" class="select2-hidden-accessible" aria-hidden="true" tabindex="-1">
+      <option value="">Select a university or college</option>
+      <option value="Example State University - North">Example State University - North</option>
+      <option value="Example State University - New Brunswick">Example State University - New Brunswick</option>
+      <option value="Other">Other</option>
+    </select>
+    <span id="shown">Select a university or college</span>
+  </div>
+  <script>
+    document.querySelector('select').addEventListener('change', e => {
+      document.getElementById('shown').textContent = e.target.options[e.target.selectedIndex].text;
+    });
+  </script>
+</form>
+</body></html>

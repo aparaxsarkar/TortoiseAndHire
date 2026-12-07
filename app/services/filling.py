@@ -340,6 +340,7 @@ def plan_fields(
                     d.source,
                     d.value,
                     settle=settle if _uploads(q, d, plan.ats) else 0.0,
+                    alternatives=d.alternatives,
                     suggestions=LEVER_LOCATION_SUGGESTIONS
                     if plan.ats != GREENHOUSE and q.key == "location"
                     else "",

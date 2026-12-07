@@ -19,7 +19,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -115,6 +115,9 @@ class Decision:
     source: str  # "profile:work_authorization.authorized_us" | "standing:3" | "drafted" | "-"
     values: tuple[str, ...] = field(default=(), repr=False)
     reason: str | None = None  # why blank / review: a short phrase, no values
+    # other wordings of the same answer, best first, for a page that draws a list where the
+    # stored form said text (Lever's university picker): never written into a text box
+    alternatives: tuple[str, ...] = field(default=(), repr=False)
 
     @property
     def value(self) -> str:
@@ -830,7 +833,13 @@ def _school(q: Question, c: FillContext, label: str) -> Decision | None:
         if hit is None and edu.school_if_none:
             hit = choose(q.options, [edu.school_if_none])
         return _fill(q, "profile:education.school", hit) if hit else None
-    return _fill(q, "profile:education.school", edu.school)
+    got = _fill(q, "profile:education.school", edu.school)
+    others = tuple(
+        w
+        for w in dict.fromkeys([*wanted, *([edu.school_if_none] if edu.school_if_none else [])])
+        if w != edu.school
+    )
+    return replace(got, alternatives=others)
 
 
 @rule(r"\bmajor\b|field of study|discipline|area of study|course of study")

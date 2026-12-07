@@ -255,6 +255,9 @@ class PlaywrightFormPage:
         that names the place; a box that offers nothing is a failure, not a guess. Some boxes
         find nothing for the whole "City, State, Country" but plenty for "City, State" or the
         city: shorter and shorter is tried, and the suggestion that also names the state wins."""
+        # (Chrome slows the timers of a tab in the background, and a place box searches on a
+        # timer after the typing stops: in a batch the suggestions came too late to be seen)
+        self._page.bring_to_front()
         box = self._page.locator(plan.selector).first
         parts = [p.strip() for p in plan.value.split(",") if p.strip()]
         queries = [plan.value, *(", ".join(parts[:n]) for n in range(len(parts) - 1, 0, -1))]
@@ -501,6 +504,8 @@ class PlaywrightFormPage:
         if plan.kind == "text" and loc.get_attribute("role") == "combobox":
             # a "text" question that is really a place search (a form stored before the marker)
             return self._autocomplete(replace(plan, suggestions=ASHBY_OPTION))
+        if plan.kind == "text" and loc.evaluate("el => el.tagName") == "SELECT":
+            return self._select_by_wording(loc, plan)
         if plan.kind in ("text", "textarea", "phone"):
             loc.fill(plan.value)
             if plan.kind == "phone":
@@ -514,6 +519,20 @@ class PlaywrightFormPage:
             loc.set_checked(plan.value.lower() == "true")
         else:  # file
             loc.set_input_files(plan.value)
+
+    def _select_by_wording(self, loc: Locator, plan: PlanField) -> None:
+        """A question stored as text that the page draws as a list (Lever's university picker:
+        a hidden <select> under a search widget): the option that says one of the wordings,
+        best first - a campus only when the wording names it - set and announced as changed."""
+        texts = [str(t) for t in loc.evaluate("el => [...el.options].map(o => o.text)")]
+        found = pick_option(texts, [plan.value, *plan.alternatives])
+        if found is None:
+            raise LookupError("no such option")
+        loc.evaluate(
+            "(el, i) => { el.selectedIndex = i;"
+            " el.dispatchEvent(new Event('change', {bubbles: true})); }",
+            found,
+        )
 
     def _decline_texts(self, box: Locator) -> None:
         """Some phone questions carry a text-message consent (radios in the same block): "no"
@@ -549,6 +568,8 @@ class PlaywrightFormPage:
             return self._read_file(loc, plan)
         if loc.count() == 0:
             return None
+        if plan.kind == "text" and loc.evaluate("el => el.tagName") == "SELECT":
+            return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))
         if plan.kind in ("text", "textarea", "autocomplete", "phone", "date"):
             return loc.input_value()
         if plan.kind == "select":

@@ -87,3 +87,25 @@ def test_a_submit_button_whose_words_are_in_an_inner_span_is_found_and_pressed(
             page.wait_for_selector("text=Thank you for applying", timeout=5_000)
         finally:
             page.close()
+
+
+def test_a_text_question_the_page_draws_as_a_university_list_picks_my_campus(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    from app.browser.playwright_browser import PlaywrightFormPage
+
+    plan = PlanField(
+        "cards[c][field1]", "Which school do you attend?", '[name="cards[c][field1]"]', "text",
+        "profile:education.school", "Example State University",
+        alternatives=("Example State University - New Brunswick", "Example State"),
+    )  # fmt: skip
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser._context().new_page()
+        try:
+            page.goto(server.url("lever_university.html"))
+            form = PlaywrightFormPage(page)
+            form.fill(plan)  # a hidden <select>: typing would fail; the campus named is chosen
+            assert form.read_back(plan) == "Example State University - New Brunswick"
+            assert page.locator("#shown").inner_text() == "Example State University - New Brunswick"
+        finally:
+            page.close()
