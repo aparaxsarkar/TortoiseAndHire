@@ -531,7 +531,9 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   role you want): `make apply a="--skip JOB_ID --reason ..."` - the job leaves the queue for
   good (undo with "unskip" on the review page's skipped list) and its waiting attempt becomes
   `skipped`, so it stops counting as a form waiting for your Submit. A closed tab with no
-  `--skip` stays "filled" and counts toward the open-forms limit for 48 hours. `make apply a=--status` shows each ATS's clean runs.
+  `--skip` stays "filled" but no longer counts as waiting: "open forms waiting for you" (and
+  the limit on how many a run leaves open) counts the tabs open in the dedicated Chrome, and
+  falls back to the forms filled in the last 48 hours only when the browser can't be reached. `make apply a=--status` shows each ATS's clean runs.
   **A company not to apply to until a date** (a limit such as OpenAI's five applications per 180
   days): `python -m scripts.hold OpenAI --until 2027-02-01 --reason "..."` - every queue (judge,
   form reader, drafter, apply run) leaves that company's jobs alone until the day, new postings

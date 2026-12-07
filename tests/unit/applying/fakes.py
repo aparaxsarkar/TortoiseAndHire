@@ -141,7 +141,9 @@ class FakeBrowser:
         self.opened = 0
 
     def tabs(self) -> list[tuple[str, FakePage]]:
-        return [(p.tag, p) for p in self.pages if p.tag]
+        if self.broken:
+            raise ConnectionError("Chrome isn't running")
+        return [(p.tag, p) for p in self.pages if p.tag and not p.closed]  # (a closed tab is gone)
 
     def new_page(self) -> FakePage:
         if self.broken:

@@ -360,12 +360,23 @@ def test_an_auto_submit_run_is_refused_outright_until_the_ats_has_earned_it(
 def test_open_forms_are_the_filled_ones_still_waiting_for_my_submit(
     db_session: Session, session_factory: SessionFactory, tmp_path: Path
 ) -> None:
-    service = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    service, _ = _open_tabs(session_factory, tmp_path, 1, db_session)
     assert service.open_forms(48) == 0
     attempt = _filled(service, _job(db_session, fit=90, age_days=0))
-    assert service.open_forms(48) == 1
+    assert service.open_forms(48) == 1  # its tab is open in Chrome
     service.record_submission(attempt)  # I pressed Submit: no longer waiting
     assert service.open_forms(48) == 0
+
+
+def test_a_form_whose_tab_i_closed_is_not_counted_as_waiting(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 1, db_session)
+    _filled(service, _job(db_session, fit=90, age_days=0))
+    pages[0].closed = True  # I closed the tab without submitting
+    assert service.open_forms(48) == 0
+    broken = _service(session_factory, tmp_path, FakeBrowser(broken=True))
+    assert broken.open_forms(48) == 1  # no browser: the database's filled forms, as before
 
 
 def test_a_form_i_closed_without_submitting_is_skipped_for_good(
@@ -374,7 +385,7 @@ def test_a_form_i_closed_without_submitting_is_skipped_for_good(
     from app.db.repositories.review import ReviewRepository
     from app.services.apply import ApplyError
 
-    service = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    service, _ = _open_tabs(session_factory, tmp_path, 2, db_session)
     job = _job(db_session, fit=90, age_days=0)
     waiting = _filled(service, job)
     sent_job = _job(db_session, fit=90, age_days=0)
@@ -430,7 +441,8 @@ def test_a_tab_for_a_job_that_had_already_gone_out_is_a_duplicate_reported_and_c
     old = service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])[0].id
     _row(db_session, old).status = "failed"  # the first run could not press Submit
     db_session.commit()
-    new = service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])[0].id
+    other, _ = _open_tabs(session_factory, tmp_path, 1, db_session)  # (a run in another window)
+    new = other.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])[0].id
     assert service.record_submission(new) == "clean"  # the next run's form went out
     pages[0].submitted, pages[0].confirms = 1, True  # and then I submitted the old tab too
     [dup] = service.collect_confirmations()

@@ -485,10 +485,26 @@ class ApplyService:
             return ApplyAttemptRepository(session).counts()
 
     def open_forms(self, within_hours: float) -> int:
-        """Forms filled in the last `within_hours` and still waiting for my Submit."""
-        since = self._clock() - dt.timedelta(hours=within_hours)
+        """Forms waiting for my Submit: the tabs open in the dedicated Chrome whose attempt is
+        filled or needs me (a tab I closed is not waiting, whatever the database says - on
+        2026-12-07 a count of 4 was shown with one tab open). Without the browser, the forms
+        filled in the last `within_hours`."""
+        try:
+            tabs = self._browser().tabs()
+        except Exception:
+            tabs = None
+        if tabs is None:
+            since = self._clock() - dt.timedelta(hours=within_hours)
+            with self._session_factory() as session:
+                return ApplyAttemptRepository(session).filled_since(since)
+        ids: list[uuid.UUID] = []
+        for tag, _ in tabs:
+            with contextlib.suppress(IndexError, ValueError):
+                ids.append(uuid.UUID(tag.split(":", 1)[1]))
         with self._session_factory() as session:
-            return ApplyAttemptRepository(session).filled_since(since)
+            repo = ApplyAttemptRepository(session)
+            waiting = (DbStatus.FILLED.value, DbStatus.NEEDS_REVIEW.value)
+            return sum(1 for i in ids if (a := repo.get(i)) is not None and a.status in waiting)
 
 
 def _start_of_day(now: dt.datetime, timezone: str | None = None) -> dt.datetime:
