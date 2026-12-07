@@ -72,3 +72,18 @@ def test_a_form_i_submit_myself_is_found_by_its_tab_name_and_captured(
     assert done.attempt_id == result.id and done.verdict == "clean"
     row = db_session.scalars(select(ApplyAttempt).where(ApplyAttempt.job_id == job)).one()
     assert row.status == "submitted" and row.submitted_by == "me"
+
+
+def test_a_submit_button_whose_words_are_in_an_inner_span_is_found_and_pressed(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    from app.browser.playwright_browser import PlaywrightFormPage
+
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser._context().new_page()
+        try:
+            page.goto(server.url("submit_span.html"))
+            PlaywrightFormPage(page).submit()  # (Ashby: "<button><span>Submit Application</span>")
+            page.wait_for_selector("text=Thank you for applying", timeout=5_000)
+        finally:
+            page.close()

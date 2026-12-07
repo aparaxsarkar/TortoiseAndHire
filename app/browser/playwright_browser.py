@@ -117,6 +117,7 @@ OPTION = ".select__option"
 ASHBY_OPTION = "[role=option]"  # Ashby's dropdown and search results
 ASHBY_YESNO = ".ashby-application-form-input-yesno"
 ASHBY_COMBO = "input[role=combobox]"
+SUBMIT_NAME = re.compile(r"^\s*submit( application)?\s*$", re.I)
 SUBMIT_BUTTON = 'button:text-matches("^\\s*submit( application)?\\s*$", "i")'
 ASHBY_TITLE = ".ashby-application-form-question-title"
 NO_OPTIONS = ".select__menu-notice"  # "No options": what a search that found nothing shows
@@ -608,7 +609,11 @@ class PlaywrightFormPage:
         self._page.evaluate("t => { window.name = t }", tag)
 
     def submit(self) -> None:
-        button = self._page.locator(SUBMIT_BUTTON)
+        # by role and accessible name first: Ashby's button keeps its words in an inner <span>
+        # (and an icon), which the page-text selector does not see
+        button = self._page.get_by_role("button", name=SUBMIT_NAME)
+        if button.count() != 1:
+            button = self._page.locator(SUBMIT_BUTTON)
         if button.count() != 1:  # none, or several: not a button to guess between
             raise LookupError(f"{button.count()} submit buttons")
         button.first.click()
