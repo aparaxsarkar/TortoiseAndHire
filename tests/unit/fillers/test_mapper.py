@@ -1116,3 +1116,25 @@ def test_the_communities_i_named_are_found_inside_the_options_words() -> None:
     ctx = _ctx(eeo={**ME["eeo"], "communities": ["immigrant"]})
     assert decide(q, ctx).values == ("Refugee or immigrant",)
     assert decide(q, _ctx()).outcome is not Outcome.FILL  # none named: nothing ticked
+
+
+def test_living_in_a_named_metro_area_is_yes_when_the_profile_lists_it() -> None:
+    mine = _ctx(
+        personal={
+            **ME["personal"],
+            "address": {**ME["personal"]["address"], "metro_areas": ["Gotham"]},
+        }
+    )
+    options = (
+        "I am currently living in the San Francisco Bay or Gotham areas",
+        "I do not currently live in Gotham, San Francisco - but I am willing to relocate",
+    )
+    q = _q("Where in the United States will you be working from?", options=options)
+    assert _fill(q, mine)[0] == options[0]
+    yes_no = _q("Are you currently living in the Bay Area or Gotham area?", options=YN)
+    assert _fill(yes_no, mine)[0] == "Yes"
+    # an area the profile does not list is not claimed
+    elsewhere = _q("Are you currently living in the Bay Area or Metropolis area?", options=YN)
+    assert decide(elsewhere, mine).outcome is not Outcome.FILL or _fill(elsewhere, mine)[0] != "Yes"
+    # no metro areas in the profile: nothing is claimed
+    assert decide(q, _ctx()).value != options[0]

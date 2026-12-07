@@ -142,10 +142,19 @@ class WorkdayWizard(WorkdaySession, Protocol):
     def options(self, item: WdField) -> tuple[str, ...]:
         """What a list offers (opened and closed again, nothing chosen)."""
 
+    def search_options(self, item: WdField) -> tuple[str, ...]:
+        """Every option of a search list (scrolled through; nothing chosen)."""
+
     def write(self, item: WdField, value: str) -> None: ...
 
     def read(self, item: WdField) -> str:
         """What the control holds now."""
+
+    def entry_count(self, section: str) -> int:
+        """How many entry panels of a section ("workExperience", "education") the step shows."""
+
+    def add_entry(self, section: str) -> int:
+        """Press the section's "Add" (or "Add Another"); the number of panels it shows now."""
 
     def errors(self) -> list[str]:
         """The page's own complaints about this step (what is missing), the words only."""

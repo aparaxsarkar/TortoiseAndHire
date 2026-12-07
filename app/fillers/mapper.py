@@ -516,6 +516,40 @@ def _offices(q: Question) -> Decision | None:
     return _fill(q, "rule:every-office", *chosen)
 
 
+_LIVES = r"\b(currently )?(live|living|reside|residing|based|located)\b"
+
+
+def _lives_in_named_area(q: Question, c: FillContext) -> Decision | None:
+    """An option that says "I am currently living in the San Francisco Bay or New York areas":
+    mine when one of the metro areas the profile lists is named in it (said 2026-12-07: I live
+    in the New York metropolitan area). Options that start "I do not" are never it."""
+    areas = [norm(a) for a in c.profile.personal.address.metro_areas]
+    if not areas:
+        return None
+    for option in q.options:
+        text = norm(option)
+        if re.match(r"(i )?(do not|don t|am not)\b", text) or not re.search(_LIVES, text):
+            continue
+        if any(re.search(rf"\b{re.escape(a)}\b", text) for a in areas):
+            return _fill(q, "profile:personal.address.metro_areas", option)
+    return None
+
+
+@rule(
+    rf"{_LIVES}.*\b(area|areas|metro|metropolitan|region)\b"
+    rf"|\b(area|areas|metro|metropolitan)\b.*{_LIVES}"
+)
+def _lives_in_area(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Are you currently living in the Bay Area or New York area?" - yes when the profile's
+    metro areas include one the question names. (Anything else is left to the other rules.)"""
+    areas = [norm(a) for a in c.profile.personal.address.metro_areas]
+    if not areas or not any(re.search(rf"\b{re.escape(a)}\b", label) for a in areas):
+        return None
+    if q.options and not yes_no(q.options, True):
+        return _lives_in_named_area(q, c)
+    return _yn(q, "profile:personal.address.metro_areas", True)
+
+
 @rule(
     r"where in the (united states|u s|us|usa)\b.*(work|located|based|live)"
     r"|preferred (office |work )?location|(which|what) (of our )?(offices?|locations?)\b"
@@ -531,6 +565,9 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
             return anywhere
     if q.options and q.multi:  # "select all that apply": I don't mind where - every office
         return _offices(q)
+    lives = _lives_in_named_area(q, c)
+    if lives is not None:
+        return lives
     where = c.location.strip()
     if not where or re.fullmatch(r"remote|anywhere|us|usa|united states", norm(where)):
         return None

@@ -28,10 +28,21 @@ from app.applying.workday import WdField
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.session import session_scope
 from app.drafting.questions import classify
-from app.fillers import FillContext, Outcome, decide, question_from_stored
+from app.fillers import (
+    SCHOOL,
+    WORK,
+    FillContext,
+    Outcome,
+    decide,
+    entry_answer,
+    question_from_stored,
+    wanted,
+)
+from app.fillers.options import choose, choose_containing
 from app.models import ApplicationPacket, Company, Job
 from app.models.enums import AttemptStatus
 from app.profile import LoadedProfile
+from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
 from app.schemas.forms import FormQuestion
 
@@ -125,6 +136,127 @@ def _drawn(wizard: WorkdayWizard, sleep: Callable[[float], None], wait: float) -
         waited += 1.0
 
 
+MAX_ENTRY_FIELDS = 60  # a step's panels hold a dozen fields each: more is not understood
+ENTRY_SETTLE = 1.0  # seconds after a write for the page to redraw (a tick hides "To")
+
+
+def _entry_label(section: str, n: int, item: WdField) -> str:
+    return f"{'job' if section == WORK else 'school'} {n + 1}: {item.label[:60]}"
+
+
+def _write_entry_field(
+    wizard: WorkdayWizard,
+    item: WdField,
+    candidates: tuple[str, ...],
+    sleep: Callable[[float], None],
+) -> str | None:
+    """Write the first wording the control accepts; the value that holds, or None."""
+    if item.control in ("text", "textarea", "date", "checkbox"):
+        wizard.write(item, candidates[0])
+        return candidates[0]
+    if item.control == "dropdown":
+        options = wizard.options(item)
+        hit = choose(options, candidates) or choose_containing(options, candidates)
+        if hit is None:
+            return None
+        wizard.write(item, hit)
+        return hit
+    if item.control == "search":
+        # (the list is read through once, not searched for once per wording)
+        options = wizard.search_options(item)
+        hit = choose(options, candidates)
+        if hit is None:
+            return None
+        wizard.write(item, hit)
+        return hit
+    raise LookupError("a control I don't write")
+
+
+def fill_entries(
+    wizard: WorkdayWizard,
+    profile: Profile,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[list[FieldAudit], list[str]]:
+    """My Experience's work history and schools: a panel per job (all of them) and per school
+    (the two most recent), each field from the profile. Panels are made with the section's Add
+    until there are enough; a panel already there (an earlier run, or Workday's own reading of
+    the resume) is written over, not added to. The page is read again after every write, because
+    a tick on "I currently work here" takes the end date away."""
+    audits: list[FieldAudit] = []
+    problems: list[str] = []
+    for section in (WORK, SCHOOL):
+        have = wizard.entry_count(section)
+        while have < wanted(section, profile):
+            now = wizard.add_entry(section)
+            if now <= have:
+                problems.append(f"could not add another {section} entry")
+                break
+            have = now
+    done: set[tuple[str, str]] = set()
+    for _ in range(MAX_ENTRY_FIELDS):
+        items = [f for f in wizard.fields() if f.group]
+        todo = next((f for f in items if (f.group, f.key) not in done), None)
+        if todo is None:
+            break
+        done.add((todo.group, todo.key))
+        section = todo.group.rsplit("-", 1)[0]
+        panels = list(dict.fromkeys(f.group for f in items if f.group.startswith(section + "-")))
+        n = panels.index(todo.group)
+        if n >= wanted(section, profile):
+            continue  # a panel beyond the ones I want: left alone
+        label = _entry_label(section, n, todo)
+        name = f"{section}[{n}].{todo.key}"
+        answer = entry_answer(section, n, todo.key, profile)
+        if answer is None:
+            if todo.required and not todo.value:
+                problems.append(f"required and nothing to put: {label}")
+            continue
+        if todo.control == "other":
+            if todo.required:
+                problems.append(f"a control I can't write: {label}")
+            continue
+        kind = _kind(todo)
+        try:
+            value = _write_entry_field(wizard, todo, answer.candidates, sleep)
+        except Exception as exc:
+            audits.append(
+                FieldAudit(
+                    name, label, kind, answer.source, False, False, problem=type(exc).__name__
+                )
+            )
+            problems.append(f"could not write: {label}")
+            continue
+        if value is None:
+            # an optional box with nothing to match (a field of study the list lacks) is left
+            # empty and said so; a required one stops the step
+            ok = not todo.required
+            audits.append(
+                FieldAudit(name, label, kind, answer.source, False, ok, problem="no such option")
+            )
+            if todo.required:
+                problems.append(f"no such option: {label}")
+            continue
+        sleep(ENTRY_SETTLE)
+        plan = PlanField(name, label, todo.element, kind, answer.source, value)
+        ok = verify(plan, wizard.read(todo))
+        audits.append(
+            FieldAudit(
+                name,
+                label,
+                kind,
+                answer.source,
+                True,
+                ok,
+                length=len(value) if kind in ("text", "textarea") else None,
+                problem=None if ok else "read back differs",
+            )
+        )
+        if not ok:
+            problems.append(f"did not hold: {label}")
+    return audits, problems
+
+
 def fill_step(
     wizard: WorkdayWizard,
     ctx: FillContext,
@@ -139,7 +271,14 @@ def fill_step(
         return StepResult(name, (), (f"nothing drawn on the step: {name or 'unknown'}",))
     audits: list[FieldAudit] = []
     problems: list[str] = []
+    if name.lower() == "my experience":
+        made, trouble = fill_entries(wizard, ctx.profile, sleep=sleep)
+        audits += made
+        problems += trouble
+        items = _drawn(wizard, sleep, wait)  # (panels were added: the step has more questions)
     for item in items:
+        if item.group:  # an entry's field: written above
+            continue
         if item.control == "other":
             if item.required:
                 problems.append(f"a control I can't write: {item.label[:60]}")

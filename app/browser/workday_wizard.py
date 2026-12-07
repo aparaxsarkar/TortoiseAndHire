@@ -13,7 +13,9 @@ from __future__ import annotations
 import re
 import time
 
-from app.applying.workday import WdField
+from playwright.sync_api import Locator
+
+from app.applying.workday import ENTRY_TITLES, WdField
 from app.browser.playwright_browser import pick_option
 from app.browser.workday import PlaywrightWorkdaySession
 
@@ -23,6 +25,21 @@ _DROPDOWN = (
 )
 _PROMPT = '[data-automation-id="activeListContainer"] [data-automation-id="promptOption"]'
 MAX_DEPTH = 4  # levels of a tree list to go down
+SCROLL_PAUSE = 0.12  # seconds for a list to draw the rows a scroll brought into view
+MAX_SCROLLS = 120  # a list of a few hundred fields shows six at a time
+# scroll the open list of a search box one page down (the list is the nearest scrollable box)
+_SCROLL_LIST = """dir => {
+  const a = document.querySelector('[data-automation-id=activeListContainer]');
+  if (!a) return false;
+  let e = a;
+  while (e && e.scrollHeight <= e.clientHeight + 2) e = e.parentElement;
+  if (!e || e === document.body || e === document.documentElement) {
+    e = [...a.querySelectorAll('*')].find(x => x.scrollHeight > x.clientHeight + 2);
+  }
+  if (!e) return false;
+  e.scrollTop = dir === 0 ? 0 : e.scrollTop + Math.max(e.clientHeight * 0.9, 60);
+  return true;
+}"""
 # where a posting is seen, best branch first
 _BRANCHES = (r"job|board", r"social|online|internet", r"web|career|site")
 
@@ -42,6 +59,7 @@ UPLOAD_WAIT = 8.0  # seconds after a file is attached: Workday reads it and fill
 LIST_WAIT = 1.2  # seconds for a list to open or to filter
 MOVE_WAIT = 20.0  # seconds for "Save and Continue" to land on another step
 POLL = 0.5
+ADD_WAIT = 8.0  # seconds for an added entry's panel to be drawn
 
 _COMPLAINT = re.compile(r"error|required|must|invalid|please|enter|select|missing", re.I)
 _STEP_NAME = re.compile(r"current step \d+ of \d+\s*(.*)", re.S | re.I)
@@ -62,12 +80,15 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   let control = 'other', element = '', options = [], value = '';
   const name = r => ((r.labels && r.labels[0]) ? r.labels[0].innerText : r.value).trim();
   const part = k => f.querySelector('[data-automation-id="dateSection' + k + '-input"]');
-  const month = part('Month');
-  if (month) {
+  const gm = [...f.querySelectorAll('[id]')]
+    .map(e => /^([A-Za-z]+-\\d+)--/.exec(e.id)).find(Boolean);
+  const group = gm ? gm[1] : '';
+  const parts = [part('Month'), part('Day'), part('Year')].filter(Boolean);
+  if (parts.length) {
     control = 'date'; element = f.getAttribute('data-automation-id');
-    const v = [part('Month'), part('Day'), part('Year')].map(i => (i ? i.value : ''));
+    const v = parts.map(i => i.value);
     const two = x => (x.length === 1 ? '0' + x : x);
-    value = v.every(x => x) ? [two(v[0]), two(v[1]), v[2]].join('/') : '';
+    value = v.every(x => x) ? v.map(two).join('/') : '';
   } else if (radios.length) {
     control = 'radio'; element = radios[0].name || radios[0].id;
     options = radios.map(name); const on = radios.find(r => r.checked); value = on ? name(on) : '';
@@ -89,7 +110,7 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
     control = 'text'; element = text.id; value = text.value;
   }
   return {key, label: raw.replace(/\\*/g, '').replace(/\\s+/g, ' ').trim(),
-          required: raw.includes('*'), control, element, options, value};
+          required: raw.includes('*'), control, element, options, value, group};
 }).filter(f => f.key).concat([...document.querySelectorAll(
   '[data-automation-id="attachments-FileUpload"]')].map(box => {
     const id = box.getAttribute('aria-labelledby');
@@ -97,7 +118,8 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
     const items = box.parentElement.querySelectorAll('[data-automation-id^="file-upload-item"]');
     const names = [...items].map(e => e.innerText.trim().split('\\n')[0].trim()).join('\\n');
     return {key: 'attachments', label: raw.replace(/\\*/g, '').trim(), required: raw.includes('*'),
-            control: 'file', element: '', options: [], value: names};
+            control: 'file', element: '', options: [], value: names,
+            group: ''};
   }))"""
 
 
@@ -123,12 +145,21 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                 f["element"],
                 tuple(f["options"]),
                 f["value"],
+                f["group"],
             )
             for f in found
         ]
 
     def _control(self, item: WdField):  # type: ignore[no-untyped-def]
         return self._page.locator(f'[id="{item.element}"]').first
+
+    def _block(self, item: WdField) -> Locator:
+        """The question's own block - among an entry's panels, the one in this item's panel
+        (every job has a `formField-jobTitle`; its fields' ids start with the panel's)."""
+        blocks = self._page.locator(f'[data-automation-id="formField-{item.key}"]')
+        if item.group:
+            blocks = blocks.filter(has=self._page.locator(f'[id^="{item.group}--"]'))
+        return blocks.first
 
     def _close_lists(self) -> None:
         self._page.keyboard.press("Escape")
@@ -143,6 +174,24 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         names = self._offered(item)
         self._close_lists()
         return tuple(names)
+
+    def search_options(self, item: WdField) -> tuple[str, ...]:
+        """Every option of a search list, found by scrolling it a page at a time (it draws a
+        few at a time and typing does not filter it). Nothing is chosen."""
+        self._open(item)
+        seen: dict[str, None] = {}
+        idle = 0
+        for _ in range(MAX_SCROLLS):
+            names = [t.strip() for t in self._page.locator(_PROMPT).all_inner_texts()]
+            before = len(seen)
+            seen.update(dict.fromkeys(n for n in names if n))
+            idle = 0 if len(seen) > before else idle + 1
+            if idle >= 3 or not self._page.evaluate(_SCROLL_LIST, 1):
+                break
+            time.sleep(SCROLL_PAUSE)
+        self._page.evaluate(_SCROLL_LIST, 0)
+        self._close_lists()
+        return tuple(seen)
 
     def _open(self, item: WdField) -> None:
         """Open the control's list. A click that lands while the last list is still closing
@@ -175,19 +224,20 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         if item.control in ("text", "textarea"):
             self._control(item).fill(value)
         elif item.control == "radio":
-            labels = self._page.locator(
-                f'[data-automation-id="formField-{item.key}"] input[type=radio]'
-            )
+            labels = self._block(item).locator("input[type=radio]")
             found = pick_option(list(item.options), [value])
             if found is None:
                 raise LookupError("no such option")
             labels.nth(found).check(force=True)
-        elif item.control == "date":  # MM/DD/YYYY: typed into the month box, it moves on itself
-            month = self._page.locator(
-                f'[data-automation-id="{item.element}"] '
-                '[data-automation-id="dateSectionMonth-input"]'
-            ).first
-            month.focus()  # (the box lies under its display text: focus, not click)
+        elif item.control == "date":  # MM/DD/YYYY (or MM/YYYY, or YYYY): typed into the first
+            first = (
+                self._block(item)
+                .locator(  # box, which moves on by itself
+                    '[data-automation-id^="dateSection"][data-automation-id$="-input"]'
+                )
+                .first
+            )
+            first.focus()  # (the box lies under its display text: focus, not click)
             self._page.keyboard.type(value.replace("/", ""), delay=60)
             self._page.keyboard.press("Tab")
         elif item.control == "checks":
@@ -195,9 +245,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             chosen = {pick_option(list(item.options), [w]) for w in wanted}
             if None in chosen:
                 raise LookupError("no such option")
-            boxes = self._page.locator(
-                f'[data-automation-id="{item.element}"] input[type=checkbox]'
-            )
+            boxes = self._block(item).locator("input[type=checkbox]")
             for i in range(boxes.count()):
                 boxes.nth(i).set_checked(i in chosen, force=True)
         elif item.control == "checkbox":
@@ -220,9 +268,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             raise LookupError("a control I don't write")
 
     def _selected(self, item: WdField) -> int:
-        return self._page.locator(
-            f'[data-automation-id="formField-{item.key}"] [data-automation-id="selectedItem"]'
-        ).count()
+        return self._block(item).locator('[data-automation-id="selectedItem"]').count()
 
     def _drill(self, item: WdField, value: str) -> None:
         """A search list may be a tree ("Job Sites" > "LinkedIn"): pick the wanted leaf where it
@@ -233,12 +279,15 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         for _ in range(MAX_DEPTH):
             names = self._offered(item)
             found = pick_option(names, [value])
-            if found is None:
-                found = _branch(names)
-            if found is None:
-                break
-            self._page.locator(_PROMPT).nth(found).click(force=True)
-            time.sleep(LIST_WAIT)
+            if found is None and self._scroll_click(value):  # (a long list shows a few at a time)
+                time.sleep(LIST_WAIT)
+            else:
+                if found is None:
+                    found = _branch(names)
+                if found is None:
+                    break
+                self._page.locator(_PROMPT).nth(found).click(force=True)
+                time.sleep(LIST_WAIT)
             if self._selected(item) > before:
                 if not self._holds(item, value):  # a leaf, but not mine: take it back
                     self._unselect(item)
@@ -247,15 +296,34 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         self._close_lists()
         raise LookupError("no such option")
 
+    def _scroll_click(self, value: str) -> bool:
+        """Scroll the open list down page by page looking for the wanted option, and click it
+        where it shows. False (the list put back at the top) when it has no such option."""
+        seen: set[str] = set()
+        idle = 0
+        for _ in range(MAX_SCROLLS):
+            names = [t.strip() for t in self._page.locator(_PROMPT).all_inner_texts()]
+            found = pick_option(names, [value])
+            if found is not None:
+                self._page.locator(_PROMPT).nth(found).click(force=True)
+                return True
+            fresh = set(names) - seen
+            seen |= fresh
+            idle = 0 if fresh else idle + 1
+            if idle >= 3 or not self._page.evaluate(_SCROLL_LIST, 1):
+                break
+            time.sleep(SCROLL_PAUSE)
+        self._page.evaluate(_SCROLL_LIST, 0)
+        time.sleep(0.3)
+        return False
+
     def _holds(self, item: WdField, value: str) -> bool:
-        now = next((f for f in self.fields() if f.key == item.key), None)
+        now = self._now(item)
         names = (now.value if now else "").split("\n")
         return pick_option([n for n in names if n], [value]) is not None
 
     def _unselect(self, item: WdField) -> None:
-        chip = self._page.locator(
-            f'[data-automation-id="formField-{item.key}"] [data-automation-id="DELETE_charm"]'
-        )
+        chip = self._block(item).locator('[data-automation-id="DELETE_charm"]')
         for _ in range(chip.count()):
             chip.first.click(force=True)
             time.sleep(0.5)
@@ -270,9 +338,52 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         options.nth(found).click(force=True)
         time.sleep(0.6)
 
+    def _now(self, item: WdField) -> WdField | None:
+        return next((f for f in self.fields() if f.key == item.key and f.group == item.group), None)
+
     def read(self, item: WdField) -> str:
-        now = next((f for f in self.fields() if f.key == item.key), None)
+        now = self._now(item)
         return now.value if now is not None else ""
+
+    # -- entries (work history, schools) ---------------------------------------------------
+
+    def entry_count(self, section: str) -> int:
+        found = self._page.evaluate(
+            """p => new Set([...document.querySelectorAll('[id^="' + p + '-"]')]
+              .map(e => (/^([A-Za-z]+-\\d+)--/.exec(e.id) || [])[1]).filter(Boolean)).size""",
+            section,
+        )
+        return int(found)
+
+    def add_entry(self, section: str) -> int:
+        """Press the "Add" under the section's heading ("Add Another" once there is a panel):
+        the first add button after the heading in the page."""
+        before = self.entry_count(section)
+        title = ENTRY_TITLES.get(section, "")
+        marked = self._page.evaluate(
+            """t => {
+              const h = [...document.querySelectorAll('h4')].find(e => e.innerText.trim() === t);
+              const b = h && [...document.querySelectorAll('[data-automation-id=add-button]')]
+                .find(x => h.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+              if (!b) return false;
+              document.querySelectorAll('[data-wd-add]')
+                .forEach(e => e.removeAttribute('data-wd-add'));
+              b.setAttribute('data-wd-add', '1'); return true;
+            }""",
+            title,
+        )
+        if not marked:
+            return before
+        button = self._page.locator("[data-wd-add]").first
+        button.evaluate("el => el.scrollIntoView({block: 'center'})")
+        time.sleep(0.3)
+        button.click()
+        deadline = time.monotonic() + ADD_WAIT
+        while time.monotonic() < deadline:
+            time.sleep(POLL)
+            if self.entry_count(section) > before:
+                break
+        return self.entry_count(section)
 
     # -- moving on -----------------------------------------------------------------------
 

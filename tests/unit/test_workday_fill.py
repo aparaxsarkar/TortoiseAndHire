@@ -193,3 +193,163 @@ def test_a_clean_run_ends_at_review_filled_and_presses_nothing_after_it() -> Non
     out = service.run(tab, _ctx())  # type: ignore[arg-type]
     assert out.steps == ["My Information", "Review"] and out.stopped is None
     assert out.status.value == "filled" and tab.pressed == 1  # Save and Continue once, never Submit
+
+
+# --- My Experience: work history and school entries --------------------------------------
+
+
+class _Panels:
+    """A scripted My Experience step: "Add" makes a panel with the page's own fields; ticking
+    "I currently work here" takes the end date away, as the page does."""
+
+    FIELDS = {
+        "workExperience": [
+            ("jobTitle", "Job Title", "text", True),
+            ("companyName", "Company", "text", True),
+            ("location", "Location", "text", False),
+            ("currentlyWorkHere", "I currently work here", "checkbox", False),
+            ("startDate", "From", "date", True),
+            ("endDate", "To", "date", True),
+            ("roleDescription", "Role Description", "textarea", False),
+        ],
+        "education": [
+            ("schoolName", "School or University", "text", True),
+            ("degree", "Degree", "dropdown", True),
+            ("fieldOfStudy", "Field of Study", "search", False),
+            ("gradeAverage", "Overall Result (GPA)", "text", False),
+            ("firstYearAttended", "From", "date", False),
+            ("lastYearAttended", "To (Actual or Expected)", "date", False),
+        ],
+    }
+
+    def __init__(self, *, cannot_add: bool = False, fields_of_study: tuple[str, ...] = ()) -> None:
+        self.panels: list[tuple[str, int]] = []  # (section, id)
+        self.values: dict[tuple[str, str], str] = {}
+        self.added: list[str] = []
+        self.cannot_add = cannot_add
+        self.fields_of_study = fields_of_study
+        self.counter = 40
+
+    def step(self) -> str:
+        return "My Experience"
+
+    def entry_count(self, section: str) -> int:
+        return sum(1 for s, _ in self.panels if s == section)
+
+    def add_entry(self, section: str) -> int:
+        if not self.cannot_add:
+            self.counter += 1
+            self.panels.append((section, self.counter))
+            self.added.append(section)
+        return self.entry_count(section)
+
+    def fields(self) -> list[WdField]:
+        out = []
+        for section, n in self.panels:
+            group = f"{section}-{n}"
+            ticked = self.values.get((group, "currentlyWorkHere")) == "true"
+            for key, label, control, required in self.FIELDS[section]:
+                if key == "endDate" and ticked:
+                    continue
+                options = ("BA", "BS", "MS", "PhD") if key == "degree" else ()
+                out.append(
+                    WdField(
+                        key,
+                        label,
+                        required,
+                        control,
+                        f"{group}--{key}",
+                        options,
+                        self.values.get((group, key), ""),
+                        group,
+                    )  # fmt: skip
+                )
+        return out
+
+    def options(self, item: WdField) -> tuple[str, ...]:
+        return item.options
+
+    def search_options(self, item: WdField) -> tuple[str, ...]:
+        return self.fields_of_study
+
+    def write(self, item: WdField, value: str) -> None:
+        self.values[(item.group, item.key)] = value
+
+    def read(self, item: WdField) -> str:
+        return self.values.get((item.group, item.key), "")
+
+
+def _two_and_two() -> Profile:
+    from tests.unit.fillers.test_workday_entries import PROFILE
+
+    return Profile.model_validate(PROFILE)
+
+
+def test_panels_are_added_and_every_field_is_written_from_the_profile() -> None:
+    from app.services.workday_fill import fill_entries
+
+    tab = _Panels(fields_of_study=("Computer Engineering", "Electrical Engineering"))
+    audits, problems = fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert problems == []
+    assert tab.added == ["workExperience", "workExperience", "education", "education"]
+    first, second = list(dict.fromkeys(f.group for f in tab.fields()))[:2]
+    assert tab.values[(first, "jobTitle")] == "Software Intern"
+    assert tab.values[(first, "currentlyWorkHere")] == "true"
+    assert (first, "endDate") not in tab.values  # a current job: the end date is gone
+    assert tab.values[(first, "startDate")] == "06/2026"
+    assert tab.values[(second, "endDate")] == "08/2025"
+    school = next(g for g in dict.fromkeys(f.group for f in tab.fields()) if g.startswith("edu"))
+    assert tab.values[(school, "degree")] == "MS"  # the list's own short code
+    assert tab.values[(school, "lastYearAttended")] == "2027"
+    # "Computer Science" is not in the list: the optional box stays empty, and says so
+    missing = [a for a in audits if a.key.endswith("fieldOfStudy")]
+    assert len(missing) == 2 and all(a.problem == "no such option" and a.verified for a in missing)
+    assert all(a.verified for a in audits)
+    assert "Initech" not in repr(audits)  # audits carry names and sources, never values
+
+
+def test_a_panel_already_there_is_written_over_not_added_to() -> None:
+    from app.services.workday_fill import fill_entries
+
+    tab = _Panels()
+    tab.add_entry("workExperience")
+    tab.added.clear()
+    fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert tab.added == ["workExperience", "education", "education"]  # one job panel was there
+
+
+def test_a_panel_beyond_the_ones_i_want_is_left_alone() -> None:
+    from app.services.workday_fill import fill_entries
+
+    tab = _Panels()
+    for _ in range(3):
+        tab.add_entry("workExperience")
+    tab.added.clear()
+    fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    third = list(dict.fromkeys(f.group for f in tab.fields()))[2]
+    assert not any(g == third for g, _ in tab.values)
+
+
+def test_a_section_that_will_not_add_a_panel_is_a_stop() -> None:
+    from app.services.workday_fill import fill_entries
+
+    _, problems = fill_entries(_Panels(cannot_add=True), _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert problems and "could not add" in problems[0]
+
+
+def test_my_experience_runs_the_entries_before_the_rest_of_the_step() -> None:
+    class Tab(_Panels):
+        def next(self) -> bool:
+            return True
+
+        def errors(self) -> list[str]:
+            return []
+
+    tab = Tab()
+    tab.add_entry(
+        "workExperience"
+    )  # (a step with nothing drawn is a stop: the first panel is there)
+    ctx = FillContext(_two_and_two(), "Acme", "Intern", "", {}, "workday", "Madison, WI")
+    result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert tab.entry_count("workExperience") == 2 and tab.entry_count("education") == 2
+    assert result.problems == ()

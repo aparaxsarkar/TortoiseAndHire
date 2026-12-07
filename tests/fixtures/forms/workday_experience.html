@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Made-up My Experience step</title>
+<style>
+  .list { max-height: 90px; overflow-y: auto; border: 1px solid #888; }
+  .hidden { display: none; }
+</style></head>
+<body>
+<div data-automation-id="progressBarActiveStep">current step 2 of 6 My Experience</div>
+<div data-automation-id="applyFlowMyExpPage">
+  <h4>Work Experience</h4>
+  <div id="work"></div>
+  <button data-automation-id="add-button" id="add-work" type="button">Add</button>
+  <h4>Education</h4>
+  <div id="school"></div>
+  <button data-automation-id="add-button" id="add-school" type="button">Add</button>
+  <h4>Websites</h4>
+  <button data-automation-id="add-button" type="button">Add</button>
+</div>
+<script>
+  let counter = 20;
+  function field(key, label, inner) {
+    return `<div data-automation-id="formField-${key}"><label>${label}</label>${inner}</div>`;
+  }
+  function date(id, parts) {
+    const boxes = parts.map(p =>
+      `<input id="${id}-dateSection${p}-input" data-automation-id="dateSection${p}-input"
+        role="spinbutton" type="text" aria-label="${p}">`).join('/');
+    return `<div id="${id}" data-automation-id="dateInputWrapper" role="group">${boxes}</div>`;
+  }
+  function wire(root) {
+    root.querySelectorAll('input[data-automation-id^=dateSection]').forEach(box => {
+      box.addEventListener('input', () => {
+        const limit = box.getAttribute('aria-label') === 'Year' ? 4 : 2;
+        const next = box.parentElement.querySelectorAll('input');
+        const i = [...next].indexOf(box);
+        if (box.value.length >= limit && next[i + 1]) next[i + 1].focus();
+      });
+    });
+    const tick = root.querySelector('input[type=checkbox]');
+    if (tick) {  // (the real page takes the end date out of the page, it does not hide it)
+      const end = root.querySelector('[data-automation-id="formField-endDate"]');
+      const slot = document.createComment('end');
+      tick.addEventListener('change', () => {
+        if (tick.checked) { end.replaceWith(slot); } else { slot.replaceWith(end); }
+      });
+    }
+    const dd = root.querySelector('button[aria-haspopup=listbox]');
+    if (dd) dd.addEventListener('click', () => {
+      document.querySelectorAll('ul[data-open]').forEach(u => u.remove());
+      const ul = document.createElement('ul');
+      ul.setAttribute('role', 'listbox'); ul.setAttribute('data-open', '1');
+      ['GED', 'High School', 'BA', 'BS', 'MA', 'MS'].forEach(name => {
+        const li = document.createElement('li'); li.setAttribute('role', 'option');
+        li.textContent = name;
+        li.addEventListener('click', () => { dd.textContent = name; ul.remove(); });
+        ul.appendChild(li);
+      });
+      document.body.appendChild(ul);
+    });
+    const search = root.querySelector('input[data-uxi-widget-type=selectinput]');
+    if (search) search.addEventListener('click', () => {
+      document.querySelectorAll('[data-automation-id=activeListContainer]').forEach(u => u.remove());
+      const box = document.createElement('div');
+      box.className = 'list'; box.setAttribute('data-automation-id', 'activeListContainer');
+      for (let i = 0; i < 40; i++) {
+        const o = document.createElement('div');
+        o.setAttribute('data-automation-id', 'promptOption');
+        o.textContent = i === 37 ? 'Computer Engineering' : 'Field number ' + i;
+        o.addEventListener('click', () => {
+          root.querySelector('.chips').innerHTML =
+            `<div data-automation-id="selectedItem">${o.textContent}</div>`;
+          box.remove();
+        });
+        box.appendChild(o);
+      }
+      document.body.appendChild(box);
+    });
+  }
+  function addPanel(section) {
+    const id = ++counter;
+    const div = document.createElement('div');
+    div.setAttribute('role', 'group');
+    if (section === 'work') {
+      const p = `workExperience-${id}`;
+      div.innerHTML =
+        field('jobTitle', 'Job Title*', `<input id="${p}--jobTitle" type="text">`) +
+        field('companyName', 'Company*', `<input id="${p}--companyName" type="text">`) +
+        field('location', 'Location', `<input id="${p}--location" type="text">`) +
+        field('currentlyWorkHere', '', `<input id="${p}--currentlyWorkHere" type="checkbox">
+          <label for="${p}--currentlyWorkHere">I currently work here</label>`) +
+        field('startDate', 'From*', date(`${p}--startDate`, ['Month', 'Year'])) +
+        field('endDate', 'To*', date(`${p}--endDate`, ['Month', 'Year'])) +
+        field('roleDescription', 'Role Description', `<textarea id="${p}--roleDescription"></textarea>`);
+      document.getElementById('work').appendChild(div);
+    } else {
+      const p = `education-${id}`;
+      div.innerHTML =
+        field('schoolName', 'School or University*', `<input id="${p}--schoolName" type="text">`) +
+        field('degree', 'Degree*', `<button id="${p}--degree" aria-haspopup="listbox" type="button">Select One</button>`) +
+        field('fieldOfStudy', 'Field of Study',
+          `<div class="chips"></div><input id="${p}--fieldOfStudy" data-uxi-widget-type="selectinput" type="text">`) +
+        field('gradeAverage', 'Overall Result (GPA)', `<input id="${p}--gradeAverage" type="text">`) +
+        field('firstYearAttended', 'From', date(`${p}--firstYearAttended`, ['Year'])) +
+        field('lastYearAttended', 'To (Actual or Expected)', date(`${p}--lastYearAttended`, ['Year']));
+      document.getElementById('school').appendChild(div);
+    }
+    wire(div);
+  }
+  document.getElementById('add-work').addEventListener('click', () => addPanel('work'));
+  document.getElementById('add-school').addEventListener('click', () => addPanel('school'));
+</script>
+</body></html>

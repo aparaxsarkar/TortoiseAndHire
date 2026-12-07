@@ -163,6 +163,10 @@ def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | No
     return None
 
 
+# the entry sections of My Experience: the panel id prefix -> the heading its Add button sits under
+ENTRY_TITLES = {"workExperience": "Work Experience", "education": "Education"}
+
+
 @dataclass(frozen=True)
 class WdField:
     """One question on a step of Workday's application wizard, as the page shows it."""
@@ -174,3 +178,4 @@ class WdField:
     element: str  # the id of the control inside it (where there is one)
     options: tuple[str, ...] = ()  # radios: what they say; lists: read when asked
     value: str = field(default="", repr=False)  # what it holds now (may be pre-filled)
+    group: str = ""  # the entry panel it belongs to ("workExperience-26"); "" when on the step

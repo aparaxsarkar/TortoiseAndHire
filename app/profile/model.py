@@ -67,6 +67,9 @@ class Address(_Section):
     state: Choices | None = None
     postal_code: Text | None = None
     country: Text | None = None
+    # metro areas I live in, as a form may name them ("New York"): "do you live in the
+    # Bay Area or New York area?" is a yes when one of these is named
+    metro_areas: Choices = Field(default_factory=list, json_schema_extra={OPTIONAL_MARK: True})
 
 
 class Personal(_Section):
@@ -173,6 +176,7 @@ class Education(_Section):
 class Experience(_Section):
     company: Text
     title: Text
+    location: Text | None = _optional()  # a form's "Location" box for this job
     start: Text | None = None
     end: Text | None = None
     current: bool = False
