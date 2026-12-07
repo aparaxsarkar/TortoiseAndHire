@@ -364,9 +364,20 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
 
         with PlaywrightBrowser.connect(launcher.endpoint) as browser:
             found = ApplyService(lambda: browser, private_dir=private).collect_confirmations()
-        for item in found:
+        captured = [item for item in found if item.kind == "submitted"]
+        duplicates = [item for item in found if item.kind == "duplicate"]
+        for item in captured:
             print(f"  submitted: {item.label} ({item.verdict or 'auto'})")
-        print(f"{len(found)} confirmation page(s) captured")
+        for item in duplicates:
+            first = "the worker" if item.already_by == "auto" else "you"
+            print(
+                f"  duplicate, discarded: {item.label} - already submitted earlier (by {first});"
+                " this tab was a second submission and is not counted"
+            )
+        print(
+            f"{len(captured)} confirmation page(s) captured"
+            + (f", {len(duplicates)} duplicate(s) discarded" if duplicates else "")
+        )
         return 0
     if args.lever or args.greenhouse or args.ashby:
         if args.redo and not args.job:

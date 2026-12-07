@@ -123,7 +123,10 @@ class ScheduledApplyService:
         out = Outcome()
         browser_ok = True
         try:
-            out.captured = len(self._apply.collect_confirmations())
+            out.captured = sum(  # (a duplicate - the job had gone out already - is not a capture)
+                getattr(c, "kind", "submitted") == "submitted"
+                for c in self._apply.collect_confirmations()
+            )
         except Exception as exc:  # the browser isn't reachable: nothing can be filled
             out.problems.append(f"browser: {type(exc).__name__}")
             browser_ok = False

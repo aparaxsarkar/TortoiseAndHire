@@ -92,6 +92,11 @@ class Confirmed:
     label: str
     verdict: str | None
     screenshot: str
+    # "submitted": recorded now. "duplicate": the job had already gone out (another attempt
+    # was submitted - by the worker or by me), so this tab's submission is not counted and
+    # the tab is closed. Reported either way: a confirmation page is never passed over quietly
+    kind: str = "submitted"
+    already_by: str | None = None  # for a duplicate: who submitted the job first ("auto" | "me")
 
 
 @dataclass(frozen=True)
@@ -207,6 +212,7 @@ class ApplyService:
             reason = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200] if str(exc) else ''}"
             results = [DriveResult(s.key, AttemptStatus.FAILED, (), (), reason) for s in specs]
             return [self._save(r, job_of[r.key]) for r in results]
+        self._close_stale_tabs(browser, {job.job_id for job in jobs}, set(attempt_ids.values()))
         driver = Driver(
             browser,
             notifier=self._notifier,
@@ -256,7 +262,9 @@ class ApplyService:
         )
         return AttemptResult(attempt_id, result.status, result.fields, shots, result.error)
 
-    def record_submission(self, attempt_id: uuid.UUID, *, shot: str | None = None) -> str | None:
+    def record_submission(
+        self, attempt_id: uuid.UUID, *, shot: str | None = None, proven: bool = False
+    ) -> str | None:
         """The confirmation page was captured: the attempt is `submitted` and the job applied.
         Returns how the run counts: *clean* when the form had been filled and verified at once
         (I pressed Submit on it as it was), *edited* when it was waiting on me."""
@@ -266,7 +274,10 @@ class ApplyService:
             if attempt is None:
                 raise ApplyError("no such attempt")
             before = AttemptStatus(attempt.status)
-            if not can_move(before, AttemptStatus.SUBMITTED):
+            # (`proven`: the confirmation page is on screen - a failed or skipped attempt whose
+            # form I submitted anyway is still a submission)
+            late = proven and before in (AttemptStatus.FAILED, AttemptStatus.SKIPPED)
+            if not (late or can_move(before, AttemptStatus.SUBMITTED)):
                 raise ApplyError(f"a {attempt.status} attempt can't become submitted")
             repo.save(
                 attempt_id,
@@ -304,7 +315,12 @@ class ApplyService:
     def collect_confirmations(self) -> list[Confirmed]:
         """Look at the tabs left open: each one whose page is now a confirmation page (I pressed
         Submit) is captured - screenshot - and its attempt becomes submitted (3.6). A tab that
-        isn't one is left alone. Needs the dedicated Chrome."""
+        isn't one is left alone. Needs the dedicated Chrome.
+
+        Every confirmation page is accounted for, whatever run its tab came from: a tab whose
+        attempt had failed (a worker that could not press Submit, then me pressing it) is still
+        my submission; a tab for a job that had already gone out under another attempt is a
+        **duplicate** - reported, not counted, tab closed."""
         browser = self._browser()
         found: list[Confirmed] = []
         for tag, page in browser.tabs():
@@ -313,27 +329,76 @@ class ApplyService:
             except (IndexError, ValueError):
                 continue
             with self._session_factory() as session:
-                attempt = ApplyAttemptRepository(session).get(attempt_id)
+                repo = ApplyAttemptRepository(session)
+                attempt = repo.get(attempt_id)
                 label = ReviewRepository(session).job_label(attempt.job_id) if attempt else None
-                waiting = attempt is not None and attempt.status in (
-                    DbStatus.FILLED.value,
-                    DbStatus.NEEDS_REVIEW.value,
-                )
-            if not waiting or label is None:
-                continue
+                status = attempt.status if attempt else None
+                first = repo.last_submitted(attempt.job_id) if attempt else None
+                earlier = (first.id, first.submitted_by) if first is not None else None
+            if attempt is None or label is None or status == DbStatus.SUBMITTED.value:
+                continue  # (this very attempt is recorded already)
             try:
                 if not detect_confirmation(page.signals()):
                     continue
-                shot = self._private_dir / SCREENSHOT_DIR / str(attempt_id) / "03-confirmation.png"
-                page.screenshot(shot)
             except Exception:  # a tab that went away between looks
                 continue
+            if earlier is not None and earlier[0] != attempt_id:
+                found.append(Confirmed(attempt_id, label, None, "", "duplicate", earlier[1]))
+                self._note_duplicate(attempt_id)
+                with contextlib.suppress(Exception):
+                    page.close()
+                continue
+            try:
+                shot = self._private_dir / SCREENSHOT_DIR / str(attempt_id) / "03-confirmation.png"
+                page.screenshot(shot)
+            except Exception:
+                continue
             relative = str(shot.relative_to(self._private_dir))
-            verdict = self.record_submission(attempt_id, shot=relative)
+            verdict = self.record_submission(attempt_id, shot=relative, proven=True)
             found.append(Confirmed(attempt_id, label, verdict, relative))
             with contextlib.suppress(Exception):
                 page.close()
         return found
+
+    def _close_stale_tabs(
+        self, browser: Browser, job_ids: set[uuid.UUID], keep: set[uuid.UUID]
+    ) -> None:
+        """A job filled again leaves its earlier tab behind - a second copy of the same form
+        that I might submit too (12 duplicates on 2026-12-07). Before the new tabs open, the
+        earlier tabs of these jobs are closed (a confirmation page among them was captured at
+        the start of the run, so nothing that went out is lost)."""
+        try:
+            tabs = browser.tabs()
+        except Exception:
+            return
+        for tag, page in tabs:
+            try:
+                attempt_id = uuid.UUID(tag.split(":", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            if attempt_id in keep:
+                continue
+            with self._session_factory() as session:
+                attempt = ApplyAttemptRepository(session).get(attempt_id)
+                stale = attempt is not None and attempt.job_id in job_ids
+            if stale:
+                with contextlib.suppress(Exception):
+                    page.close()
+
+    def _note_duplicate(self, attempt_id: uuid.UUID) -> None:
+        with self._session_factory() as session:
+            repo = ApplyAttemptRepository(session)
+            attempt = repo.get(attempt_id)
+            if attempt is None:
+                return
+            repo.save(
+                attempt_id,
+                status=DbStatus(attempt.status),
+                fields=attempt.fields,
+                screenshots=attempt.screenshots,
+                error="duplicate: submitted again after the job had already gone out",
+                finished_at=attempt.finished_at or self._clock(),
+            )
 
     def skip_job(self, job_id: uuid.UUID, *, reason: str | None = None) -> int:
         """I read the filled form and decided not to apply (a networks role, not software): the

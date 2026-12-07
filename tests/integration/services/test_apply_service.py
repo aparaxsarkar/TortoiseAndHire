@@ -395,3 +395,59 @@ def test_a_form_i_closed_without_submitting_is_skipped_for_good(
     assert _row(db_session, sent).status == "submitted"
     with pytest.raises(ApplyError, match="no such job"):
         service.skip_job(uuid.uuid4())
+
+
+def _open_tabs(session_factory: SessionFactory, tmp_path: Path, n: int, db_session: Session):  # type: ignore[no-untyped-def]
+    pages = [FakePage() for _ in range(n)]
+    browser = FakeBrowser(pages=pages)
+    service = ApplyService(
+        lambda: browser, private_dir=tmp_path, session_factory=session_factory,
+        clock=lambda: NOW, leave_open=True,
+    )  # fmt: skip
+    return service, pages
+
+
+def test_a_tab_whose_attempt_had_failed_but_i_submitted_is_still_my_submission(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 1, db_session)
+    job = _job(db_session, fit=90, age_days=0)
+    [attempt] = [r.id for r in service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])]
+    _row(db_session, attempt).status = "failed"  # the worker could not press Submit
+    db_session.commit()
+    pages[0].submitted, pages[0].confirms = 1, True  # ... and I did
+    [done] = service.collect_confirmations()
+    assert done.kind == "submitted" and done.verdict == "edited" and pages[0].closed
+    db_session.expire_all()
+    assert _row(db_session, attempt).status == "submitted"
+
+
+def test_a_tab_for_a_job_that_had_already_gone_out_is_a_duplicate_reported_and_closed(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 2, db_session)
+    job = _job(db_session, fit=90, age_days=0)
+    old = service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])[0].id
+    _row(db_session, old).status = "failed"  # the first run could not press Submit
+    db_session.commit()
+    new = service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])[0].id
+    assert service.record_submission(new) == "clean"  # the next run's form went out
+    pages[0].submitted, pages[0].confirms = 1, True  # and then I submitted the old tab too
+    [dup] = service.collect_confirmations()
+    assert (dup.kind, dup.attempt_id, dup.already_by) == ("duplicate", old, "me")
+    assert pages[0].closed and dup.screenshot == ""
+    db_session.expire_all()
+    row = _row(db_session, old)
+    assert row.status == "failed" and "duplicate" in (row.error or "")
+    assert service.clean_runs() == {"ashby": 1}  # the duplicate counts for nothing
+
+
+def test_filling_a_job_again_closes_its_earlier_tab(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 2, db_session)
+    job = _job(db_session, fit=90, age_days=0)
+    service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])
+    assert not pages[0].closed
+    service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])  # the same job, filled again
+    assert pages[0].closed and not pages[1].closed  # only the new copy is left to submit
