@@ -12,6 +12,7 @@ from app.models.application_import_run import ApplicationImportRun
 from app.models.application_packet import ApplicationPacket
 from app.models.apply_attempt import ApplyAttempt
 from app.models.company import Company
+from app.models.company_hold import CompanyHold
 from app.models.cover import CompanyResearch, CoverLetter
 from app.models.filtered_posting import FilteredPosting
 from app.models.ingestion_error import IngestionError
@@ -34,6 +35,7 @@ __all__ = [
     "ApplicationPacket",
     "Base",
     "Company",
+    "CompanyHold",
     "CompanyResearch",
     "CoverLetter",
     "FilteredPosting",

@@ -129,6 +129,9 @@ class WorkAuthorization(_Section):
     can_obtain_clearance: Answer = None
     can_provide_i9_docs: Answer = None
     other_countries: Choices = Field(default_factory=list)
+    # "List the countries of which you are a citizen or permanent resident, and when you
+    # obtained that status" (export-control text box): written by me, used verbatim
+    citizenship_statement: Text | None = _optional()
     # "Are you a national, citizen or permanent resident of Cuba, Iran, North Korea, Syria ...?"
     # (export-control screening). Asked of everyone, so it's a stored answer, never inferred.
     embargoed_country_ties: Answer = _optional()

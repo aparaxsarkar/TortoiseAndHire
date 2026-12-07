@@ -12,6 +12,7 @@ names and sources, never values.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -51,6 +52,10 @@ log = structlog.get_logger(__name__)
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 PAGE_WAIT = 25.0  # seconds for a step's questions to be drawn (the frame comes first)
+FOLLOW_PASSES = (
+    2  # times a step that will not move on is read again for questions an answer revealed
+)
+FOLLOW_WAIT = 3.0
 MAX_STEPS = 10  # a wizard has six or seven; more is something this code does not understand
 # the steps with a filler so far
 KNOWN_STEPS = frozenset(
@@ -89,6 +94,11 @@ class WorkdayRun:
     steps: list[str] = field(default_factory=list)  # the steps filled, in order
     stopped: str | None = None  # why it stopped, if it did
     status: AttemptStatus = AttemptStatus.NEEDS_REVIEW
+
+
+def _base(name: str) -> str:
+    """A step's name without a part count ("Application Questions 1 of 2"), lower case."""
+    return re.sub(r"\s+\d+\s+of\s+\d+$", "", name.strip(), flags=re.I).lower()
 
 
 def _kind(item: WdField) -> FieldKind:
@@ -186,6 +196,8 @@ def fill_entries(
     audits: list[FieldAudit] = []
     problems: list[str] = []
     for section in (WORK, SCHOOL):
+        if not wizard.has_section(section):
+            continue  # (an employer that asks for the resume only)
         have = wizard.entry_count(section)
         while have < wanted(section, profile):
             now = wizard.add_entry(section)
@@ -217,6 +229,13 @@ def fill_entries(
                 problems.append(f"a control I can't write: {label}")
             continue
         kind = _kind(todo)
+        held = PlanField(
+            name, label, todo.element, kind, answer.source, answer.candidates[0],
+            alternatives=answer.candidates[1:] if kind == "pick" else (),
+        )  # fmt: skip
+        if todo.value and verify(held, todo.value):  # already what I would write
+            audits.append(FieldAudit(name, label, kind, answer.source, False, True))
+            continue
         try:
             value = _write_entry_field(wizard, todo, answer.candidates, sleep)
         except Exception as exc:
@@ -257,6 +276,43 @@ def fill_entries(
     return audits, problems
 
 
+SKILL_GROUPS = ("languages", "ml_ai", "backend", "data", "infra", "frontend")
+SKILLS_ADDED = 10  # how many of my skills go into a skills box
+
+
+def _fill_skills(
+    wizard: WorkdayWizard, item: WdField, profile: Profile
+) -> tuple[FieldAudit, list[str]]:
+    """The skills box: my skills from the profile, languages first, each picked from the list's
+    own entries. Only the skills the list has are added; nothing is guessed."""
+    names: dict[str, None] = {}
+    for group in SKILL_GROUPS:
+        for skill in profile.skills.get(group, []):
+            names.setdefault(skill, None)
+    label = item.label[:90]
+    if not names:
+        return (
+            FieldAudit(
+                item.key, label, "picks", "-", False, not item.required, problem="no skills"
+            ),
+            [f"needs an answer: {label[:60]}"] if item.required else [],
+        )
+    try:
+        added = wizard.add_skills(item, list(names), SKILLS_ADDED)
+    except Exception as exc:
+        return (
+            FieldAudit(item.key, label, "picks", "profile:skills", False, False,
+                       problem=type(exc).__name__),
+            [f"could not write: {label[:60]}"],
+        )  # fmt: skip
+    ok = bool(added) or not item.required
+    audit = FieldAudit(
+        item.key, label, "picks", "profile:skills", bool(added), ok, length=len(added),
+        problem=None if added else "no skill found in the list",
+    )  # fmt: skip
+    return audit, ([] if ok else [f"needs an answer: {label[:60]}"])
+
+
 def fill_step(
     wizard: WorkdayWizard,
     ctx: FillContext,
@@ -282,6 +338,11 @@ def fill_step(
         if item.control == "other":
             if item.required:
                 problems.append(f"a control I can't write: {item.label[:60]}")
+            continue
+        if item.key == "skills" and item.control == "search":
+            audit, trouble = _fill_skills(wizard, item, ctx.profile)
+            audits.append(audit)
+            problems += trouble
             continue
         options = item.options
         # (a search list may be a tree - "Job Sites" > "LinkedIn" - so what it shows first is not
@@ -313,7 +374,15 @@ def fill_step(
                 problems.append(f"required and nothing to put: {item.label[:60]}")
             continue
         value = "true" if item.control == "checkbox" else d.value  # (a fill of a tick is a tick)
-        plan = PlanField(item.key, item.label[:90], item.element, kind, d.source, value)
+        plan = PlanField(
+            item.key,
+            item.label[:90],
+            item.element,
+            kind,
+            d.source,
+            d.values[0] if kind == "pick" and d.values else value,
+            alternatives=d.values[1:] if kind == "pick" else (),
+        )
         if item.value and verify(plan, wizard.read(item)):  # already what I would write
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
@@ -322,7 +391,20 @@ def fill_step(
                 wizard.write(item, value)
             except Exception:  # a list that was still closing from the last answer: once more
                 sleep(1.0)
-                wizard.write(item, value)
+                try:
+                    wizard.write(item, value)
+                except LookupError:
+                    # a search list that has no such option: decide again knowing what it has
+                    # (the answer for "how did you hear" falls back to another honest source)
+                    if item.control != "search":
+                        raise
+                    again = decide(_question(item, wizard.search_options(item)), ctx)
+                    if again.outcome is not Outcome.FILL or again.value == value:
+                        raise
+                    value = again.value
+                    plan = PlanField(item.key, plan.label, item.element, kind, again.source, value)
+                    d = again
+                    wizard.write(item, value)
             got = wizard.read(item)
         except Exception as exc:
             audits.append(
@@ -395,7 +477,7 @@ class WorkdayFillService:
         for _ in range(MAX_STEPS):
             _drawn(wizard, self._sleep, PAGE_WAIT)
             name = wizard.step()
-            if name.lower() == "review":  # every step is filled: the rest (Submit) is mine
+            if _base(name) == "review":  # every step is filled: the rest (Submit) is mine
                 out.steps.append(name)
                 out.status = (
                     AttemptStatus.FILLED
@@ -403,7 +485,7 @@ class WorkdayFillService:
                     else (AttemptStatus.NEEDS_REVIEW)
                 )
                 return out
-            if name.lower() not in KNOWN_STEPS:
+            if _base(name) not in KNOWN_STEPS:
                 out.stopped = f"step not built yet: {name or 'unknown'}"
                 return out
             result = fill_step(wizard, ctx, sleep=self._sleep)
@@ -412,7 +494,20 @@ class WorkdayFillService:
             if result.problems:
                 out.stopped = f"{result.name}: " + "; ".join(result.problems[:4])
                 return out
-            if not wizard.next():
+            moved = wizard.next()
+            for _ in range(FOLLOW_PASSES):
+                if moved:
+                    break
+                # an answer may have made the page ask more (a second question about the year):
+                # read it again, answer what is new, and press once more
+                again = fill_step(wizard, ctx, sleep=self._sleep, wait=FOLLOW_WAIT)
+                seen = {a.key for a in out.audits}
+                out.audits.extend(a for a in again.audits if a.key not in seen)
+                if again.problems:
+                    out.stopped = f"{result.name}: " + "; ".join(again.problems[:4])
+                    return out
+                moved = wizard.next()
+            if not moved:
                 out.stopped = f"{result.name}: the page did not move on: " + "; ".join(
                     wizard.errors()[:3]
                 )

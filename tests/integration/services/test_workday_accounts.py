@@ -188,6 +188,17 @@ def test_an_account_that_signs_straight_in_after_sign_up_needs_no_email(
     assert _status(session_factory) == ("verified", None) and tab.visited == []
 
 
+def test_a_sign_up_that_looked_like_it_needed_an_email_but_signed_in_needs_none(
+    session_factory: SessionFactory,
+) -> None:
+    secrets = _Secrets()
+    tab = _Tab(secrets, create=[Result.NEEDS_VERIFICATION])
+    tab.on_create = lambda: setattr(tab, "stage", Stage.SIGNED_IN)  # the page signed me in
+    result = _service(secrets, session_factory, FakeMailbox(FakePage()))[0].ensure(tab, URL)
+    assert result == AccountResult(KEY, Status.READY, None, created=True)
+    assert _status(session_factory) == ("verified", None) and tab.visited == []
+
+
 def test_a_password_in_the_keychain_signs_in_and_makes_no_new_account(
     session_factory: SessionFactory,
 ) -> None:

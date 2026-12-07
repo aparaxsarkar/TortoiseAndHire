@@ -59,6 +59,7 @@ UPLOAD_WAIT = 8.0  # seconds after a file is attached: Workday reads it and fill
 LIST_WAIT = 1.2  # seconds for a list to open or to filter
 MOVE_WAIT = 20.0  # seconds for "Save and Continue" to land on another step
 POLL = 0.5
+SKILL_WAIT = 5.0  # seconds for a skill's search results to be drawn
 ADD_WAIT = 8.0  # seconds for an added entry's panel to be drawn
 
 _COMPLAINT = re.compile(r"error|required|must|invalid|please|enter|select|missing", re.I)
@@ -175,6 +176,40 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         self._close_lists()
         return tuple(names)
 
+    def add_skills(self, item: WdField, names: list[str], limit: int) -> list[str]:
+        added: list[str] = []
+        box = self._control(item)
+        for name in names:
+            if len(added) >= limit:
+                break
+            self._close_lists()
+            before = self._selected(item)
+            box.evaluate("el => el.scrollIntoView({block: 'center'})")
+            box.click(force=True)
+            box.fill("")
+            self._page.keyboard.type(name, delay=50)
+            self._page.keyboard.press("Enter")
+            wanted = name.lower().strip()
+            deadline = time.monotonic() + SKILL_WAIT
+            hits: list[int] = []
+            while time.monotonic() < deadline and not hits:
+                time.sleep(POLL)
+                texts = [t.strip().lower() for t in self._page.locator(_PROMPT).all_inner_texts()]
+                hits = [
+                    i
+                    for i, t in enumerate(texts)
+                    if t == wanted or re.fullmatch(re.escape(wanted) + r" \([^)]*\)", t)
+                ]
+            if len(hits) == 1:
+                self._press_option(hits[0])
+                time.sleep(0.8)
+                if self._selected(item) > before:
+                    added.append(name)
+                    continue
+            box.fill("")
+            self._close_lists()
+        return added
+
     def search_options(self, item: WdField) -> tuple[str, ...]:
         """Every option of a search list, found by scrolling it a page at a time (it draws a
         few at a time and typing does not filter it). Nothing is chosen."""
@@ -228,7 +263,13 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             found = pick_option(list(item.options), [value])
             if found is None:
                 raise LookupError("no such option")
-            labels.nth(found).check(force=True)
+            try:
+                labels.nth(found).check(force=True)
+            except Exception:  # (a custom radio that ignores check: press it - or its label)
+                labels.nth(found).evaluate(
+                    "el => (el.labels && el.labels[0] ? el.labels[0] : el).click()"
+                )
+                time.sleep(0.3)
         elif item.control == "date":  # MM/DD/YYYY (or MM/YYYY, or YYYY): typed into the first
             first = (
                 self._block(item)
@@ -271,30 +312,53 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         return self._block(item).locator('[data-automation-id="selectedItem"]').count()
 
     def _drill(self, item: WdField, value: str) -> None:
-        """A search list may be a tree ("Job Sites" > "LinkedIn"): pick the wanted leaf where it
-        is; otherwise go down into the branch most like a place a job is seen, and look again.
-        A leaf that is not the wanted one is taken back out at once: nothing is left chosen that
-        was not asked for."""
+        """A search list may be a tree ("Job Sites" > "LinkedIn"). `value` is the wanted wording,
+        or - one to a line - several, best first (LinkedIn, then Indeed, ... then Other): the best
+        is picked where it is; otherwise the branch most like a place a job is seen is gone
+        down into and the list looked at again, and the lesser wordings are taken where the best
+        is nowhere (at the top level a branch is tried first - the best may be inside it; below
+        it the wordings come first, because what is left there are leaves). A leaf that is not
+        one of the wanted is taken back out at once: nothing is left chosen that was not asked
+        for."""
+        wanted = [v for v in value.split("\n") if v.strip()]
+        best, rest = wanted[:1], wanted[1:]
         before = self._selected(item)
-        for _ in range(MAX_DEPTH):
+        for depth in range(MAX_DEPTH):
             names = self._offered(item)
-            found = pick_option(names, [value])
-            if found is None and self._scroll_click(value):  # (a long list shows a few at a time)
+            found = pick_option(names, best)
+            if found is None and self._scroll_click(best[0]):  # (a long list shows a few)
                 time.sleep(LIST_WAIT)
             else:
                 if found is None:
-                    found = _branch(names)
+                    branch = _branch(names)
+                    if branch is not None and pick_option([names[branch]], rest) is not None:
+                        branch = None  # (a name that is one of my fallbacks is a leaf)
+                    lesser = pick_option(names, rest) if rest else None
+                    found = (
+                        (branch if branch is not None else lesser)
+                        if depth == 0
+                        else (lesser if lesser is not None else branch)
+                    )
                 if found is None:
                     break
-                self._page.locator(_PROMPT).nth(found).click(force=True)
+                self._press_option(found)
                 time.sleep(LIST_WAIT)
             if self._selected(item) > before:
-                if not self._holds(item, value):  # a leaf, but not mine: take it back
+                if not self._holds(item, wanted):  # a leaf, but not mine: take it back
                     self._unselect(item)
                     raise LookupError("no such option")
                 return
         self._close_lists()
         raise LookupError("no such option")
+
+    def _press_option(self, index: int) -> None:
+        """Press a list row with the real mouse (a tree's branch opens only for that)."""
+        row = self._page.locator(_PROMPT).nth(index)
+        row.scroll_into_view_if_needed()
+        row.hover()
+        time.sleep(0.2)
+        self._page.mouse.down()
+        self._page.mouse.up()
 
     def _scroll_click(self, value: str) -> bool:
         """Scroll the open list down page by page looking for the wanted option, and click it
@@ -305,7 +369,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             names = [t.strip() for t in self._page.locator(_PROMPT).all_inner_texts()]
             found = pick_option(names, [value])
             if found is not None:
-                self._page.locator(_PROMPT).nth(found).click(force=True)
+                self._press_option(found)
                 return True
             fresh = set(names) - seen
             seen |= fresh
@@ -317,10 +381,10 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         time.sleep(0.3)
         return False
 
-    def _holds(self, item: WdField, value: str) -> bool:
+    def _holds(self, item: WdField, wanted: list[str]) -> bool:
         now = self._now(item)
         names = (now.value if now else "").split("\n")
-        return pick_option([n for n in names if n], [value]) is not None
+        return pick_option([n for n in names if n], wanted) is not None
 
     def _unselect(self, item: WdField) -> None:
         chip = self._block(item).locator('[data-automation-id="DELETE_charm"]')
@@ -346,6 +410,13 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         return now.value if now is not None else ""
 
     # -- entries (work history, schools) ---------------------------------------------------
+
+    def has_section(self, section: str) -> bool:
+        title = ENTRY_TITLES.get(section, "")
+        found = self._page.evaluate(
+            "t => [...document.querySelectorAll('h4')].some(e => e.innerText.trim() === t)", title
+        )
+        return bool(found)
 
     def entry_count(self, section: str) -> int:
         found = self._page.evaluate(

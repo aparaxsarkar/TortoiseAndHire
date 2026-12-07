@@ -1138,3 +1138,121 @@ def test_living_in_a_named_metro_area_is_yes_when_the_profile_lists_it() -> None
     assert decide(elsewhere, mine).outcome is not Outcome.FILL or _fill(elsewhere, mine)[0] != "Yes"
     # no metro areas in the profile: nothing is claimed
     assert decide(q, _ctx()).value != options[0]
+
+
+def test_the_export_control_box_that_asks_for_my_countries_gets_my_own_words() -> None:
+    wa = {**ME["work_authorization"], "citizenship_statement": "Testland (citizen)"}
+    mine = _ctx(work_authorization=wa)
+    q = _q(
+        "Export Control and Compliance: For the sole purpose of determining export licensing "
+        "requirements, please list any countries of which you are a citizen or legal permanent "
+        "resident, and when you obtained such status.",
+        Kind.ELIGIBILITY,
+        types=("textarea",),
+    )
+    assert _fill(q, mine) == (
+        "Testland (citizen)",
+        "profile:work_authorization.citizenship_statement",
+    )
+    # without those words in the profile the old yes / no answer is not put into a text box
+    assert decide(q, _ctx()).value != "Testland (citizen)"
+
+
+def test_how_heard_falls_back_to_another_honest_source_even_when_the_profile_names_one() -> None:
+    q = _q(
+        "How did you hear about us?",
+        options=("Contacted by Company Recruiter", "Internet Job Board / Job Search",
+                 "Referred by Employee"),
+    )  # fmt: skip
+    assert _fill(q, _ctx(logistics={**ME["logistics"], "how_heard": "LinkedIn"}))[0].startswith(
+        "Internet Job Board"
+    )
+
+
+def test_have_you_worked_with_us_before_is_the_previous_employment_question() -> None:
+    q = _q("Have you worked with us before?", options=YN)
+    assert _fill(q)[0] == "No"
+
+
+def test_a_statement_about_sponsorship_with_i_do_need_options_is_answered_from_the_profile() -> (
+    None
+):
+    q = _q(
+        "Applicants must be currently authorized to work in the United States. We will not "
+        "sponsor applicants for work visas in this position now or in the future.",
+        options=("I do not need any sponsorship", "I do need sponsorship"),
+    )
+    assert _fill(q)[0] == "I do need sponsorship"  # the fixture profile needs it
+
+
+def test_a_yearly_pay_range_list_holds_the_salary_expectation() -> None:
+    options = (
+        "less than $25,000/year",
+        "$25,000-$34,999",
+        "$115,000-$124,999",
+        "$150,000 or above",
+    )
+    q = _q("What are your salary requirements for this position?", options=options)
+    mine = _ctx(compensation={"salary_expectation": "120000"})
+    assert _fill(q, mine)[0] == "$115,000-$124,999"
+    hourly = _ctx(compensation={"salary_expectation": "$40/hour"})  # 83,200 a year: no band here
+    assert decide(q, hourly).outcome is not Outcome.FILL or _fill(q, hourly)[0] in options
+
+
+def test_a_list_of_relations_to_tick_gets_none_of_the_above() -> None:
+    q = _q(
+        "If you have a relative employed by Acme, please identify their relationship to you by "
+        "checking the appropriate box(es).",
+        options=("Spouse", "Brother/Sister", "None of the above applies to me."),
+        types=("multi_value_multi_select",),
+    )
+    assert _fill(q)[0] == "None of the above applies to me."
+
+
+def test_a_former_acme_employee_or_contractor_is_the_previous_employment_question() -> None:
+    assert _fill(_q("Are you a former Acme employee or contractor?", options=YN))[0] == "No"
+
+
+def test_a_gpa_yes_no_is_answered_against_the_number_asked() -> None:
+    assert _fill(_q("Do you have a cumulative GPA of 3.0 or higher?", options=YN))[0] == "Yes"
+    assert _fill(_q("Is your GPA at least 3.9?", options=YN))[0] == "No"
+
+
+def test_a_masters_student_not_yet_graduated_is_a_masters_candidate() -> None:
+    masters = _ctx(education=[{**ME["education"][0], "degree": "Master of Science"}])
+    q = _q(
+        "What is your current classification?",
+        options=("Freshman", "Senior", "Graduate", "Master's Candidate", "Master's Graduate"),
+    )
+    assert _fill(q, masters)[0] == "Master's Candidate"
+    assert decide(q, _ctx()).outcome is not Outcome.FILL  # a bachelor's year is never inferred
+
+
+def test_an_f1_student_is_in_the_all_others_category() -> None:
+    q = _q(
+        "Please indicate your current status.",
+        options=(
+            "U.S. Citizen, U.S. Lawful Permanent Resident (Green Card Holder) or Refugee",
+            "All others, including: Visa Holder; Parolee; DACA",
+        ),
+    )
+    assert _fill(q)[0].startswith("All others")
+
+
+def test_the_classification_at_the_end_of_the_year_of_a_finishing_masters_student() -> None:
+    masters = _ctx(education=[{**ME["education"][0], "degree": "Master of Science"}])
+    q = _q(
+        "What will be your classification at the end of the academic year?",
+        options=("Senior", "Graduate", "Master's Candidate", "Master's Graduate"),
+    )
+    assert _fill(q, masters)[0] == "Master's Graduate"
+
+
+def test_a_box_asking_to_provide_my_country_of_citizenship_gets_my_own_words() -> None:
+    wa = {**ME["work_authorization"], "citizenship_statement": "Testland (citizen)"}
+    q = _q(
+        "Please provide country of citizenship and/or permanent residency and the year granted.",
+        Kind.PROFILE,
+        types=("textarea",),
+    )
+    assert _fill(q, _ctx(work_authorization=wa))[0] == "Testland (citizen)"

@@ -142,6 +142,11 @@ class WorkdayWizard(WorkdaySession, Protocol):
     def options(self, item: WdField) -> tuple[str, ...]:
         """What a list offers (opened and closed again, nothing chosen)."""
 
+    def add_skills(self, item: WdField, names: list[str], limit: int) -> list[str]:
+        """Search the skills box for each name and pick the result that is that skill (exactly,
+        or with a parenthetical - "Python (Programming Language)"); the names that were added,
+        at most `limit`. A skill the list has no exact entry for is left out, never guessed."""
+
     def search_options(self, item: WdField) -> tuple[str, ...]:
         """Every option of a search list (scrolled through; nothing chosen)."""
 
@@ -149,6 +154,10 @@ class WorkdayWizard(WorkdaySession, Protocol):
 
     def read(self, item: WdField) -> str:
         """What the control holds now."""
+
+    def has_section(self, section: str) -> bool:
+        """Does the step show this entry section at all (some employers ask for the resume
+        only)?"""
 
     def entry_count(self, section: str) -> int:
         """How many entry panels of a section ("workExperience", "education") the step shows."""

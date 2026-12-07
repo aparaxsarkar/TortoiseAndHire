@@ -15,7 +15,7 @@ import datetime as dt
 
 from sqlalchemy import ColumnElement, Float, and_, cast, exists, func, select
 
-from app.models import Application, ApplicationPacket, Job, QueueSkip
+from app.models import Application, ApplicationPacket, CompanyHold, Job, QueueSkip
 from app.models.enums import JobStatus
 
 HALF_LIFE_DAYS = 30.0  # a 30-day-old posting counts half as much as a new one of the same fit
@@ -36,9 +36,15 @@ def rank(
 
 
 def still_wanted() -> ColumnElement[bool]:
-    """The job isn't closed, and I haven't applied to it or skipped it."""
+    """The job isn't closed, and I haven't applied to it or skipped it, and its company isn't on
+    hold (`company_holds`: not until a date)."""
     applied = exists(
         select(Application.id).where(Application.job_id == Job.id, Application.applied.is_(True))
     )
     skipped = exists(select(QueueSkip.job_id).where(QueueSkip.job_id == Job.id))
-    return and_(Job.status != JobStatus.CLOSED.value, ~applied, ~skipped)
+    held = exists(
+        select(CompanyHold.company_id).where(
+            CompanyHold.company_id == Job.company_id, CompanyHold.until > func.current_date()
+        )
+    )
+    return and_(Job.status != JobStatus.CLOSED.value, ~applied, ~skipped, ~held)

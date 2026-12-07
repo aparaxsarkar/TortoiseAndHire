@@ -227,11 +227,15 @@ class _Panels:
         self.values: dict[tuple[str, str], str] = {}
         self.added: list[str] = []
         self.cannot_add = cannot_add
+        self.without: set[str] = set()  # sections this employer's step does not show
         self.fields_of_study = fields_of_study
         self.counter = 40
 
     def step(self) -> str:
         return "My Experience"
+
+    def has_section(self, section: str) -> bool:
+        return section not in self.without
 
     def entry_count(self, section: str) -> int:
         return sum(1 for s, _ in self.panels if s == section)
@@ -353,3 +357,94 @@ def test_my_experience_runs_the_entries_before_the_rest_of_the_step() -> None:
     result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
     assert tab.entry_count("workExperience") == 2 and tab.entry_count("education") == 2
     assert result.problems == ()
+
+
+def test_a_source_list_without_linkedin_gets_the_next_honest_source() -> None:
+    class Search(_Tab):
+        def search_options(self, item: WdField) -> tuple[str, ...]:
+            return ("Contacted by Company Recruiter", "Internet Job Board /\xa0 Job Search",
+                    "Referred by Employee")  # fmt: skip
+
+        def write(self, item: WdField, value: str) -> None:
+            if value not in self.search_options(item):
+                raise LookupError("no such option")
+            super().write(item, value)
+
+    tab = Search([WdField("source", "How Did You Hear About Us?", True, "search", "x")])
+    result = fill_step(tab, _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert result.problems == () and all(a.verified for a in result.audits)
+    assert tab.read(tab.fields()[0]).startswith("Internet Job Board")
+
+
+def test_a_step_without_the_entry_sections_is_not_a_failure() -> None:
+    from app.services.workday_fill import fill_entries
+
+    tab = _Panels(cannot_add=True)
+    tab.without = {"workExperience", "education"}  # an employer that asks for the resume only
+    audits, problems = fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert audits == [] and problems == []
+
+
+def test_the_skills_box_gets_my_skills_the_list_has_languages_first() -> None:
+    class Skills(_Tab):
+        asked: list[str] = []
+
+        def add_skills(self, item: WdField, names: list[str], limit: int) -> list[str]:
+            self.asked = names
+            return [n for n in names if n != "Zig"][:limit]  # the list has no "Zig"
+
+    profile = Profile.model_validate(
+        {**ME, "skills": {"ml_ai": ["PyTorch"], "languages": ["Zig", "Python"]}}
+    )
+    ctx = FillContext(profile, "Acme", "Intern", "", {}, "workday", "Madison, WI")
+    tab = Skills([WdField("skills", "Type to Add Skills", True, "search", "skills--skills")])
+    result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert tab.asked == ["Zig", "Python", "PyTorch"] and result.problems == ()
+    assert result.audits[0].verified and result.audits[0].length == 2
+
+
+def test_a_required_skills_box_with_nothing_found_stops_the_step() -> None:
+    class Nothing(_Tab):
+        def add_skills(self, item: WdField, names: list[str], limit: int) -> list[str]:
+            return []
+
+    profile = Profile.model_validate({**ME, "skills": {"languages": ["Python"]}})
+    ctx = FillContext(profile, "Acme", "Intern", "", {}, "workday", "Madison, WI")
+    tab = Nothing([WdField("skills", "Type to Add Skills", True, "search", "skills--skills")])
+    result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert result.problems and result.problems[0].startswith("needs an answer")
+
+
+def test_a_step_split_in_parts_is_the_same_step() -> None:
+    from app.services.workday_fill import _base
+
+    assert _base("Application Questions 1 of 2") == "application questions"
+    assert _base("My Experience") == "my experience"
+
+
+def test_a_step_that_will_not_move_on_is_read_again_for_questions_an_answer_revealed() -> None:
+    from app.services.workday_fill import WorkdayFillService
+
+    class Reveals(_Tab):
+        def __init__(self) -> None:
+            super().__init__([_wd("city", "City")])
+            self.presses = 0
+
+        def next(self) -> bool:
+            self.presses += 1
+            if self.presses == 1:  # the first press shows a new question and does not move on
+                self._fields["legalName--firstName"] = _wd("legalName--firstName", "First Name")
+                return False
+            self.name = "Review"
+            return True
+
+    tab = Reveals()
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    out = service.run(tab, _ctx())  # type: ignore[arg-type]
+    assert out.stopped is None and tab.presses == 2
+    assert [a.key for a in out.audits] == ["city", "legalName--firstName"]
+
+
+def test_the_tick_that_closes_a_voluntary_disclosure_notice_is_agreed() -> None:
+    got = decide(_q("agreement", "I agree to the above", ("I agree to the above",)), _ctx())
+    assert got.outcome is Outcome.FILL and got.source == "rule:consent-processing"

@@ -528,6 +528,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   good (undo with "unskip" on the review page's skipped list) and its waiting attempt becomes
   `skipped`, so it stops counting as a form waiting for your Submit. A closed tab with no
   `--skip` stays "filled" and counts toward the open-forms limit for 48 hours. `make apply a=--status` shows each ATS's clean runs.
+  **A company not to apply to until a date** (a limit such as OpenAI's five applications per 180
+  days): `python -m scripts.hold OpenAI --until 2027-02-01 --reason "..."` - every queue (judge,
+  form reader, drafter, apply run) leaves that company's jobs alone until the day, new postings
+  included; `python -m scripts.hold --list` shows the holds in force, `... OpenAI --release` lifts it.
   Once an ATS is at 20, `make apply a="--greenhouse --auto-submit --limit 3"` fills and
   presses Submit by itself on forms where every field verified (otherwise it only fills),
   waits for the confirmation page, and stops at today's cap (`AUTOSUBMIT_DAILY_CAP`, default

@@ -228,9 +228,10 @@ _TRUTHFUL = re.compile(r"\bcertif\w*\b.*\b(true|accurate|complete|correct|18)\b"
 # and "I meet the required qualifications" (even where it isn't true: they can decline me)
 _AGREED_TOPICS = re.compile(
     r"acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b|"
-    r"record(ed|ing)|transcription|transcribe|notetaker|arbitrat|at will|safe sender|"
+    r"record(ed|ing)|transcription|transcribe|notetaker|arbitrat|\bat will\b|safe sender|"
     r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
     r"have read.*export control|terms (and|&) conditions|terms of use"
+    r"|^i agree to the above$"  # (the tick that closes a voluntary-disclosure notice)
 )
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
@@ -244,7 +245,7 @@ _PROCESSING = re.compile(
     r"|\bconsent\b|\bprivacy\b|terms (of|and)|ai notetaker|data protection"
     r"|\bsms\b|whatsapp|text messages?|mobile messages?|via text|text/sms"
     r"|\bshare my (resume|information|data)\b|\bsharing your (application|resume|information)\b"
-    r"|\bcertif(y|ies|ying)\b|arbitrat|at will|transcription|transcribe|notetaker|safe sender"
+    r"|\bcertif(y|ies|ying)\b|arbitrat|\bat will\b|transcription|transcribe|notetaker|safe sender"
     r"|\brecord(ed|ing)?\b.*\binterview|\binterview\b.*\brecord"
     r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
 )
@@ -365,7 +366,19 @@ def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
         pairs = [("require_sponsorship_now_or_future", wa.require_sponsorship_now_or_future)]
     for name, value in pairs:
         if value is not None:
-            return _yn(q, f"profile:work_authorization.{name}", value)
+            got = _yn(q, f"profile:work_authorization.{name}", value)
+            if (
+                got is None and q.options
+            ):  # "I do need sponsorship" / "I do not need any sponsorship"
+                got = _pick_re(
+                    q,
+                    f"profile:work_authorization.{name}",
+                    r"\b(do|will) need\b|(?<!not )\bneed (any )?sponsorship|will require"
+                    r"|(?<!not )\brequire sponsorship"
+                    if value
+                    else r"\b(do|will) not need\b|\bno sponsorship|not require|\bdo not require",
+                )
+            return got
     return None
 
 
@@ -378,6 +391,20 @@ def _embargo(q: Question, c: FillContext, label: str) -> Decision | None:
     if ties is False and any(re.search(rf"\b{re.escape(h)}\b", label) for h in home):
         ties = True
     return _yn(q, "profile:work_authorization.embargoed_country_ties", ties)
+
+
+@rule(
+    r"(list|name|state|which|what|tell us|provide|give|enter)\b.*\bcountr(y|ies)\b.*"
+    r"\b(citizen|permanent resident|national)"
+)
+def _countries_of_citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Please list any countries of which you are a citizen or permanent resident, and when you
+    obtained such status" (export-control screening): a text box, answered with my own words
+    for it - never the yes / no of the U.S.-person question the section is headed with."""
+    wa = c.profile.work_authorization
+    if q.options or not wa.citizenship_statement:
+        return None
+    return _fill(q, "profile:work_authorization.citizenship_statement", wa.citizenship_statement)
 
 
 @rule(r"u s person|itar|export (control|licen|law|regulation|administration)")
@@ -407,6 +434,21 @@ def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
     elif isinstance(held, str):
         return None  # a clearance level: the form's own wording must match - review
     return _yn(q, "profile:work_authorization.hold_clearance", bool(held))
+
+
+@rule(
+    r"(indicate|select|state) (your )?(current )?(citizenship |immigration )?status"
+    r"|your current status"
+)
+def _status_category(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Please indicate your current status": U.S. citizen / permanent resident / refugee, or
+    "All others, including: Visa Holder ..." - the profile says which of the two I am."""
+    wa = c.profile.work_authorization
+    others = next((o for o in q.options if norm(o).startswith("all others")), None)
+    citizen = any("citizen" in norm(o) for o in q.options)
+    if others is None or not citizen or wa.us_citizen is not False or wa.us_citizen_or_lpr:
+        return None
+    return _fill(q, "profile:work_authorization.us_citizen", others)
 
 
 @rule(r"citizen|permanent resident|green card|\blpr\b|national of")
@@ -627,7 +669,52 @@ def _skills_text(q: Question, c: FillContext, label: str) -> Decision | None:
 @rule(r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect")
 def _salary(q: Question, c: FillContext, label: str) -> Decision | None:
     pay = c.profile.compensation.salary_expectation
-    return _pick(q, "profile:compensation.salary_expectation", [pay] if pay else [])
+    got = _pick(q, "profile:compensation.salary_expectation", [pay] if pay else [])
+    if got is None and pay and q.options:
+        annual = _annual(pay)
+        band = _salary_band(q.options, annual) if annual else None
+        if band:
+            return _fill(q, "profile:compensation.salary_expectation", band)
+    return got
+
+
+_MONEY = re.compile(r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?", re.I)
+
+
+def _annual(pay: str) -> float | None:
+    """The yearly figure in "120000", "$120,000" or "$40/hour" (hours: 2,080 a year)."""
+    found = _MONEY.search(pay)
+    if not found:
+        return None
+    value = float(found.group(1).replace(",", "")) * (1000 if found.group(2) else 1)
+    return value * 2080 if re.search(r"hour|/hr|per hr", pay.lower()) else value
+
+
+def _salary_band(options: Sequence[str], annual: float) -> str | None:
+    """The option whose range holds a yearly figure: "$115,000-$124,999", "less than $25,000",
+    "$150,000 or above". None when no option is a money range."""
+    for option in options:
+        nums = [
+            float(m.group(1).replace(",", "")) * (1000 if m.group(2) else 1)
+            for m in _MONEY.finditer(option)
+        ]
+        if not nums or max(nums) < 1000:
+            continue
+        low = option.lower()
+        if re.search(r"less than|under|below|up to", low) and len(nums) == 1:
+            hit = annual < nums[0]
+        elif (
+            re.search(r"or (above|more|higher|over)|\+|and (above|over)|at least|over", low)
+            and len(nums) == 1
+        ):
+            hit = annual >= nums[0]
+        elif len(nums) >= 2:
+            hit = nums[0] <= annual <= nums[1] + 1
+        else:
+            continue
+        if hit:
+            return option
+    return None
 
 
 @rule(
@@ -775,6 +862,41 @@ def _degree_entry(c: FillContext, label: str) -> Any:
     return next((e for e in entries if re.search(want, e.degree.lower())), None)
 
 
+@rule(r"(current )?(student )?classification|class standing|(current )?year in (school|college)")
+def _classification(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Freshman ... Senior / Graduate / Master's Candidate": a master's student not yet
+    graduated is a master's candidate (else the graduate level); a bachelor's year is not
+    inferred."""
+    edu = _education(c)
+    if edu is None or not q.options or not edu.end_is_expected:
+        return None
+    if not re.search(r"master|m\.? ?s\b|\bmba\b", edu.degree.lower()):
+        return None
+    after = re.search(
+        r"end of|by the end|upon graduation|after (the )?(this )?(academic )?year", label
+    )
+    patterns = (
+        (
+            r"master s graduate|master graduate",
+            r"^graduate\b",
+            r"master s candidate|master candidate",
+        )
+        if after  # (a master's student finishing this year is a graduate by its end)
+        else (r"master s candidate|master candidate", r"graduate student|^graduate\b")
+    )
+    for pattern in patterns:
+        got = _pick_re(q, "profile:education.degree", pattern)
+        if got is not None:
+            return got
+    return None
+
+
+_GPA_AT_LEAST = re.compile(
+    r"(\d(?:\.\d+)?) ?(?:\+|or (?:higher|above|better|more|greater))"
+    r"|(?:at least|minimum(?: of)?|above|higher than|greater than) (\d(?:\.\d+)?)"
+)
+
+
 @rule(r"\bgpa\b|grade point|overall average|cumulative (average|gpa)")
 def _gpa(q: Question, c: FillContext, label: str) -> Decision | None:
     edu = _degree_entry(c, label)
@@ -797,6 +919,11 @@ def _gpa(q: Question, c: FillContext, label: str) -> Decision | None:
         number = float(value)
     except ValueError:
         return None
+    asked = _GPA_AT_LEAST.search(q.label.lower())
+    if asked and yes_no(q.options, True) and yes_no(q.options, False):
+        # "Do you have a cumulative GPA of 3.0 or higher?": a yes / no against the number
+        floor = float(asked.group(1) or asked.group(2))
+        return _yn(q, "profile:education.gpa", number >= floor)
     got = _pick(
         q,
         "profile:education.gpa",
@@ -872,6 +999,8 @@ _NOT_A_SOURCE = re.compile(
 )
 
 
+_WORKDAY_HEARD = ("LinkedIn", "Indeed", "Handshake", "Other")
+
 _HEARD = (
     r"hear about|heard about|how did you (first |initially |originally )?(find|learn|come|hear)"
     r"|where did you (first |initially )?(find|see|learn|hear)|first learn(ed)? about"
@@ -882,15 +1011,21 @@ _HEARD = (
 @rule(_HEARD)
 def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
     said = c.profile.logistics.how_heard
-    wanted = [said] if said else list(_HEARD_CANDIDATES)
+    wanted = [*([said] if said else []), *_HEARD_CANDIDATES]  # (what I said, then the others)
     source = "profile:logistics.how_heard" if said else "constant:how_heard"
+    if not q.options and c.ats == "workday":
+        # (Workday's source list shows its options only when opened, and may be a tree: every
+        # wording, best first, goes to the page, which takes the best one it has)
+        return _fill(
+            q, source, *dict.fromkeys(w for w in wanted if w in _WORKDAY_HEARD or w == said)
+        )
     if not q.options:
         return _fill(q, source, said or "LinkedIn")
     hit = choose(q.options, wanted)
-    if hit is None and not said:  # "Zoox Careers Page", "Company Career Site", "Indeed Job Board"
+    if hit is None:  # "Zoox Careers Page", "Company Career Site", "Indeed Job Board"
         hit = choose_containing(q.options, ("careers page", "career site", "career page",
             "company website", "job board", "job site", "website", "online"))  # fmt: skip
-    if hit is None and not said:  # still a required question: any place I could have seen it
+    if hit is None:  # still a required question: any place I could have seen it
         hit = next((o for o in q.options if not _NOT_A_SOURCE.search(norm(o))), None)
     return _fill(q, source, hit) if hit else None
 
@@ -987,12 +1122,19 @@ def _communities(q: Question, c: FillContext, label: str) -> Decision | None:
 )
 def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     if q.options or "?" in q.label:
-        return _yn(q, "constant:no_referral", False)
+        got = _yn(q, "constant:no_referral", False)
+        if got is None and q.options:  # a list of relations: "None of the above applies to me."
+            got = _pick_re(
+                q, "constant:no_referral", r"^none\b|not applicable|\bn a\b|no relatives?"
+            )
+        return got
     return None
 
 
 @rule(
-    r"(previously|ever|before) (worked|employed|been employed)|former employee|worked (here|for|at)"
+    r"(previously|ever|before) (worked|employed|been employed)|former (\w+ )?(employee|contractor)"
+    r"|worked (here|for|at)"
+    r"|(worked|employed) (with|by) us\b|\bwith us before\b"
     r"|(provided|performed) services (to|for)|(contract|temporary) (worker|employee)|consultant"
 )
 def _previous(q: Question, c: FillContext, label: str) -> Decision | None:

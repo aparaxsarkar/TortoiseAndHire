@@ -27,6 +27,7 @@ TABLES = {
     "workday_accounts",
     "company_research",
     "cover_letters",
+    "company_holds",
 }
 
 

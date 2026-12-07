@@ -135,6 +135,10 @@ class WorkdayAccountService:
             if result is not Result.RULES:
                 break
         if result is Result.NEEDS_VERIFICATION:
+            # (a tenant that sends no emailed link signs the new account straight in, whatever
+            # "verify" words the page showed on the way: look before waiting for mail)
+            if session.open(url) is Stage.SIGNED_IN:
+                return self._finish(session, key, Result.OK, created=True)
             return self._verify(session, key, password, seen=seen, created=True)
         if result in (Result.EXISTS, Result.UNKNOWN):
             # the sign-up failed: the account may be there already, under my work email, with a

@@ -33,7 +33,9 @@ if TYPE_CHECKING:
     from app.browser.workday import PlaywrightWorkdaySession
     from app.browser.workday_wizard import PlaywrightWorkdayWizard
 
-SUGGEST_WAIT_MS = 4_000  # for a place box's suggestions, per query
+SUGGEST_READS = 8  # times the suggestions are read before the first that names the city is taken
+SUGGEST_SETTLE_MS = 600  # between those reads
+SUGGEST_WAIT_MS = 8_000  # for a place box's suggestions, per query
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
 
@@ -269,11 +271,21 @@ class PlaywrightFormPage:
             raise PlaywrightTimeoutError("no suggestions for the place")
         city = parts[0].lower() if parts else ""
         state = parts[1].lower() if len(parts) > 1 else ""
-        texts = items.all_inner_texts()
-        mine = [i for i, t in enumerate(texts) if t.strip().lower().startswith(city)]
-        wanted = next((i for i in mine if state and state in texts[i].lower()), None)
-        if wanted is None:
-            wanted = mine[0] if mine else 0
+        # (the list is drawn as the letters arrive: the first suggestion to show is not the list -
+        # read again until the place I mean is in it, never take whatever is on top)
+        wanted = None
+        for _ in range(SUGGEST_READS):
+            texts = items.all_inner_texts()
+            mine = [i for i, t in enumerate(texts) if t.strip().lower().startswith(city)]
+            wanted = next((i for i in mine if state and state in texts[i].lower()), None)
+            if wanted is not None or (mine and not state):
+                wanted = wanted if wanted is not None else mine[0]
+                break
+            self._page.wait_for_timeout(SUGGEST_SETTLE_MS)
+        else:
+            if not mine:
+                raise PlaywrightTimeoutError("the place is not among the suggestions")
+            wanted = mine[0]
         items.nth(wanted).click()
         self._await_value(box, texts[wanted].split("\n")[0])
 
