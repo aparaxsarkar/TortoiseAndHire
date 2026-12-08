@@ -77,3 +77,11 @@ def test_check_profile_fails_cleanly_without_a_profile(
 
     assert run(str(tmp_path)) == 1
     assert "NOT OK" in capsys.readouterr().err
+
+
+def test_a_country_is_spelled_as_a_country_list_spells_it() -> None:
+    from app.services.filling import _country_option
+
+    assert _country_option("USA") == "United States"
+    assert _country_option("United States of America") == "United States"
+    assert _country_option("India") == "India" and _country_option(None) is None

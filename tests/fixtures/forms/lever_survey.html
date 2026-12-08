@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Made-up Lever form with a country survey</title></head>
+<body>
+<form id="application-form" onsubmit="return false"><ul>
+  <li class="application-question"><label><div class="application-label">What is your location?</div>
+    <div class="application-field"><select class="candidate-location"><option value="">Select...</option>
+      <option value="CA">Canada</option><option value="US">United States</option>
+      <option value="UM">United States Minor Outlying Islands</option></select></div></label></li>
+</ul>
+<ul id="us" style="display:none">
+  <li class="application-question"><div class="application-label full-width multiple-choice"><div class="text">What best describes your gender?</div></div>
+    <div class="application-field full-width"><ul>
+      <li><label><input type="radio" name="surveysResponses[us][responses][field0]" value="Woman"><span class="application-answer-alternative">Woman</span></label></li>
+      <li><label><input type="radio" name="surveysResponses[us][responses][field0]" value="Man"><span class="application-answer-alternative">Man</span></label></li>
+    </ul></div></li>
+</ul>
+<ul id="ca" style="display:none">
+  <li class="application-question"><div class="application-label"><div class="text">Canadian survey question</div></div>
+    <div class="application-field"><label><input type="radio" name="surveysResponses[ca][responses][field0]" value="A"><span class="application-answer-alternative">A</span></label></div></li>
+</ul>
+<script>
+  document.querySelector('select.candidate-location').addEventListener('change', e => {
+    document.getElementById('us').style.display = e.target.value === 'US' ? '' : 'none';
+    document.getElementById('ca').style.display = e.target.value === 'CA' ? '' : 'none';
+  });
+</script>
+</form></body></html>

@@ -186,8 +186,12 @@ class AutoApplyService:
                         plan.resume_key,
                         unanswered,
                         press,
-                        frozenset(q.key for q in plan.questions),
-                        follow_up(plan, self._fill.profile) if ats == "ashby" else None,
+                        # (a question stored without its words - Lever's surveys keep only
+                        # the field's name - is read from the page instead, with its words)
+                        frozenset(q.key for q in plan.questions if q.label.strip() != q.key),
+                        # (Ashby reveals questions after answers; Lever shows a country's
+                        # survey once the country is picked)
+                        follow_up(plan, self._fill.profile) if ats in ("ashby", LEVER) else None,
                     ),  # fmt: skip
                 )
             )

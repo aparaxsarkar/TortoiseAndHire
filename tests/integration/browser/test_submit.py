@@ -109,3 +109,26 @@ def test_a_text_question_the_page_draws_as_a_university_list_picks_my_campus(
             assert page.locator("#shown").inner_text() == "Example State University - New Brunswick"
         finally:
             page.close()
+
+
+def test_lever_survey_questions_show_for_the_country_picked_and_are_read_with_their_words(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    from app.browser.playwright_browser import PlaywrightFormPage
+
+    country = PlanField(
+        "candidate-location", "What is your location?", "select.candidate-location", "select",
+        "profile:personal.address.country", "United States", optional=True,
+    )  # fmt: skip
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser._context().new_page()
+        try:
+            page.goto(server.url("lever_survey.html"))
+            form = PlaywrightFormPage(page)
+            assert form.new_questions(set()) == []  # no country yet: no survey
+            form.fill(country)
+            [gender] = form.new_questions(set())  # the US survey only, with its own words
+            assert gender.label == "What best describes your gender?"
+            assert gender.control == "single" and gender.options == ("Woman", "Man")
+        finally:
+            page.close()

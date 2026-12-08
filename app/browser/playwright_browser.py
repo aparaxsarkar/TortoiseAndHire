@@ -101,6 +101,26 @@ _LIVE_QUESTIONS = """() => {
   }).filter(q => q.key);
 }"""
 
+# Lever's demographic surveys (2026-12-07): a survey for the country picked in "What is your
+# location?" shows its questions - radios / ticks named `surveysResponses[<survey>][responses]
+# [fieldN]` inside `li.application-question` - only once that country is chosen
+_LEVER_LIVE = """() => {
+  const els = [...document.querySelectorAll('[name^="surveysResponses["]')]
+    .filter(e => e.offsetParent && e.type !== 'hidden');
+  return [...new Set(els.map(e => e.name))].map(name => {
+    const mine = els.filter(e => e.name === name);
+    const block = mine[0].closest('li.application-question') || mine[0].parentElement;
+    const title = block.querySelector('.application-label .text, .application-label');
+    const label = title ? title.innerText.replace(/\u2731/g, '').trim() : '';
+    const required = !!block.querySelector('.application-label .required') || mine[0].required;
+    const kind = mine[0].type;
+    const control = kind === 'radio' ? 'single' : kind === 'checkbox' ? 'multi'
+      : mine[0].tagName === 'TEXTAREA' ? 'textarea' : kind === 'text' ? 'text' : 'other';
+    const options = mine.map(e => (e.closest('label')?.innerText || e.value || '').trim());
+    return {key: name, label, required, control, options: control === 'text' ? [] : options};
+  }).filter(q => q.label);
+}"""
+
 _OPAQUE = """el => { for (let n = el; n; n = n.parentElement) {
   if (parseFloat(getComputedStyle(n).opacity) === 0) return false } return true }"""
 
@@ -203,6 +223,7 @@ class PlaywrightFormPage:
 
     def new_questions(self, known: Collection[str]) -> list[LiveQuestion]:
         found: list[dict[str, Any]] = self._page.evaluate(_LIVE_QUESTIONS)
+        found += self._page.evaluate(_LEVER_LIVE)
         return [
             LiveQuestion(
                 str(f["key"]),

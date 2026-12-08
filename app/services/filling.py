@@ -194,6 +194,19 @@ def _selector(ats: str, key: str) -> str:
 
 
 LEVER_LOCATION_SUGGESTIONS = ".dropdown-location"
+LEVER_SURVEY_COUNTRY = "select.candidate-location"
+LEVER = "lever"
+_US_NAMES = {"us", "usa", "u s", "u s a", "united states", "united states of america", "america"}
+
+
+def _country_option(country: str | None) -> str | None:
+    """The profile's country as a country list spells it ("USA" is "United States")."""
+    if not country:
+        return None
+    plain = re.sub(r"[^a-z]+", " ", country.lower()).strip()
+    return "United States" if plain in _US_NAMES else country.strip()
+
+
 GREENHOUSE = "greenhouse"
 ASHBY = "ashby"
 ASHBY_OPTION = "[role=option]"  # its dropdown and search results
@@ -358,6 +371,22 @@ def plan_fields(
                     problem=f"needs an answer: {d.reason}",
                 )
             )
+    if plan.ats == LEVER and profile is not None:
+        # "What is your location?" above Lever's demographic surveys: a country list with no
+        # name, not in the stored form; the country picked shows that country's survey
+        country = _country_option(profile.personal.address.country)
+        if country:
+            fields.append(
+                PlanField(
+                    "candidate-location",
+                    "What is your location?",
+                    LEVER_SURVEY_COUNTRY,
+                    "select",
+                    "profile:personal.address.country",
+                    country,
+                    optional=True,
+                )  # fmt: skip
+            )
     if plan.ats == GREENHOUSE and profile is not None:
         have = {f.key for f in fields} | {q.key for q in plan.questions}
         for extra in standard_extras(profile):
@@ -436,6 +465,12 @@ def follow_up(
         classified = classify(FormQuestion.model_validate(stored))
         q = question_from_stored({**stored, "kind": classified.kind.value})
         d = decide(q, plan.context)
+        if d.outcome is Outcome.FILL and plan.ats != ASHBY:  # (Lever: found by its name)
+            field = PlanField(
+                q.key, q.label[:90], _selector(plan.ats, q.key), _kind(q, plan.ats), d.source,
+                d.value,
+            )  # fmt: skip
+            return [field], None
         if d.outcome is Outcome.FILL:
             return _ashby_fields(q, d, profile, 0.0), None
         if d.outcome is Outcome.REVIEW:
