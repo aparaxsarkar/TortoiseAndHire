@@ -352,3 +352,21 @@ def test_the_voice_is_matter_of_fact_not_deferential() -> None:
     assert "never by praising the company or being modest on your own behalf" in text
     assert "what they know that I do not" in text  # named as the thing not to write
     assert DRAFT_VERSION.startswith("2026-12-05")  # a prompt change is a new version
+
+
+def test_a_statement_of_interest_or_of_what_i_have_not_done_needs_no_source() -> None:
+    # said 2026-12-08: "drawn to ..." is an opinion, not a fact; "have not worked with X" only
+    # understates. A backstory or a fact about me still needs its source.
+    answer = "I am drawn to building defenses for AI products. I haven't used Cowork yet."
+    claims = [
+        Claim("The candidate is drawn to building defenses for AI-native products", "none", ""),
+        Claim("Wants to dig into the security side of agents (motive/interest)", "none", ""),
+        Claim("Has not worked with Cowork specifically", "none", ""),
+    ]
+    assert _ground(answer, claims).status is AnswerStatus.OK
+    backstory = [Claim("Liked how circuits connect to the physical world as a child", "none", "")]
+    assert _ground("I liked circuits.", backstory).status is AnswerStatus.REVIEW
+    fact = [Claim("Built Kubernetes operators at Initech", "none", "")]
+    assert _ground("I built Kubernetes operators.", fact).unsupported == (
+        "Built Kubernetes operators at Initech",
+    )

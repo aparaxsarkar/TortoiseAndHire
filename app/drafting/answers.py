@@ -497,6 +497,42 @@ class Grounded:
         }
 
 
+# Statements of interest are allowed without a source (said 2026-12-08): "drawn to building
+# defenses for AI-native products", "wants to dig into the security side", "ready to apply the
+# same approach to AWS", "ownership resonates most" - what I would like to do or what draws me
+# to the role, looking forward. Not allowed: a past feeling or backstory ("liked how circuits
+# connect", "my proudest ...") - that is a fact about me, and only my notes can hold it.
+_INTEREST = re.compile(
+    r"\b(motive|motivation|interest|interests|interested|wants? to|would (like|love)|drawn to"
+    r"|attracted|excit\w*|eager|ready to|looks? forward|keen|curious|hopes? to|aspir\w*"
+    r"|appeals?|resonat\w*|plans? to|aims? to|goal is|intends? to)\b",
+    re.I,
+)
+_BACKSTORY = re.compile(
+    r"\b(liked|enjoyed|loved|was|were|had|learned|learnt|proudest|favou?rite|since (childhood|"
+    r"i was|my)|grew up|first (got|became|discovered)|always been|used to)\b",
+    re.I,
+)
+
+
+# A claim that I have NOT done something ("has not worked with Cowork specifically") only ever
+# understates: what is not on my resume is "not applicable" (said 2026-12-07) - allowed too.
+_ABSENCE = re.compile(
+    r"\b(has not|hasn t|have not|haven t|does not have|doesn t have|did not|didn t|never|no "
+    r"(hands on |direct |prior |professional )?experience|not (yet )?(worked|used|built))\b",
+    re.I,
+)
+
+
+def is_interest(claim: str) -> bool:
+    """Is this flagged claim a statement of interest, or of something I have not done (both
+    allowed without a source)?"""
+    plain = claim.replace("'", " ").replace("\u2019", " ")
+    if _ABSENCE.search(plain):
+        return True
+    return bool(_INTEREST.search(claim)) and not _BACKSTORY.search(claim)
+
+
 def ground(
     answer: str,
     question: Classified,
@@ -520,7 +556,7 @@ def ground(
         needle = _squash(claim.quote)
         verified = len(needle) >= MIN_QUOTE_CHARS and needle in haystack
         checked.append(Claim(claim.claim, claim.source, claim.quote, verified))
-        if not verified:
+        if not verified and not is_interest(claim.claim):
             unsupported.append(claim.claim)
 
     known = _numbers(f"{resume}\n{notes}\n{posting}\n{question.question.label}")
