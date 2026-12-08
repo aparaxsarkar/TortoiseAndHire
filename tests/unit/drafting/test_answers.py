@@ -351,7 +351,15 @@ def test_the_voice_is_matter_of_fact_not_deferential() -> None:
     assert "Straightforward and matter-of-fact" in text
     assert "never by praising the company or being modest on your own behalf" in text
     assert "what they know that I do not" in text  # named as the thing not to write
-    assert DRAFT_VERSION.startswith("2026-12-05")  # a prompt change is a new version
+    assert DRAFT_VERSION.startswith("2026-12-08")  # a prompt change is a new version
+
+
+def test_an_open_question_gets_strengths_and_a_shortcoming_only_when_named() -> None:
+    from app.drafting.answers import DRAFT_INSTRUCTIONS
+
+    text = " ".join(DRAFT_INSTRUCTIONS.split())
+    assert "leave out every tool, skill or experience you do not have - nobody asked" in text
+    assert "Only when a question asks about one thing by name" in text
 
 
 def test_a_statement_of_interest_or_of_what_i_have_not_done_needs_no_source() -> None:

@@ -52,7 +52,7 @@ from app.drafting.questions import Classified, Kind
 from app.llm.routes import route
 from app.llm.types import LLMRequest, Purpose
 
-DRAFT_VERSION = "2026-12-05.g"  # .g: matter-of-fact, no deference (.f: past firsts are fine)
+DRAFT_VERSION = "2026-12-08.h"  # .h: no volunteered shortcomings (.g: matter-of-fact, no deference)
 CHECK_VERSION = "2026-12-01.e"  # .e: "my proudest / best / favourite" is a claim for the notes
 DRAFT_MAX_TOKENS = 12_000  # adaptive thinking plus several answers
 CHECK_MAX_TOKENS = 12_000
@@ -75,6 +75,9 @@ MIN_QUOTE_CHARS = 3  # "SQL" from a skills list is a real quote
 # (.g, 2026-12-05, after a draft closed "with humility about what they know that I do not":
 # it reads as ingratiating. Curious about the company's work and sure of the fit, said
 # plainly - no flattery, no deference, no performed modesty.)
+# (.h, 2026-12-08: "I have not worked with X" in an answer to an open question - "this is so dumb
+# to tell people ... nobody asked". Open questions get strengths only; a shortcoming is said
+# only when the question names that very thing.)
 DRAFT_INSTRUCTIONS = """\
 You are applying for this job, answering the open questions on \
 the application yourself. Below is your own background - everything you have \
@@ -114,10 +117,16 @@ choose from, not a list to get through: leave out whatever the question did not 
 ask about, however true (asked "Why Figma?", don't add which other products you \
 admire).
 - Never present this job as your first, and never point out what you lack - no \
-"this would be my first full-time role", "although I have not...", "I am new \
-to" - unless a question asks about it directly. Your internships and projects \
-are real experience; present them as such. Firsts in your past are fine ("my \
-internship at Initech was my first professional codebase, where I learned...").
+"this would be my first full-time role", "although I have not...", "I have not \
+worked with X, but...", "I am new to". An open question ("Why us?", "Tell us \
+about...", "What excites you?") asks for your strengths: answer only with what you \
+have done and what you bring, and leave out every tool, skill or experience you do \
+not have - nobody asked. Only when a question asks about one thing by name ("Have \
+you used Cowork?") and it is not in your background, say plainly that you have not \
+used it, in one short clause, then what you have done that comes closest. Your \
+internships and projects are real experience; present them as such. Firsts in your \
+past are fine ("my internship at Initech was my first professional codebase, where \
+I learned...").
 - A cover letter is about you: what you have done, how it fits this role and why \
 you want it. Mention the company's field only to connect it to yourself, in a \
 clause - never explain what matters in that field.
