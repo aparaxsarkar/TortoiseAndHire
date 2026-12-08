@@ -235,6 +235,10 @@ _AGREED_TOPICS = re.compile(
     r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
     r"have read.*export control|terms (and|&) conditions|terms of use"
     r"|^i agree to the above$"  # (the tick that closes a voluntary-disclosure notice)
+    # "I confirm I have read, reviewed and understood the guidelines ..." (said 2026-12-07: yes,
+    # for every such box)
+    r"|(read|reviewed)[^.]{0,40}understood|have read[^.]{0,80}guidelines|responsible use policy"
+    r"|export (control|administration)"
 )
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
@@ -253,6 +257,10 @@ _PROCESSING = re.compile(
     r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"\bexport\b", label) and any(
+        _US_PERSON_OPTION.search(norm(o)) for o in q.options
+    ):
+        return _us_person(q, c, label)  # ("I confirm I am:" a U.S. citizen / ... / none of these)
     if not q.required:
         if (
             q.options
@@ -340,6 +348,13 @@ _GENERAL_SPONSORSHIP = re.compile(
 
 @rule(r"sponsor|\bvisa|h ?1b|work permit|\bpetition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"(become|became) a permanent resident (in|of) (any )?other country", label):
+        # "Since obtaining your most recent citizenship, did you afterwards become a permanent
+        # resident in any other country?" - only if the profile names a country beyond my own
+        wa = c.profile.work_authorization
+        home = {norm(x) for x in [wa.citizenship or ""] if x}
+        others = [x for x in wa.other_countries if norm(x) not in home]
+        return _yn(q, "profile:work_authorization.other_countries", bool(others))
     if (note := _status_note(q, c, label)) is not None:
         return note
     if (status := _visa_status_option(q, c)) is not None:
@@ -405,16 +420,79 @@ def _countries_of_citizenship(q: Question, c: FillContext, label: str) -> Decisi
     obtained such status" (export-control screening): a text box, answered with my own words
     for it - never the yes / no of the U.S.-person question the section is headed with."""
     wa = c.profile.work_authorization
-    if q.options or not wa.citizenship_statement:
+    if q.options:
+        # "In which country/region do you have citizenship?" from a list of countries: mine,
+        # verbatim - asked, so answered (never volunteered where it isn't asked)
+        if not wa.citizenship or len(q.options) < 10:
+            return None
+        hit = choose(q.options, [wa.citizenship])
+        return _fill(q, "profile:work_authorization.citizenship", hit) if hit else None
+    if not wa.citizenship_statement:
         return None
     return _fill(q, "profile:work_authorization.citizenship_statement", wa.citizenship_statement)
 
 
-@rule(r"u s person|itar|export (control|licen|law|regulation|administration)")
+_US_PERSON_OPTION = re.compile(
+    r"u s (citizen|national|person)|citizen (of|or national of) the united states"
+    r"|united states citizen"
+    r"|lawful(ly)? (admitted|permanent)|permanent resid|green ?card|refugee|asylee|asylum"
+    r"|protected individual"
+)
+
+
+@rule(
+    r"u s person|itar|export (control|licen|law|regulation|administration|compliance)"
+    r"|deemed export"
+)
 def _us_person(q: Question, c: FillContext, label: str) -> Decision | None:
-    return _yn(
-        q, "profile:work_authorization.us_person_itar", c.profile.work_authorization.us_person_itar
-    )
+    """Export-control screening: am I a "U.S. person" (citizen, national, green card holder,
+    refugee, asylee)? The profile says no - so "I am not a U.S. person", or "None of the above"
+    / "Other" where the options list the categories. An option naming the embargoed countries
+    follows the profile's embargo answer; a lone "I acknowledge" is acknowledged (I export
+    nothing, said 2026-12-07). Whether the deemed-export rule affects my employment is not a fact
+    the profile holds: left for me."""
+    wa = c.profile.work_authorization
+    us = wa.us_person_itar
+    if "deemed export" in label:
+        return None
+    got = _yn(q, "profile:work_authorization.us_person_itar", us)
+    if got is not None or not q.options:
+        return got
+    if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):
+        return _fill(q, "rule:export-acknowledged", q.options[0])
+    if us is not False:
+        return None
+    embargo = re.compile(r"cuba|iran|north korea|syria")
+    ties = bool(wa.embargoed_country_ties)
+    for option in q.options:  # "I am not a U.S. person, and I am not a citizen of Cuba, Iran..."
+        n = norm(option)
+        if re.search(r"\bnot (a )?u s person", n):
+            if embargo.search(n) and bool(re.search(r"\band i am not\b", n)) == ties:
+                continue
+            return _fill(q, "profile:work_authorization.us_person_itar", option)
+    if any(_US_PERSON_OPTION.search(norm(o)) for o in q.options):
+        home = [norm(x) for x in (wa.citizenship, *wa.other_countries) if x]
+        for option in q.options:
+            n = norm(option)
+            if any(h and re.search(rf"\b{re.escape(h)}\b", n) for h in home):
+                return _fill(q, "profile:work_authorization.citizenship", option)
+        return _pick_re(
+            q, "profile:work_authorization.us_person_itar", r"^(none of the above|other)\b"
+        )
+    return None
+
+
+@rule(r"citizen of any country that is not included in the following list")
+def _not_on_the_list(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Are you a citizen of any country NOT included in the following list: Argentina, ...?"
+    - yes when one of my countries is missing from the list the question names."""
+    wa = c.profile.work_authorization
+    home = [norm(x) for x in (wa.citizenship, *wa.other_countries) if x]
+    if not home or not q.options:
+        return None
+    listed = label.split("following list", 1)[1]
+    outside = any(not re.search(rf"\b{re.escape(h)}\b", listed) for h in home)
+    return _pick_re(q, "profile:work_authorization.citizenship", r"^yes\b" if outside else r"^no\b")
 
 
 @rule(r"clearance")
@@ -463,7 +541,9 @@ def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
         if wa.us_citizen:
             return _pick_re(q, "profile:work_authorization.us_citizen", r"citizen or national")
         if wa.us_citizen is False and wa.us_citizen_or_lpr is not True:
-            return _pick_re(q, "profile:work_authorization.us_citizen", r"\bother\b")
+            return _pick_re(
+                q, "profile:work_authorization.us_citizen", r"^none of the above\b|\bother\b"
+            )
         return None
     if re.search(
         r"citizen or (a )?(lawful )?permanent resident|citizen or lpr|citizen/lpr|lawful permanent",
@@ -499,7 +579,8 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
             return _pick_re(
                 q,
                 "profile:work_authorization.require_sponsorship_now_or_future",
-                r"require sponsorship",
+                r"require sponsorship|require[s]? (a company|an employer|the company) to sponsor"
+                r"|need[s]? (a company|an employer) to sponsor",
             )
         if wa.authorized_us and wa.require_sponsorship_now_or_future is False:
             return _pick_re(q, "profile:work_authorization.authorized_us", r"for any employer")
@@ -531,17 +612,32 @@ _LIMIT = re.compile(
     r"\s+(?:up to\s+)?(\d+|one|two|three|four|five)\b"
 )
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-# where I would rather work, best first: the big metros (what I said, 2026-12-06)
+# where I would rather work, best first (said 2026-12-07): anywhere in New York, then anywhere in
+# California, then the big cities - then any other place
 _METROS = (
-    r"new york|\bnyc\b|manhattan|brooklyn",
-    r"san francisco|bay area|silicon valley|palo alto|mountain view|sunnyvale|san jose|oakland"
-    r"|menlo park|redwood city|santa clara|\bsf\b|california|los angeles|san diego",
+    r"new york|\bnyc\b|manhattan|brooklyn|queens|\bny\b",
+    r"california|\bca\b|san francisco|bay area|silicon valley|palo alto|mountain view|sunnyvale"
+    r"|san jose|oakland|menlo park|redwood city|santa clara|\bsf\b|los angeles|san diego"
+    r"|irvine|santa monica|san mateo|burlingame|cupertino|berkeley",
     r"chicago",
-    r"jersey city|new jersey",
+    r"pittsburgh",
+    r"jersey city|new jersey|\bnj\b",
     r"austin",
-    r"houston",
+    r"dallas|houston|texas|\btx\b",
     r"atlanta",
 )
+
+
+def _best_office(options: Sequence[str]) -> str | None:
+    """The office I would rather work from, by `_METROS`; the first one when none is ranked."""
+    if not options:
+        return None
+
+    def rank(option: str) -> int:
+        text = norm(option)
+        return next((i for i, p in enumerate(_METROS) if re.search(p, text)), len(_METROS))
+
+    return min(options, key=rank)  # (stable: the list's own order within a rank)
 
 
 def _offices(q: Question) -> Decision | None:
@@ -588,7 +684,18 @@ def _lives_in_area(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "Are you currently living in the Bay Area or New York area?" - yes when the profile's
     metro areas include one the question names. (Anything else is left to the other rules.)"""
     areas = [norm(a) for a in c.profile.personal.address.metro_areas]
-    if not areas or not any(re.search(rf"\b{re.escape(a)}\b", label) for a in areas):
+    named_mine = any(re.search(rf"\b{re.escape(a)}\b", label) for a in areas)
+    if not named_mine and re.search(r"relocat", label):
+        return _relocate(q, c, label)  # ("based in the Bay Area, or ready to relocate?")
+    if areas and not named_mine:
+        # "Do you currently live in the San Francisco Bay Area?" - not one of mine: no (a
+        # question that also offers relocating is the relocation rule's)
+        if re.search(r"relocat", label):
+            return _relocate(q, c, label)
+        if not yes_no(q.options, False):
+            return None
+        return _yn(q, "profile:personal.address.metro_areas", False)
+    if not areas:
         return None
     if q.options and not yes_no(q.options, True):
         return _lives_in_named_area(q, c)
@@ -634,7 +741,19 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
 
 @rule(r"relocat")
 def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
-    return _yn(q, "profile:logistics.willing_to_relocate", c.profile.logistics.willing_to_relocate)
+    willing = c.profile.logistics.willing_to_relocate
+    spelled = any(re.search(r"relocat", norm(o)) for o in q.options)
+    got = None if spelled else _yn(q, "profile:logistics.willing_to_relocate", willing)
+    if got is None and q.options and willing:
+        # "Yes - I'm in the Bay Area" / "No - but can relocate within 1-2 months" / "will not":
+        # the option that says I can relocate - never the one that says I already live there
+        for option in q.options:
+            n = norm(option)
+            if re.search(r"relocat", n) and not re.search(
+                r"\b(not|unable|won t|cannot|can t|will not)\b[^.]{0,30}relocat", n
+            ):
+                return _fill(q, "profile:logistics.willing_to_relocate", option)
+    return got
 
 
 @rule(
@@ -669,7 +788,10 @@ def _skills_text(q: Question, c: FillContext, label: str) -> Decision | None:
     return _fill(q, "profile:skills", ", ".join(seen)) if seen else None
 
 
-@rule(r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect")
+@rule(
+    r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect"
+    r"|\bote\b|on target earnings"
+)
 def _salary(q: Question, c: FillContext, label: str) -> Decision | None:
     pay = c.profile.compensation.salary_expectation
     got = _pick(q, "profile:compensation.salary_expectation", [pay] if pay else [])
@@ -869,6 +991,27 @@ def _degree_entry(c: FillContext, label: str) -> Any:
     if want is None:
         return entries[0] if entries else None
     return next((e for e in entries if re.search(want, e.degree.lower())), None)
+
+
+@rule(r"seniority( level)?|career level|level of experience|experience level")
+def _seniority(q: Question, c: FillContext, label: str) -> Decision | None:
+    """I am a fresher (said 2026-12-07): the entry level as the list calls it - trainee / intern
+    for an internship."""
+    if not q.options:
+        return _fill(q, "rule:fresher", "Entry level") if not c.internship else None
+    patterns = (
+        (
+            r"\b(intern|internship|trainee)\b",
+            r"\b(entry|junior|new grad|graduate|fresher|associate)\b",
+        )
+        if c.internship
+        else (r"\b(entry|new grad|fresher)\b", r"\bjunior\b", r"\b(associate|graduate|trainee)\b")
+    )
+    for pattern in patterns:
+        hit = _pick_re(q, "rule:fresher", pattern)
+        if hit is not None:
+            return hit
+    return None
 
 
 @rule(r"(current )?(student )?classification|class standing|(current )?year in (school|college)")
@@ -1264,6 +1407,64 @@ def _zip(q: Question, c: FillContext, label: str) -> Decision | None:
     )
 
 
+_COUNTRY_WORDS = ("United States of America", "United States", "USA", "US")
+
+
+@rule(
+    r"^(what is your )?country( of (current )?residence| region| where you (live|reside))?$"
+    r"|^country of current residence|^(current )?country$|^what is your country\b"
+    r"|^in which country (do you|are you) (currently )?(live|reside|based)"
+)
+def _country(q: Question, c: FillContext, label: str) -> Decision | None:
+    """The country I live in (said 2026-12-07: "United States of America", "USA", "United
+    States" - whichever the list has)."""
+    country = c.profile.personal.address.country
+    if not country:
+        return None
+    us = norm(country) in ("us", "usa", "u s a", "united states", "united states of america")
+    words = list(_COUNTRY_WORDS) if us else [country]
+    if not q.options:
+        return _fill(q, "profile:personal.address.country", words[0])
+    hit = choose(q.options, words)
+    return _fill(q, "profile:personal.address.country", hit) if hit else None
+
+
+@rule(r"^(what is your )?state ?(/|or)? ?(province|region)|^state (province|region)")
+def _state_text(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "State / Province / Region": the state I live in, in full."""
+    name = state_name(c.profile)
+    if not name:
+        return None
+    if q.options:
+        return _pick(
+            q, "profile:personal.address.state", [name, *(c.profile.personal.address.state or [])]
+        )
+    return _fill(q, "profile:personal.address.state", name)
+
+
+@rule(r"(select|choose) the location you (intend to|will|plan to|would) work from")
+def _work_from(q: Question, c: FillContext, label: str) -> Decision | None:
+    """Remote work "from a location listed below": the state I live in ("New Jersey (NJ)")."""
+    name = state_name(c.profile)
+    if not q.options or not name:
+        return None
+    hit = choose_containing(q.options, [name])
+    return _fill(q, "profile:personal.address.state", hit) if hit else None
+
+
+@rule(r"^(your )?legal (first|given|last|family) name$|personal e ?mail")
+def _legal_name(q: Question, c: FillContext, label: str) -> Decision | None:
+    """A form's own "Legal First Name" / "Legal Last Name" / "personal email ID" box."""
+    who = c.profile.personal
+    if q.options:
+        return None
+    if "mail" in label:
+        return _fill(q, "profile:personal.email", who.email)
+    if re.search(r"first|given", label):
+        return _fill(q, "profile:personal.first_name", who.first_name)
+    return _fill(q, "profile:personal.last_name", who.last_name)
+
+
 @rule(r"which state|what state|\bstate\b.*(located|reside|live)|(located|reside|live).*\bstate\b")
 def _state(q: Question, c: FillContext, label: str) -> Decision | None:
     return _pick(q, "profile:personal.address.state", list(c.profile.personal.address.state or []))
@@ -1352,7 +1553,24 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
         return _pick(q, src + "gender", gender_words(e.gender))
     if re.search(r"\brace\b|ethnic", label):
         wanted = [*e.race_dropdown_labels, *([e.race_ethnicity] if e.race_ethnicity else [])]
-        return _pick(q, src + "race_ethnicity", wanted)
+        got = _pick(q, src + "race_ethnicity", wanted)
+        if q.multi and e.race_ethnicity and "asian" in norm(e.race_ethnicity):
+            # "select up to 2": Asian and South Asian, as the list spells them - never East or
+            # Southeast Asian, never Pacific Islander
+            mine = [
+                o for o in q.options
+                if re.search(r"\basian\b", norm(o))
+                and not re.search(r"\b(east|southeast|south east|pacific)\b", norm(o))
+            ]  # fmt: skip
+            said = _LIMIT.search(label)
+            cap = (
+                (int(said.group(1)) if said.group(1).isdigit() else _NUMBERS[said.group(1)])
+                if said
+                else None
+            )
+            if mine:
+                return _fill(q, src + "race_ethnicity", *(mine[:cap] if cap else mine))
+        return got
     return None
 
 
@@ -1386,6 +1604,68 @@ _ACK_OPTION = re.compile(
 )
 _SELF_ID_KEYS = re.compile(r"^eeo\[")
 _SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
+
+# "Do you have production experience with GenAI?" / "Have you used AWS Bedrock ...?" (said
+# 2026-12-07: I am a fresher; anything on my resume I have done for 3+ years, anything else is
+# not applicable). Registered last: every more particular rule is asked first.
+_EXPERIENCE_Q = re.compile(
+    r"^(do|have|did|are) you\b.{0,80}\b(experience|fluency|used|worked|shipped|built|deployed"
+    r"|conducted|familiar|owned|led|designed|architected)\b"
+    r"|\bat least \w+ (\+ )?years? of [^?]*experience"
+)
+# a form's word for a skill -> the words a resume uses for it
+_SKILL_SYNONYMS = {
+    "genai": ("llm", "rag", "generative ai", "large language model"),
+    "generative ai": ("llm", "rag", "genai", "large language model"),
+    "llm": ("large language model", "genai", "generative ai"),
+    "large language model": ("llm",),
+    "machine learning": ("ml",),
+    "deep learning": ("pytorch", "tensorflow"),
+}
+_GENERIC_SKILLS = {"ai", "ml", "api", "apis", "cs", "it", "ui", "ux", "c", "r", "go"}
+
+
+def _singular(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def _my_skills(c: FillContext) -> list[str]:
+    """My skills as they may appear in a question: singular and plural, with their synonyms."""
+    seen: dict[str, None] = {}
+    for items in c.profile.skills.values():
+        for item in items:
+            n = norm(item)
+            if len(n) < 3 or n in _GENERIC_SKILLS:
+                continue
+            one = " ".join(_singular(w) for w in n.split())
+            for form in (n, one, one + "s"):
+                seen.setdefault(form, None)
+    for form in list(seen):
+        for word, also in _SKILL_SYNONYMS.items():
+            if form in also:
+                seen.setdefault(word, None)
+    return list(seen)
+
+
+@rule(_EXPERIENCE_Q.pattern)
+def _experience_with(q: Question, c: FillContext, label: str) -> Decision | None:
+    if q.kind is Kind.ELIGIBILITY or re.search(
+        r"gender|transgender|veteran|military|disabilit", label
+    ):
+        return None  # ("a person of transgender experience" is not a skill)
+    if (
+        not q.options
+        or yes_no(q.options, True) is None
+        and not any(norm(o).startswith(("yes", "no")) for o in q.options)
+    ):
+        return None  # (a box to write in is for a drafted answer)
+    named = [s for s in _my_skills(c) if re.search(rf"\b{re.escape(s)}\b", label)]
+    if named:
+        modest = _pick_re(q, "profile:skills", r"^yes\b.*\b(once|some|1|one|few)\b")
+        return modest or _pick_re(q, "profile:skills", r"^yes\b")
+    na = _pick_re(q, "rule:not-on-resume", r"not applicable|^n a\b")
+    return na or _pick_re(q, "rule:not-on-resume", r"^no\b")
+
 
 # --- the decision ------------------------------------------------------------------------
 
@@ -1449,6 +1729,12 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
         if who.preferred_name:
             return _fill(q, "profile:personal.preferred_name", who.preferred_name)
         return Decision(key, Outcome.BLANK, "-", (), "optional: left empty")
+    if key == "opportunityLocationId" and q.options:
+        # Lever's "which of our offices?" list: my preference order (New York, California, the
+        # big cities), else the first office there is - never left empty (said 2026-12-07)
+        offices = [o for o in q.options if norm(o) not in ("select", "")]
+        best = _best_office(offices)
+        return _fill(q, "rule:office-preference", best) if best else None
     if key == "cover_letter":  # Greenhouse: a file or typed text; the letter isn't written yet
         if q.required:
             return _review(q, "a required cover letter: not drafted for Greenhouse forms yet")

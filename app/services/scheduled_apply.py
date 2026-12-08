@@ -37,6 +37,9 @@ class SchedulePolicy:
 Step = tuple[str, Callable[[], str | None]]
 
 
+STUCK_PER_RUN = 2  # incomplete forms a run fills as far as they go when nothing is complete
+
+
 @dataclass
 class Outcome:
     captured: int = 0  # confirmation pages found: forms I submitted
@@ -80,7 +83,9 @@ class Outcome:
 
 
 class _Auto(Protocol):
-    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool) -> _RunLike: ...
+    def run_ranked(
+        self, *, atses: Sequence[str], limit: int, submit: bool, stuck: int = 0
+    ) -> _RunLike: ...
 
 
 class _RunLike(Protocol):
@@ -145,7 +150,10 @@ class ScheduledApplyService:
             return self._finish(out, notify)
         try:
             run = self._auto.run_ranked(
-                atses=atses, limit=min(self._policy.per_run, room), submit=True
+                atses=atses,
+                limit=min(self._policy.per_run, room),
+                submit=True,
+                stuck=STUCK_PER_RUN,
             )
         except Exception as exc:
             out.problems.append(f"filling: {type(exc).__name__}")
@@ -156,6 +164,17 @@ class ScheduledApplyService:
             out.submitted += status == "submitted"
             out.needs_review += status == "needs_review"
         out.open_forms += out.filled
+        blockers = getattr(run, "blockers", None)
+        complete = len(run.attempts) - getattr(run, "stuck", 0)
+        if blockers and complete <= 0:
+            # nothing complete to fill: say so, and what stops the forms - never a quiet run
+            # that looks like everything went out (asked 2026-12-08)
+            waiting = sum(blockers.values())
+            top = "; ".join(f"'{label[:60]}' ({n})" for label, n in blockers.most_common(3))
+            out.notes.append(
+                f"nothing ready to submit: {waiting} form(s) wait on a question I can't answer"
+                f" - most often {top} (`make fill-report`)"
+            )
         return self._finish(out, notify)
 
     def _finish(self, out: Outcome, notify: bool) -> Outcome:

@@ -534,6 +534,10 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   `--skip` stays "filled" but no longer counts as waiting: "open forms waiting for you" (and
   the limit on how many a run leaves open) counts the tabs open in the dedicated Chrome, and
   falls back to the forms filled in the last 48 hours only when the browser can't be reached. `make apply a=--status` shows each ATS's clean runs.
+  **A run that has nothing complete to fill says so** (2026-12-08): its summary and notification
+  read "nothing ready to submit: N form(s) wait on a question I can't answer - most often '...'"
+  and it fills the two best of those forms as far as they go, left open as needing you, so the
+  questions that block the queue are in front of you. `make fill-report` lists them all.
   **A company not to apply to until a date** (a limit such as OpenAI's five applications per 180
   days): `python -m scripts.hold OpenAI --until 2027-02-01 --reason "..."` - every queue (judge,
   form reader, drafter, apply run) leaves that company's jobs alone until the day, new postings

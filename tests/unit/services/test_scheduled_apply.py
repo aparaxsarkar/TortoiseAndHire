@@ -40,7 +40,7 @@ class _Auto:
         self.broken = broken
         self.calls: list[tuple[tuple[str, ...], int, bool]] = []
 
-    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool) -> _Run:
+    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool, stuck: int = 0) -> _Run:
         self.calls.append((tuple(atses), limit, submit))
         if self.broken:
             raise ConnectionError("the browser went away")
@@ -182,3 +182,25 @@ def test_the_cover_step_reports_the_letters_written_and_why_it_stopped() -> None
         stopped
         == "wrote 2 cover letter(s) ($4.99); cover letters stopped: today's AI cap is reached"
     )
+
+
+def test_a_run_with_nothing_complete_says_so_and_what_stops_the_forms() -> None:
+    import collections
+
+    class Blocked(_Auto):
+        def run_ranked(
+            self, *, atses: Sequence[str], limit: int, submit: bool, stuck: int = 0
+        ) -> _Run:
+            self.calls.append((tuple(atses), limit, submit))
+            run = _Run([(object(), _Result(_Status("needs_review")))] * stuck)
+            run.blockers = collections.Counter({"Legal First Name": 10, "Seniority?": 3})
+            run.stuck = stuck
+            return run
+
+    auto = Blocked([])
+    out = ScheduledApplyService(auto, _Apply(), SchedulePolicy(per_run=20, max_open=10)).run(
+        notify=False
+    )
+    assert "nothing ready to submit: 13 form(s)" in out.summary()
+    assert "'Legal First Name' (10)" in out.summary()
+    assert out.needs_review == 2  # the two best stuck forms, filled as far as they go

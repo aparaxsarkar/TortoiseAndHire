@@ -648,7 +648,7 @@ def test_an_optional_consent_stays_unchecked_but_a_required_one_waits_for_a_stan
 
 
 def test_a_lone_acknowledgement_option_is_an_attestation() -> None:
-    q = _q("Selection criteria and export control notice ...", Kind.ELIGIBILITY,
+    q = _q("Selection criteria notice ...", Kind.ELIGIBILITY,
            options=("I have read and understand the selection criteria.",))  # fmt: skip
     assert decide(q, _ctx()).outcome is Outcome.REVIEW
     c = _ctx(standing_answers=[{"matches": "selection criteria", "answer": "I have read"}])
@@ -1262,3 +1262,106 @@ def test_a_school_text_question_carries_my_other_wordings_for_a_page_that_draws_
     d = decide(_q("Which school do you attend?", Kind.PROFILE), _ctx())
     assert d.value == "Example State University"  # what a text box gets
     assert "Example State University - New Brunswick" in d.alternatives
+
+
+# --- answers given 2026-12-07 -------------------------------------------------------------
+
+
+def test_legal_names_country_state_and_personal_email_come_from_the_profile() -> None:
+    assert _fill(_q("Legal First Name"))[0] == "Ada"
+    assert _fill(_q("Legal Last Name"))[0] == "Lovelace-Fixture"
+    assert _fill(_q("Please enter your personal email ID (If you havent already)"))[0] == (
+        "ada.example@mail.test"
+    )
+    assert _fill(_q("What is your country?"))[0] == "United States of America"
+    countries = ("Afghanistan", "India", "United States", "Zambia")
+    assert _fill(_q("Country of current residence", options=countries))[0] == "United States"
+    assert _fill(_q("What is your state/ province?"))[0] == "New Jersey"
+
+
+def test_relocation_picks_the_option_that_says_i_can_relocate_never_that_i_live_there() -> None:
+    willing = _ctx(logistics={**ME["logistics"], "willing_to_relocate": True})
+    q = _q(
+        "Are you currently based in San Francisco Bay Area, or ready to relocate",
+        options=("Yes- I'm in San Francisco Bay Area and willing to work hybrid",
+                 "No - But can relocate within 1-2 months (if offered the role)",
+                 "No - I am not in San Francisco Bay Area and will not be able to relocate"),
+    )  # fmt: skip
+    assert _fill(q, willing)[0].startswith("No - But can relocate")
+    onsite = _q(
+        "This role is fully onsite in Sunnyvale, CA. Do you currently live in the Bay Area, or "
+        "are you willing to relocate before your start date?",
+        options=("I live in the Bay Area", "I'm willing to relocate", "No"),
+    )
+    gotham = _ctx(logistics={**ME["logistics"], "willing_to_relocate": True},
+                  personal={**ME["personal"], "address": {**ME["personal"]["address"],
+                                                          "metro_areas": ["Gotham"]}})  # fmt: skip
+    assert _fill(onsite, gotham)[0] == "I'm willing to relocate"
+    assert (
+        _fill(_q("Do you currently live in the San Francisco Bay Area?", options=YN), gotham)[0]
+        == "No"
+    )
+
+
+def test_the_office_list_follows_my_order_new_york_then_california_then_the_big_cities() -> None:
+    q = _q("opportunityLocationId", key="opportunityLocationId",
+           options=("Select...", "Baltimore, MD", "Austin, TX", "New York, NY"))  # fmt: skip
+    assert _fill(q)[0] == "New York, NY"
+    west = _q("opportunityLocationId", key="opportunityLocationId",
+              options=("Select...", "Chicago, IL", "Irvine, California"))  # fmt: skip
+    assert _fill(west)[0] == "Irvine, California"
+    none = _q("opportunityLocationId", key="opportunityLocationId",
+              options=("Select...", "Baltimore, MD", "Boise, ID"))  # fmt: skip
+    assert _fill(none)[0] == "Baltimore, MD"  # nothing ranked: the first office, never blank
+
+
+def test_experience_questions_yes_for_what_is_on_my_resume_no_for_the_rest() -> None:
+    skilled = _ctx(skills={"languages": ["Python"], "ml_ai": ["LLMs", "RAG"]})
+    assert _fill(_q("Do you have hands-on Python experience building production systems?",
+                    options=YN), skilled)[0] == "Yes"  # fmt: skip
+    assert (
+        _fill(_q("Do you have production experience with GenAI?", options=YN), skilled)[0] == "Yes"
+    )
+    assert _fill(_q("Do you have experience in pre-sales?", options=YN), skilled)[0] == "No"
+    assert _fill(_q("Have you worked with Model Context Protocol (MCP) in production?",
+                    options=YN), skilled)[0] == "No"  # fmt: skip
+    trans = _q("Are you a person of transgender experience?", Kind.ELIGIBILITY,
+               options=("Yes", "No", "I don't wish to answer"))  # fmt: skip
+    assert decide(trans, skilled).outcome is Outcome.REVIEW  # not a skill: never this rule
+
+
+def test_export_control_i_am_not_a_us_person() -> None:
+    cats = (
+        "A United States citizen or national",
+        "A person lawfully admitted for permanent residence (Green Card holder)",
+        "A person admitted as a refugee",
+        "None of the above",
+    )
+    q = _q("EXPORT CONTROLS - This position requires access to information subject to U.S. "
+           "export controls. Are you:", options=cats)  # fmt: skip
+    assert _fill(q)[0] == "None of the above"
+    q = _q(
+        "EXPORT COMPLIANCE", options=("I am currently a “U.S. Person”", 'I am not a “U.S. Person"')
+    )
+    assert _fill(q)[0].startswith("I am not")
+    ack = _q("U.S. export control laws, including the regulations of the Export Administration "
+             "Regulations, require that export licenses ...", Kind.ELIGIBILITY,
+             options=("I acknowledge",))  # fmt: skip
+    assert _fill(ack)[0] == "I acknowledge"
+    deemed = _q("Does the deemed export rule affect your employment by Acme?", options=YN)
+    assert decide(deemed, _ctx()).outcome is Outcome.REVIEW  # not a fact the profile holds
+
+
+def test_seniority_ote_and_up_to_two_ethnicities() -> None:
+    levels = ("Trainee", "Junior", "Middle", "Senior", "Lead")
+    job = FillContext(Profile.model_validate(ME), "Acme", "Software Engineer", "/r", {})
+    assert _fill(_q("What is your seniority level for this role?", options=levels), job)[0] == (
+        "Junior"
+    )
+    assert _fill(_q("What is your seniority level?", options=levels))[0] == "Trainee"  # an intern
+    pay = _ctx(compensation={"salary_expectation": "120000"})
+    assert _fill(_q("What is your preferred OTE Range for the role?"), pay)[0] == "120000"
+    groups = ("East Asian", "South Asian", "Southeast Asian", "White", "Asian")
+    q = _q("Please select up to 2 ethnicities that you most closely identify with.",
+           Kind.ELIGIBILITY, options=groups, types=("multi_value_multi_select",))  # fmt: skip
+    assert set(decide(q, _ctx()).values) == {"South Asian", "Asian"}

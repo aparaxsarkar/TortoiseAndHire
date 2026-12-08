@@ -11,6 +11,7 @@ Logs carry ids and counts, never a value.
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import re
 import uuid
@@ -51,6 +52,19 @@ class Run:
     held_for_letter: int = 0  # carries a cover letter I have not checked enough of: left for me
     no_link: int = 0
     attempts: list[tuple[JobPlan, AttemptResult]] = field(default_factory=list)
+    # what keeps forms from being complete: the employer's question text -> how many forms
+    # (the first unanswered question of each), so a run that fills nothing can say why
+    blockers: collections.Counter[str] = field(default_factory=collections.Counter)
+    stuck: int = 0  # incomplete forms filled as far as they go, left open for me
+
+
+def _blocker(plan: JobPlan) -> str:
+    """The employer's words for the first question that keeps this form incomplete."""
+    try:
+        question = plan.review[0][0]
+        return str(question.label).strip()[:90] or "a question"
+    except (IndexError, TypeError, AttributeError):
+        return "a question"
 
 
 def _apply_url(ats: str, payload: dict[str, object]) -> str | None:
@@ -122,13 +136,17 @@ class AutoApplyService:
             plans, limit=limit, include_incomplete=include_incomplete, redo=redo, submit=submit
         )
 
-    def run_ranked(self, *, atses: Sequence[str], limit: int, submit: bool = False) -> Run:
+    def run_ranked(
+        self, *, atses: Sequence[str], limit: int, submit: bool = False, stuck: int = 0
+    ) -> Run:
         """The `limit` best-ranked complete forms **across** these ATSs, one batch (3.7: a
         scheduled run's budget is spent on the best forms there are, whichever ATS they are on).
         `submit` is a wish: Submit is pressed only for jobs whose ATS has earned it and while
         today's cap allows - every other job is filled and left for me, never refused."""
         plans = [p for p in self._fill.plans() if p.ats in atses]
-        return self._run(plans, limit=limit, include_incomplete=False, redo=False, submit=submit)
+        return self._run(
+            plans, limit=limit, include_incomplete=False, redo=False, submit=submit, stuck=stuck
+        )
 
     def _run(
         self,
@@ -138,7 +156,11 @@ class AutoApplyService:
         include_incomplete: bool,
         redo: bool,
         submit: bool,
+        stuck: int = 0,
     ) -> Run:
+        """`stuck`: when there are fewer complete forms than `limit`, also fill up to this many of
+        the best incomplete ones as far as they go - left open as needing me, so a run that has
+        nothing complete still shows where it is stuck (asked 2026-12-08)."""
         run = Run()
         with self._session_factory() as session:
             done = ApplyAttemptRepository(session).attempted_jobs()
@@ -150,6 +172,7 @@ class AutoApplyService:
             }
         earned: dict[str, bool] = {}
         chosen: list[tuple[JobPlan, ApplyJob]] = []
+        waiting: list[JobPlan] = []  # incomplete, best first: candidates for `stuck`
         for plan in plans:
             if len(chosen) >= limit:
                 break
@@ -159,6 +182,8 @@ class AutoApplyService:
                 continue
             if plan.review and not include_incomplete:
                 run.incomplete += 1
+                run.blockers[_blocker(plan)] += 1
+                waiting.append(plan)
                 continue
             ats = plan.ats
             url = _apply_url(ats, payloads[ats].get(plan.job_id, {}))
@@ -195,6 +220,25 @@ class AutoApplyService:
                     ),  # fmt: skip
                 )
             )
+        for plan in waiting[: max(0, min(stuck, limit - len(chosen)))]:
+            url = _apply_url(plan.ats, payloads[plan.ats].get(plan.job_id, {}))
+            if url is None:
+                continue
+            fields, unanswered = plan_fields(plan, self._fill.profile)
+            fields, unanswered = self._with_letter_pdf(plan, fields, unanswered)
+            chosen.append(
+                (
+                    plan,
+                    ApplyJob(
+                        plan.job_id, plan.ats, url, fields, plan.resume_key, unanswered, False,
+                        frozenset(q.key for q in plan.questions if q.label.strip() != q.key),
+                        follow_up(plan, self._fill.profile)
+                        if plan.ats in ("ashby", LEVER)
+                        else None,
+                    ),
+                )
+            )  # fmt: skip
+            run.stuck += 1
         if chosen:
             results = self._apply.run_batch([job for _, job in chosen])
             run.attempts = [(plan, res) for (plan, _), res in zip(chosen, results, strict=True)]
