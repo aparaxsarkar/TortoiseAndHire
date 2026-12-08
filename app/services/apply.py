@@ -51,6 +51,7 @@ from app.applying import (
     PlanField,
     can_move,
 )
+from app.applying.posting import GONE
 from app.applying.submission import (
     SubmitPolicy,
     SubmitStats,
@@ -61,6 +62,7 @@ from app.applying.submission import (
 from app.core.errors import TortoiseError
 from app.core.logging import get_logger
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
+from app.db.repositories.jobs import JobRepository
 from app.db.repositories.review import ReviewRepository
 from app.db.session import session_scope
 from app.models.enums import AttemptStatus as DbStatus
@@ -242,6 +244,8 @@ class ApplyService:
                 error=result.error,
                 finished_at=self._clock(),
             )
+            if (result.error or "").startswith(GONE):  # taken down: the job is closed
+                JobRepository(session).close(job.job_id)
             if result.status is AttemptStatus.SUBMITTED:  # pressed by the worker, confirmed
                 confirmation = (
                     str(result.confirmation.relative_to(self._private_dir))

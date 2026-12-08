@@ -463,3 +463,17 @@ def test_filling_a_job_again_closes_its_earlier_tab(
     assert not pages[0].closed
     service.run_batch([ApplyJob(job, "ashby", "u", PLAN, "sde")])  # the same job, filled again
     assert pages[0].closed and not pages[1].closed  # only the new copy is left to submit
+
+
+def test_a_posting_that_is_gone_closes_the_job_instead_of_waiting_for_me(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    from app.models import Job
+
+    page = FakePage(text="Job not found")
+    service = _service(session_factory, tmp_path, FakeBrowser(page))
+    job = _job(db_session, fit=90, age_days=0)
+    [result] = service.run_batch([ApplyJob(job, "ashby", "file:///gone.html", PLAN, "sde")])
+    assert result.status is AttemptStatus.FAILED and (result.error or "").startswith("posting_gone")
+    db_session.expire_all()
+    assert db_session.get(Job, job).status == "closed"

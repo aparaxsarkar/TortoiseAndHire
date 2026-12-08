@@ -30,6 +30,7 @@ from app.applying.challenge import Challenge, ChallengeKind, detect
 from app.applying.fill import fill_form
 from app.applying.mail import CODE_POLL, CODE_WAIT, MAX_ENTRIES, extract_code, fresh
 from app.applying.ports import Browser, FormPage, Mailbox, Notifier
+from app.applying.posting import posting_gone
 from app.applying.submission import detect_confirmation
 from app.applying.types import AttemptStatus, FieldAudit, LiveQuestion, PlanField
 
@@ -164,6 +165,9 @@ class Driver:
             page.goto(spec.url)
             _mark(page, spec)
             shots.append(_shot(page, spec.folder / "01-loaded.png"))
+            gone = posting_gone(spec.url, page.signals())
+            if gone is not None:  # taken down: nothing to fill, nothing for me to look at
+                return DriveResult(spec.key, AttemptStatus.FAILED, (), tuple(shots), gone, 0)
             for _ in range(1 + MAX_REFILLS):
                 stuck, paused = yield from self._clear(page)
                 checks += paused

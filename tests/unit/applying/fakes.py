@@ -21,7 +21,9 @@ class FakePage:
         blocked_after_fill: str | None = None,
         confirms: bool = False,
         code_step: bool = False,
+        text: str | None = None,
     ) -> None:
+        self.page_text = text  # what the page says instead of a form ("Job not found")
         self.values: dict[str, str] = {}
         self.missing = missing or set()  # selectors that aren't on the page: fill raises
         self.mangled = mangled or {}  # selector -> what the page reads back instead
@@ -75,7 +77,7 @@ class FakePage:
 
     def signals(self) -> PageSignals:
         frames = (FrameInfo(self.blocked, True),) if self.blocked else ()
-        text = "Apply for this job"
+        text = self.page_text or "Apply for this job"
         if self.submitted and self.code_step:
             text = "Enter the security code we emailed you"
         elif self.code_boxes():
