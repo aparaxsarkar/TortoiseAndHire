@@ -239,6 +239,9 @@ _AGREED_TOPICS = re.compile(
     # for every such box)
     r"|(read|reviewed)[^.]{0,40}understood|have read[^.]{0,80}guidelines|responsible use policy"
     r"|export (control|administration)"
+    # identity verification for the application (Veriff, an ID check): yes (said 2026-12-08)
+    r"|\bveriff\b|(identity|id) verification|verify (my|your) identity"
+    r"|confirm (candidate|your) identity"
 )
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
@@ -1440,6 +1443,17 @@ def _state_text(q: Question, c: FillContext, label: str) -> Decision | None:
             q, "profile:personal.address.state", [name, *(c.profile.personal.address.state or [])]
         )
     return _fill(q, "profile:personal.address.state", name)
+
+
+@rule(r"\bveriff\b|(identity|id) verification|verify (my|your) identity|confirm candidate identity")
+def _identity_check(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Do you agree to complete a quick ID verification (Veriff)?": yes, required or not
+    (said 2026-12-08)."""
+    got = _yn(q, "rule:identity-verification", True)
+    if got is None and q.options:
+        yes = affirm_option(q.options)
+        got = _fill(q, "rule:identity-verification", yes) if yes else None
+    return got
 
 
 @rule(r"(select|choose) the location you (intend to|will|plan to|would) work from")

@@ -112,6 +112,13 @@ class ChromeLauncher:
             f"--remote-debugging-port={self.port}",
             "--no-first-run",
             "--no-default-browser-check",
+            # a scheduled run works while this window is behind others or the screen is off:
+            # Chrome would slow its timers, and a place box that searches on a timer then shows
+            # its suggestions too late (Lever's "Current location", 2026-12-08). Speed only -
+            # nothing here hides that the browser is automated.
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
         ]
         if self.headless:
             args.append("--headless=new")

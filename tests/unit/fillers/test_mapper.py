@@ -1365,3 +1365,9 @@ def test_seniority_ote_and_up_to_two_ethnicities() -> None:
     q = _q("Please select up to 2 ethnicities that you most closely identify with.",
            Kind.ELIGIBILITY, options=groups, types=("multi_value_multi_select",))  # fmt: skip
     assert set(decide(q, _ctx()).values) == {"South Asian", "Asian"}
+
+
+def test_an_identity_verification_request_is_agreed_even_when_optional() -> None:
+    q = _q("Provectus uses Veriff to confirm candidate identity. Do you agree to complete a quick "
+           "ID verification if you move forward?", options=YN, required=False)  # fmt: skip
+    assert _fill(q)[0] == "Yes"

@@ -186,3 +186,19 @@ def test_a_background_start_leaves_a_running_browser_alone(
     monkeypatch.setattr(ChromeLauncher, "ensure_window", lambda self: None)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("must not launch"))
     assert ChromeLauncher(tmp_path / "p").start_background() is False
+
+
+def test_a_window_behind_others_is_not_slowed_down() -> None:
+    # a scheduled run fills forms while the window is hidden: Chrome's timer throttling made
+    # Lever's place suggestions arrive too late (2026-12-08)
+    from pathlib import Path
+
+    from app.browser.chrome import ChromeLauncher
+
+    args = ChromeLauncher(Path("/tmp/profile")).command("chrome")
+    for flag in (
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ):
+        assert flag in args
