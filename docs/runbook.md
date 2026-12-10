@@ -548,6 +548,14 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   120 = six scheduled runs of 20; no limit per company). Before that it refuses and says how far along the ATS is. A CAPTCHA
   pauses the job for you.
 
+  **Discovery has a time limit** (`TORTOISEANDHIRE_DISCOVERY_MINUTES`, default 45; normal is 11-15):
+  boards not started by then wait for the next run - their watermark is untouched, so nothing is
+  lost - and the discovery log shows `not_reached=N`. Wall-clock, so a sleeping Mac counts. Why:
+  on 2026-12-09 a cycle started on a battery dark wake, the Mac went back to sleep within seconds
+  (`caffeinate -s` only holds on power) and discovery crawled through the 10-15 minute maintenance
+  wakes for nine hours, so the 8 PM and 12 AM cycles never started. Plugged in, or with the display
+  held on (`-u -d`), a run is awake throughout.
+
   **The emailed security code** (Greenhouse asks for one after Submit: eight boxes, then a
   second Submit): sign in to Gmail once, in the dedicated Chrome (the same window the worker
   fills in). After Submit the worker opens a Gmail tab there, searches **only the ATS's own

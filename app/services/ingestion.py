@@ -352,8 +352,10 @@ class IngestionService:
         targets: Sequence[str],
         trigger: str = RunTrigger.SCHEDULED.value,
         full: bool = False,
+        deadline: dt.datetime | None = None,
     ) -> SourceRunResult:
-        """`full=True` ignores every target's watermark (roadmap 1.5c)."""
+        """`full=True` ignores every target's watermark (roadmap 1.5c). `deadline`: boards not
+        started by then are left for the next run."""
         source = self._source_factory(slug)  # raises SourceError for an unknown slug
         try:
             with self._session_factory() as session:
@@ -371,6 +373,7 @@ class IngestionService:
                     trigger=trigger,
                     target_concurrency=self._settings.ingest_target_concurrency,
                     incremental=not full,
+                    deadline=deadline,
                 )
                 result = await runner.run(SourceQuery(targets=list(targets)))
             return _to_dto(result)
@@ -383,15 +386,21 @@ class IngestionService:
         plan: Mapping[str, Sequence[str]],
         trigger: str = RunTrigger.SCHEDULED.value,
         full: bool = False,
+        time_limit: dt.timedelta | None = None,
     ) -> IngestionReport:
         """Run every source in `plan` ({slug: targets}), side by side - they are
         different hosts with their own rate limits and their own transactions.
         One source failing outright doesn't stop the others - it becomes a
-        `failed` result. Results keep the plan's order."""
+        `failed` result. Results keep the plan's order. `time_limit` (wall clock, from now): the
+        sources stop starting boards after it, so a run can't drag on - a Mac that sleeps in the
+        middle of one took nine hours (2026-12-09)."""
+        deadline = dt.datetime.now(dt.UTC) + time_limit if time_limit else None
 
         async def _one(slug: str, targets: Sequence[str]) -> SourceRunResult:
             try:
-                return await self.run_source(slug, targets=targets, trigger=trigger, full=full)
+                return await self.run_source(
+                    slug, targets=targets, trigger=trigger, full=full, deadline=deadline
+                )
             except Exception as exc:
                 log.exception("ingestion.service.source_failed", source=slug)
                 return SourceRunResult(

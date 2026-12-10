@@ -65,6 +65,10 @@ class IngestionRunner:
     fetch_retry_backoff: float = 1.0
     target_concurrency: int = 8
     incremental: bool = True
+    # A wall-clock time limit (the Mac can sleep mid-run, which the monotonic clock of asyncio
+    # does not count): a board not yet started when it passes is left for the next run - its
+    # watermark is untouched, so nothing is lost, only delayed.
+    deadline: dt.datetime | None = None
     # Workday ages are whole days and its cutoff rounds up, so a posting newer than
     # the watermark is always read; the margin only covers clock skew.
     since_margin: dt.timedelta = dt.timedelta(hours=1)
@@ -88,7 +92,7 @@ class IngestionRunner:
 
             if result.targets and result.targets_failed == result.targets:
                 result.status = "failed"
-            elif result.failed or result.targets_failed:
+            elif result.failed or result.targets_failed or result.targets_skipped:
                 result.status = "partial"
             else:
                 result.status = "success"
@@ -122,9 +126,11 @@ class IngestionRunner:
 
         async def _one(
             target: str,
-        ) -> tuple[str, dt.datetime, dt.datetime | None, list[RawPosting] | SourceError]:
+        ) -> tuple[str, dt.datetime, dt.datetime | None, list[RawPosting] | SourceError | None]:
             async with gate:
                 started = self.clock()
+                if self.deadline is not None and started >= self.deadline:
+                    return target, started, None, None  # out of time: not even tried
                 since = self._since(watermarks.get(target))
                 try:
                     raws = await self._fetch(
@@ -143,6 +149,9 @@ class IngestionRunner:
         result.targets = len(targets)
         for finished in asyncio.as_completed([_one(t) for t in targets]):
             target, started, since, fetched = await finished
+            if fetched is None:  # past the time limit: left for the next run, watermark untouched
+                result.targets_skipped += 1
+                continue
             if since is not None:
                 result.targets_incremental += 1
             if isinstance(fetched, SourceError):
@@ -274,6 +283,11 @@ def _summary(result: IngestionRunResult) -> str | None:
         parts.append(
             f"{result.targets_failed} of {result.targets} target(s) failed to fetch"
             f" ({', '.join(examples[:3])}{more})"
+        )
+    if result.targets_skipped:
+        parts.append(
+            f"{result.targets_skipped} of {result.targets} target(s) not reached before the"
+            " time limit (next run)"
         )
     if result.failed:
         parts.append(f"{result.failed} posting(s) skipped")

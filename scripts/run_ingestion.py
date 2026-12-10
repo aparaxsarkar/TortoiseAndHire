@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime as dt
 import json
 from pathlib import Path
 
@@ -48,7 +49,14 @@ def load_plan(path: str | Path) -> dict[str, list[str]]:
     return plan
 
 
-async def _run(only: list[str], *, as_json: bool, trigger: str, full: bool = False) -> int:
+async def _run(
+    only: list[str],
+    *,
+    as_json: bool,
+    trigger: str,
+    full: bool = False,
+    time_limit_minutes: float = 0,
+) -> int:
     settings = get_settings()
     plan = load_plan(settings.sources_config_path)
     if only:
@@ -57,7 +65,10 @@ async def _run(only: list[str], *, as_json: bool, trigger: str, full: bool = Fal
         log.warning("run_ingestion.nothing_to_do", requested=only or "all")
         return 0
 
-    report = await IngestionService().run_all(plan=plan, trigger=trigger, full=full)
+    limit = dt.timedelta(minutes=time_limit_minutes) if time_limit_minutes > 0 else None
+    report = await IngestionService().run_all(
+        plan=plan, trigger=trigger, full=full, time_limit=limit
+    )
 
     if as_json:
         print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
@@ -92,11 +103,25 @@ def main() -> None:
         help="scan every board in full, ignoring the per-board watermarks "
         "(a board that has never been scanned successfully is full anyway)",
     )
+    parser.add_argument(
+        "--time-limit-minutes",
+        type=float,
+        default=0,
+        help="wall-clock limit: boards not started by then wait for the next run (0: none)",
+    )
     args = parser.parse_args()
 
     configure_logging(get_settings())
     raise SystemExit(
-        asyncio.run(_run(args.sources, as_json=args.as_json, trigger=args.trigger, full=args.full))
+        asyncio.run(
+            _run(
+                args.sources,
+                as_json=args.as_json,
+                trigger=args.trigger,
+                full=args.full,
+                time_limit_minutes=args.time_limit_minutes,
+            )
+        )
     )
 
 

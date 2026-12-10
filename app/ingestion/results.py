@@ -40,6 +40,7 @@ class IngestionRunResult:
     failed: int = 0
     targets: int = 0
     targets_failed: int = 0
+    targets_skipped: int = 0  # boards not reached before the run's time limit
     targets_incremental: int = 0
     error_summary: str | None = None
     errors: list[PostingError] = dataclasses.field(default_factory=list)
@@ -55,5 +56,6 @@ class IngestionRunResult:
             "failed": self.failed,
             "targets": self.targets,
             "targets_failed": self.targets_failed,
+            "targets_skipped": self.targets_skipped,
             "targets_incremental": self.targets_incremental,
         }

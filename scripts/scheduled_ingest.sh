@@ -35,13 +35,18 @@ cd "$REPO" || fail "repo not found at $REPO"
 ensure_database
 
 say "ingestion starting"
-"$VENV/bin/python" -m scripts.run_ingestion --trigger scheduled --json >"$REPORT"
+# A wall-clock limit (minutes): boards not started by then wait for the next run. Normal is 11-15
+# minutes; on 2026-12-09 a Mac asleep on battery took nine hours. Nothing is lost - a board not
+# reached keeps its watermark.
+LIMIT="${TORTOISEANDHIRE_DISCOVERY_MINUTES:-45}"
+"$VENV/bin/python" -m scripts.run_ingestion --trigger scheduled --time-limit-minutes "$LIMIT" --json >"$REPORT"
 code=$?
 [ -s "$REPORT" ] && "$VENV/bin/python" -c '
 import json, sys
 for r in json.load(open(sys.argv[1]))["results"]:
     print("  {source:<10} {status:<8} new={inserted} fetched={fetched}"
-          " boards_failed={targets_failed}/{targets}".format(**r))
+          " boards_failed={targets_failed}/{targets}"
+          " not_reached={targets_skipped}".format(**r))
 ' "$REPORT"
 [ "$code" -eq 0 ] || fail "ingestion exited with status $code"
 say "ingestion finished"

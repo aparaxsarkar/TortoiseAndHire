@@ -319,6 +319,31 @@ async def test_a_dead_board_is_one_error_and_the_rest_still_ingest(
     assert run_store.finished[-1]["stats"]["targets_failed"] == 1
 
 
+async def test_boards_not_started_before_the_deadline_wait_for_the_next_run(
+    run_store: FakeRunStore,
+    posting_sink: FakeSourcePostingSink,
+    filtered_sink: FakeFilteredPostingSink,
+) -> None:
+    src = BoardsSource(
+        {"a": _board("a", "Software Engineer"), "b": _board("b", "Backend Developer")}
+    )
+    now = dt.datetime(2026, 12, 10, 12, 0, tzinfo=dt.UTC)
+    result = await _runner(
+        src,
+        run_store,
+        posting_sink,
+        filtered_sink,
+        deadline=now - dt.timedelta(minutes=1),  # (already passed: the Mac slept through it)
+        clock=lambda: now,
+    ).run(SourceQuery(targets=["a", "b"]))
+
+    assert result.status == "partial"
+    assert (result.targets, result.targets_skipped, result.targets_failed) == (2, 2, 0)
+    assert not posting_sink.persisted and run_store.targets == []  # nothing fetched, no mark moved
+    assert result.error_summary == "2 of 2 target(s) not reached before the time limit (next run)"
+    assert run_store.finished[-1]["stats"]["targets_skipped"] == 2
+
+
 async def test_the_run_fails_only_when_every_board_failed(
     run_store: FakeRunStore,
     posting_sink: FakeSourcePostingSink,
