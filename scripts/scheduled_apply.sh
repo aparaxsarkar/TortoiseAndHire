@@ -35,8 +35,10 @@ cd "$REPO" || fail "repo not found at $REPO"
 ensure_database
 
 say "apply run starting"
-# -i: no idle sleep; -s: no system sleep while on power. Both end when the run does.
-/usr/bin/caffeinate -i -s "$VENV/bin/python" -m scripts.scheduled_apply "$@"
+# -i: no idle sleep; -s: no system sleep while on power; -u: turn the display on now (a Mac in a
+# dark wake has it off, and Chrome paints nothing then - a screenshot times out: 2026-12-09, 4 AM);
+# -d: keep it on. All end when the run does.
+/usr/bin/caffeinate -d -u -i -s "$VENV/bin/python" -m scripts.scheduled_apply "$@"
 code=$?
 [ "$code" -eq 0 ] || fail "the apply run exited with status $code"
 say "apply run finished"

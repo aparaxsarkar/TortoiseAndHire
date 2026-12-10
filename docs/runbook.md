@@ -430,7 +430,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
 - **Run the apply worker on a schedule** (roadmap 3.7) — `make apply-schedule-install`
   (defaults `a="--hours 0-23 --every 4"`: six runs a day, at 0, 4, 8, 12, 16 and 20 by your
   Mac's clock; not at login; a slot missed while the Mac slept runs once on wake). Each run, under
-  `caffeinate` (no idle sleep; a closed lid still sleeps the Mac), in order:
+  `caffeinate -d -u -i -s` (no idle sleep, and the display is switched on and kept on - with it off Chrome paints nothing and every screenshot times out, as at 4 AM on 2026-12-09; a closed lid still sleeps the Mac), in order:
   1. captures the confirmation pages of forms you submitted since (that counts clean runs);
   2. **prepares** - scores the postings discovery found since the last run (free; without this a
      better posting found this afternoon is never in the queue), reads the forms of new

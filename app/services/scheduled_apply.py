@@ -47,6 +47,9 @@ class Outcome:
     filled: int = 0
     submitted: int = 0  # auto-submitted (only ever for an ATS that earned it)
     needs_review: int = 0
+    attempted: int = 0  # forms this run opened
+    failed: int = 0  # ... of which could not be filled at all (a page that wouldn't load ...)
+    failures: dict[str, int] = field(default_factory=dict)  # failed forms, by error kind
     skipped: str | None = None
     notes: list[str] = field(default_factory=list)  # what the preparation steps did
     problems: list[str] = field(default_factory=list)
@@ -59,11 +62,16 @@ class Outcome:
                 or self.filled
                 or self.submitted
                 or self.needs_review
+                or self.failed
                 or self.notes
                 or self.problems
             )
             and self.skipped is None
         )
+
+    def failure_line(self) -> str:
+        kinds = ", ".join(f"{k} x{n}" for k, n in self.failures.items())
+        return f"apply: {self.attempted} attempted, {self.failed} failed ({kinds})"
 
     def summary(self) -> str:
         parts: list[str] = []
@@ -73,6 +81,8 @@ class Outcome:
             parts.append(f"{self.submitted} submitted")
         if self.needs_review:
             parts.append(f"{self.needs_review} need you")
+        if self.failed and self.failed < self.attempted:  # (all failed: said under problems)
+            parts.append(self.failure_line())
         if self.captured:
             parts.append(f"{self.captured} of your submissions captured")
         parts += self.notes
@@ -163,6 +173,14 @@ class ScheduledApplyService:
             out.filled += status == "filled"
             out.submitted += status == "submitted"
             out.needs_review += status == "needs_review"
+            if status == "failed":
+                out.failed += 1
+                kind = (getattr(result, "error", None) or "").split(":")[0] or "unknown"
+                out.failures[kind] = out.failures.get(kind, 0) + 1
+        out.attempted = len(run.attempts)
+        if out.attempted and out.failed == out.attempted:
+            # every form failed: the run did nothing, and that is a problem, not a finish
+            out.problems.append(out.failure_line())
         out.open_forms += out.filled
         blockers = getattr(run, "blockers", None)
         complete = len(run.attempts) - getattr(run, "stuck", 0)

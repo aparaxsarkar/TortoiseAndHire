@@ -27,6 +27,7 @@ class _Status:
 @dataclass
 class _Result:
     status: _Status
+    error: str | None = None
 
 
 @dataclass
@@ -44,7 +45,15 @@ class _Auto:
         self.calls.append((tuple(atses), limit, submit))
         if self.broken:
             raise ConnectionError("the browser went away")
-        return _Run([(object(), _Result(_Status(s))) for s in self.statuses[:limit]])
+        return _Run(
+            [
+                (
+                    object(),
+                    _Result(_Status(s), "TimeoutError: Page.screenshot" if s == "failed" else None),
+                )
+                for s in self.statuses[:limit]
+            ]
+        )
 
 
 class _Apply:
@@ -135,6 +144,21 @@ def test_an_unreachable_browser_still_prepares_but_fills_nothing() -> None:
     ).run()
     assert auto.calls == [] and out.notes == ["drafted 2 posting(s) ($0.10)"]
     assert out.problems == ["browser: ConnectionError"]
+
+
+def test_a_run_where_every_form_failed_says_so_plainly() -> None:
+    notifier = FakeNotifier()
+    out = _service(_Auto(["failed", "failed", "failed"]), _Apply(), notifier).run()
+    assert out.attempted == 3 and out.failed == 3
+    assert out.problems == ["apply: 3 attempted, 3 failed (TimeoutError x3)"]
+    assert not out.quiet and "3 attempted, 3 failed" in out.summary()
+    assert len(notifier.sent) == 1
+
+
+def test_some_forms_failing_is_counted_without_calling_the_run_a_failure() -> None:
+    out = _service(_Auto(["filled", "failed"]), _Apply()).run()
+    assert out.filled == 1 and out.problems == []
+    assert "apply: 2 attempted, 1 failed (TimeoutError x1)" in out.summary()
 
 
 def test_a_filling_failure_is_reported_not_raised() -> None:

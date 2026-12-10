@@ -15,9 +15,10 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 LOG_DIR="${TORTOISEANDHIRE_LOG_DIR:-$HOME/Library/Logs/TortoiseAndHire}"
 
-# no idle or system sleep (on power) until both halves are done
+# no idle or system sleep (on power) until both halves are done, and the display on (-u, -d:
+# with it off Chrome paints nothing and a screenshot times out - the 2026-12-09 4 AM run)
 if [ -z "${TORTOISEANDHIRE_CYCLE_AWAKE:-}" ]; then
-  TORTOISEANDHIRE_CYCLE_AWAKE=1 exec /usr/bin/caffeinate -i -s /bin/bash "$0" "$@"
+  TORTOISEANDHIRE_CYCLE_AWAKE=1 exec /usr/bin/caffeinate -d -u -i -s /bin/bash "$0" "$@"
 fi
 
 mkdir -p "$LOG_DIR"
@@ -44,4 +45,8 @@ fi
 /bin/bash "$REPO/scripts/scheduled_apply.sh" "$@"
 apply=$?
 say "cycle finished (discovery $ingest, apply $apply)"
+# what the apply half did, in its own words (counts only) - "finished" alone says nothing
+newest="$(ls -t "$LOG_DIR"/apply-*.log 2>/dev/null | head -1)"
+[ -n "$newest" ] && grep -h "summary:" "$newest" | tail -1 | sed 's/^/  /'
+
 [ "$ingest" -eq 0 ] && [ "$apply" -eq 0 ]

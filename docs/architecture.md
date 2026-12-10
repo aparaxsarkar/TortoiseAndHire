@@ -416,7 +416,7 @@ first - so a reader that learns to see more of a page re-reads what it read shor
 | `ApplyService.open_forms(hours)` | forms `filled` since then (repository `filled_since`) - those waiting for my Submit. |
 | `browser.chrome.ChromeLauncher.start_background()` | `open -g -n -a <the .app> --args ...`: the window opens without taking focus; leaves a running browser alone. |
 | `scripts/scheduled_apply.py` | the entry point: profile → background browser → services → run; `--check` fills nothing and notifies nobody. |
-| `scripts/scheduled_apply.sh` + `schedule_common.sh` | launchd's wrapper: Docker / Postgres (shared with `scheduled_ingest.sh`), `caffeinate -i -s`, a log per run, failure notification. |
+| `scripts/scheduled_apply.sh` + `schedule_common.sh` | launchd's wrapper: Docker / Postgres (shared with `scheduled_ingest.sh`), `caffeinate -d -u -i -s` (display on: with it off Chrome paints nothing and screenshots time out), a log per run, failure notification. |
 | `scripts/schedule.py` | `install|remove|status|run-now --agent ingest\|apply`, `--hours 0-23 --every 4` (→ `StartCalendarInterval`, no `RunAtLoad`), and `check`: one `--check` pass in a temporary agent. |
 
 The private folder is `~/.local/share/TortoiseAndHire-private` (not `~/Documents`, which macOS blocks launchd from).
