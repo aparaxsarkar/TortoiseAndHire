@@ -31,6 +31,9 @@ def _page(text: str = "", url: str = "https://x.test/form", title: str = "") -> 
 def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form() -> None:
     assert detect_confirmation(_page("Thank you for applying. We'll be in touch."))
     assert detect_confirmation(_page("Your application was successfully submitted."))
+    # two Ashby wordings that went uncaptured (2026-12-14)
+    assert detect_confirmation(_page("Your application has been successfully submitted."))
+    assert detect_confirmation(_page("Thank you for submitting your application. We are thrilled."))
     assert detect_confirmation(_page("", "https://jobs.lever.co/acme/123/thanks"))
     assert detect_confirmation(_page("", "https://boards.example/acme/jobs/1/confirmation?x=1"))
     assert not detect_confirmation(_page("Apply for this job. Thank you for your interest."))

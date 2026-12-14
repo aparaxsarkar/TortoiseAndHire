@@ -37,6 +37,9 @@ _CONFIRMS = (
     "application has been submitted",
     "application was submitted",
     "application was successfully submitted",
+    "application has been successfully submitted",  # Ashby (Mistral)
+    "application has been successfully received",
+    "thank you for submitting your application",  # Ashby (Skydio)
     "application has been received",
     "application submitted",
     "we have received your application",
