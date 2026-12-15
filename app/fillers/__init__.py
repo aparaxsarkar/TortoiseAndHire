@@ -21,10 +21,11 @@ from app.fillers.mapper import (
     decide_all,
     question_from_stored,
 )
-from app.fillers.workday_entries import SCHOOL, WORK, EntryAnswer, entry_answer, wanted
+from app.fillers.workday_entries import SCHOOL, WEBSITE, WORK, EntryAnswer, entry_answer, wanted
 
 __all__ = [
     "SCHOOL",
+    "WEBSITE",
     "WORK",
     "EntryAnswer",
     "entry_answer",

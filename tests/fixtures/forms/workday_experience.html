@@ -14,7 +14,8 @@
   <div id="school"></div>
   <button data-automation-id="add-button" id="add-school" type="button">Add</button>
   <h4>Websites</h4>
-  <button data-automation-id="add-button" type="button">Add</button>
+  <div id="site"></div>
+  <button data-automation-id="add-button" id="add-site" type="button">Add</button>
 </div>
 <script>
   let counter = 20;
@@ -92,6 +93,10 @@
         field('endDate', 'To*', date(`${p}--endDate`, ['Month', 'Year'])) +
         field('roleDescription', 'Role Description', `<textarea id="${p}--roleDescription"></textarea>`);
       document.getElementById('work').appendChild(div);
+    } else if (section === 'site') {
+      const p = `webAddress-${id}`;
+      div.innerHTML = field('url', 'URL', `<input id="${p}--url" type="text">`);
+      document.getElementById('site').appendChild(div);
     } else {
       const p = `education-${id}`;
       div.innerHTML =
@@ -108,5 +113,6 @@
   }
   document.getElementById('add-work').addEventListener('click', () => addPanel('work'));
   document.getElementById('add-school').addEventListener('click', () => addPanel('school'));
+  document.getElementById('add-site').addEventListener('click', () => addPanel('site'));
 </script>
 </body></html>

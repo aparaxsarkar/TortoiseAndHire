@@ -164,7 +164,11 @@ def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | No
 
 
 # the entry sections of My Experience: the panel id prefix -> the heading its Add button sits under
-ENTRY_TITLES = {"workExperience": "Work Experience", "education": "Education"}
+ENTRY_TITLES = {
+    "workExperience": "Work Experience",
+    "education": "Education",
+    "webAddress": "Websites",
+}
 
 
 @dataclass(frozen=True)

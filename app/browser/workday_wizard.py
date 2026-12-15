@@ -63,6 +63,22 @@ def _leaf(text: str) -> str:
     return text.strip().rsplit(": ", 1)[-1].strip()
 
 
+def _words(text: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
+
+
+def _same(shown: str, wording: str) -> bool:
+    """Is this row the wording, and not just something that starts with it? ("Computer Science"
+    is not "Computer Science and Systems Engineering".) A multi-language name counts by its first
+    part: "Other / Autre / Sonstige / Otras" is "Other"."""
+    want = _words(wording)
+    return bool(want) and want in (_words(shown), _words(shown.split(" / ")[0]))
+
+
+def _exact(names: list[str], wording: str) -> int | None:
+    return next((i for i, n in enumerate(names) if _same(n, wording)), None)
+
+
 def _generic(wording: str) -> bool:
     return bool(_GENERIC.fullmatch(" ".join(wording.lower().split())))
 
@@ -429,35 +445,58 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             self._open(item)
         names = self._offered(item)
         for wording in words:
-            found = pick_option(names, [wording])
+            found = _exact(names, wording)
             if found is not None and names[found] not in skip:
-                return self._pressed(item, names[found], found, wanted, before, skip)
-        if top and not names:  # (empty until searched: a school, a field of study)
+                return self._pressed(item, wording, wanted, before, skip)
+        if top and (not names or len(wanted) == 1):  # (a school, a field of study: searched for)
             for wording in words[:SCROLLED_WORDINGS]:
                 found = self._search_pick(item, wording)
                 if found == AUTO:
-                    return self._pressed(item, wording, AUTO, wanted, before, skip)
+                    return self._pressed(item, wording, wanted, before, skip, pressed=True)
                 if found is not None:
-                    shown = self._offered(item)[found]
-                    return self._pressed(item, shown, found, wanted, before, skip)
+                    return self._pressed(item, wording, wanted, before, skip)
         hit = self._scroll_any(words)
         if hit is not None:
-            return self._pressed(item, hit, -1, wanted, before, skip)
+            return self._pressed(item, hit, wanted, before, skip, pressed=True)
         return ""
 
     def _pressed(
-        self, item: WdField, name: str, index: int, wanted: list[str], before: int, skip: set[str]
+        self,
+        item: WdField,
+        wording: str,
+        wanted: list[str],
+        before: int,
+        skip: set[str],
+        *,
+        pressed: bool = False,
     ) -> str:
-        if index >= 0:
-            self._press_option(index)
+        """Press the row that is the wording (found again by its text at this moment: the rows
+        of a list shift while it loads, so a place remembered from a moment ago is not trusted),
+        then see what the box holds."""
+        if not pressed:
+            shown = self._press_named(wording)
+            if shown is None:
+                return ""
+            skip_name = shown
+        else:
+            skip_name = wording
         time.sleep(LIST_WAIT)
         if self._selected(item) > before:
             if self._holds(item, wanted):
                 return "done"
             self._unselect(item)  # (a leaf, but not mine: taken back)
             return ""
-        skip.add(name)
+        skip.add(skip_name)
         return "down"
+
+    def _press_named(self, wording: str) -> str | None:
+        """Press the open list's row that is the wording; the text it showed, or None."""
+        names = [_leaf(t) for t in self._page.locator(_PROMPT).all_inner_texts()]
+        found = _exact(names, wording)
+        if found is None:
+            return None
+        self._press_option(found)
+        return names[found]
 
     def _scroll_any(self, words: list[str]) -> str | None:
         """Scroll the open list once, top to bottom, noting which of `words` it has; then press
@@ -469,7 +508,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         for _ in range(MAX_SCROLLS):
             names = [_leaf(t) for t in self._page.locator(_PROMPT).all_inner_texts()]
             for i, wording in enumerate(words):
-                if pick_option(names, [wording]) is not None and (best is None or i < best):
+                if _exact(names, wording) is not None and (best is None or i < best):
                     best = i
             if best == 0:
                 break
@@ -501,14 +540,22 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             return None
         deadline = time.monotonic() + SEARCH_WAIT
         names: list[str] = []
+        steady = 0
         while time.monotonic() < deadline:
             time.sleep(POLL)
             if self._selected(item) > before:
                 return AUTO
-            names = self._offered(item)
-            if names or self._nothing_found():
+            now = self._offered(item)
+            if now and _exact(now, wording) is not None:
+                return _exact(now, wording)  # (it is here: no need to wait for the rest)
+            if self._nothing_found():
                 break
-        found = pick_option(names, [wording])
+            # (the rows arrive in batches: wait until the same rows have been shown twice running)
+            steady = steady + 1 if now and now == names else 0
+            names = now
+            if steady >= 2:
+                break
+        found = _exact(names, wording)
         if found is None:  # (nothing here: the box is emptied so the list shows its levels again)
             self._page.keyboard.press("ControlOrMeta+A")
             self._page.keyboard.press("Backspace")
@@ -539,9 +586,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         idle = 0
         for _ in range(MAX_SCROLLS):
             names = [_leaf(t) for t in self._page.locator(_PROMPT).all_inner_texts()]
-            found = pick_option(names, [value])
-            if found is not None:
-                self._press_option(found)
+            if _exact(names, value) is not None and self._press_named(value) is not None:
                 return True
             fresh = set(names) - seen
             seen |= fresh
@@ -555,8 +600,8 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
 
     def _holds(self, item: WdField, wanted: list[str]) -> bool:
         now = self._now(item)
-        names = (now.value if now else "").split("\n")
-        return pick_option([n for n in names if n], wanted) is not None
+        names = [n for n in (now.value if now else "").split("\n") if n]
+        return any(_exact(names, w) is not None for w in wanted)
 
     def _unselect(self, item: WdField) -> None:
         chip = self._block(item).locator('[data-automation-id="DELETE_charm"]')

@@ -346,3 +346,38 @@ def choose_school(options: Sequence[str], wanted: Iterable[str]) -> str | None:
         if len(hits) == 1:
             return options[hits[0]]
     return None
+
+
+_DEGREE_FILLER = {"of", "in", "the", "degree", "and", "or", "a", "an"}
+
+
+def _degree_words(text: str) -> set[str]:
+    """The words that say which degree it is, plurals folded ("Masters" and "Master" the same)."""
+    words = [w for w in norm(text).split() if w not in _DEGREE_FILLER]
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in words}
+
+
+def choose_degree(options: Sequence[str], wanted: Iterable[str]) -> str | None:
+    """The degree option that is my degree: an equal one; else the one that has every key word of
+    a wording ("Master of Science" is "Masters of Arts or Science or Business Administration",
+    never "Masters of Technology"), when exactly one does; last, one that has a bare level word
+    ("Masters") when exactly one option does. Never the first of several: that is a wrong degree."""
+    wordings = [w for w in wanted if norm(w)]
+    for want in map(norm, wordings):
+        for option in options:
+            if norm(option) == want:
+                return option
+    for wording in wordings:
+        need = _degree_words(wording)
+        if len(need) < 2:
+            continue  # (a short code or a bare level: the last step)
+        hits = [o for o in options if need <= _degree_words(o)]
+        if len(hits) == 1:
+            return hits[0]
+    for wording in wordings:
+        need = _degree_words(wording)
+        if len(need) == 1 and len(norm(wording)) > 3:
+            hits = [o for o in options if need <= _degree_words(o)]
+            if len(hits) == 1:
+                return hits[0]
+    return None

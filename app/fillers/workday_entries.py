@@ -16,6 +16,7 @@ from app.profile.model import Education, Experience, Profile
 
 WORK = "workExperience"
 SCHOOL = "education"
+WEBSITE = "webAddress"  # the "Websites" section: one URL a panel
 JOBS = 3  # how many jobs go on a form: all of mine
 SCHOOLS = 2  # how many schools: the two most recent
 
@@ -26,8 +27,19 @@ class EntryAnswer:
     source: str  # "profile:experience[0]" - never the value
 
 
+def websites(profile: Profile) -> list[tuple[str, str]]:
+    """The links that go into a "Websites" list, best first: my portfolio, my GitHub, my Google
+    Scholar (the same links as the other ATSs; LinkedIn has its own box on these forms)."""
+    mine = profile.links
+    named = (("portfolio", mine.portfolio), ("github", mine.github),
+             ("google_scholar", mine.google_scholar))  # fmt: skip
+    return [(name, url) for name, url in named if url]
+
+
 def wanted(section: str, profile: Profile) -> int:
     """How many panels of this section the form should hold."""
+    if section == WEBSITE:
+        return len(websites(profile))
     if section == WORK:
         return min(len(profile.experience), JOBS)
     if section == SCHOOL:
@@ -106,6 +118,12 @@ def _school(edu: Education, key: str, src: str) -> EntryAnswer | None:
 
 def entry_answer(section: str, n: int, key: str, profile: Profile) -> EntryAnswer | None:
     """What goes into field `key` of panel `n` of `section`, or None (nothing to say)."""
+    if section == WEBSITE:
+        links = websites(profile)
+        if key == "url" and n < len(links):
+            name, url = links[n]
+            return EntryAnswer((url,), f"profile:links.{name}")
+        return None
     if section == WORK and n < len(profile.experience):
         return _job(profile.experience[n], key, f"profile:experience[{n}]")
     if section == SCHOOL and n < len(profile.education):

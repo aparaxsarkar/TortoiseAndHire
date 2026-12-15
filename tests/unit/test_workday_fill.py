@@ -258,6 +258,7 @@ class _Panels:
             ("endDate", "To", "date", True),
             ("roleDescription", "Role Description", "textarea", False),
         ],
+        "webAddress": [("url", "URL", "text", False)],
         "education": [
             ("schoolName", "School or University", "text", True),
             ("degree", "Degree", "dropdown", True),
@@ -343,7 +344,12 @@ def test_panels_are_added_and_every_field_is_written_from_the_profile() -> None:
     tab = _Panels(fields_of_study=("Computer Engineering", "Electrical Engineering"))
     audits, problems = fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
     assert problems == []
-    assert tab.added == ["workExperience", "workExperience", "education", "education"]
+    assert tab.added == [
+        "workExperience", "workExperience", "education", "education", "webAddress",
+    ]  # fmt: skip
+    groups = list(dict.fromkeys(f.group for f in tab.fields()))
+    site = next(g for g in groups if g.startswith("webAddress"))
+    assert tab.values[(site, "url")] == "https://github.example/ada"  # (the profile's one link)
     first, second = list(dict.fromkeys(f.group for f in tab.fields()))[:2]
     assert tab.values[(first, "jobTitle")] == "Software Intern"
     assert tab.values[(first, "currentlyWorkHere")] == "true"
@@ -367,7 +373,8 @@ def test_a_panel_already_there_is_written_over_not_added_to() -> None:
     tab.add_entry("workExperience")
     tab.added.clear()
     fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
-    assert tab.added == ["workExperience", "education", "education"]  # one job panel was there
+    # (one job panel was there already)
+    assert tab.added == ["workExperience", "education", "education", "webAddress"]
 
 
 def test_a_panel_beyond_the_ones_i_want_is_left_alone() -> None:
@@ -428,7 +435,7 @@ def test_a_step_without_the_entry_sections_is_not_a_failure() -> None:
     from app.services.workday_fill import fill_entries
 
     tab = _Panels(cannot_add=True)
-    tab.without = {"workExperience", "education"}  # an employer that asks for the resume only
+    tab.without = {"workExperience", "education", "webAddress"}  # (the resume only)
     audits, problems = fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
     assert audits == [] and problems == []
 
@@ -496,3 +503,29 @@ def test_a_step_that_will_not_move_on_is_read_again_for_questions_an_answer_reve
 def test_the_tick_that_closes_a_voluntary_disclosure_notice_is_agreed() -> None:
     got = decide(_q("agreement", "I agree to the above", ("I agree to the above",)), _ctx())
     assert got.outcome is Outcome.FILL and got.source == "rule:consent-processing"
+
+
+def test_the_sex_question_of_voluntary_disclosures_is_answered_from_the_profile() -> None:
+    options = ("Do not wish to disclose", "Female", "Male", "Non-binary")
+    got = decide(_q("gender", "Please select your sex:", options), _ctx())
+    assert got.outcome is Outcome.FILL and got.source == "profile:eeo.gender"
+    assert got.values[0] in options  # (one of the form's own words, whichever the profile says)
+
+
+def test_a_degree_is_the_option_with_its_key_words_never_the_first_of_several() -> None:
+    from app.fillers.options import choose_degree
+
+    kla = (
+        "High School", "Associates of Arts or Science (Associates)",
+        "Bachelors of Arts or Science (Bachelors)", "Masters of Technology (Masters)",
+        "Masters of Arts or Science or Business Administration (Masters)",
+        "Doctor of Philosophy or Juris Doctor (Doctorate)",
+    )  # fmt: skip
+    ms = ("Master of Science", "Master's Degree", "M.S.", "MS", "master", "masters")
+    assert choose_degree(kla, ms) == kla[4]  # (Arts or Science or Business Administration)
+    bt = ("Bachelor of Technology", "B.Tech", "Bachelor of Science", "bachelor", "bachelors")
+    assert choose_degree(kla, bt) == "Bachelors of Arts or Science (Bachelors)"
+    # two Masters and no Science in either: a bare "Masters" is ambiguous, so nothing is chosen
+    two = ("Masters of Technology (Masters)", "Masters of Business Administration (Masters)")
+    assert choose_degree(two, ms) is None
+    assert choose_degree(("BA", "BS", "MA", "MS"), ms) == "MS"  # (a short code is an equal one)

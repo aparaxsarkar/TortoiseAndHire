@@ -2273,6 +2273,10 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
         return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
     if key == "disabilityStatus":  # (CC-305: the box's own words say nothing of "disability")
         return _eeo(q, c, "disability status")
+    if key == "gender":  # ("Please select your sex:": the words say "sex", not "gender")
+        return _eeo(q, c, "gender")
+    if key == "hispanicOrLatino":
+        return _eeo(q, c, "hispanic or latino")
     if key == "phone-sms-opt-in":  # texts: yes (said 2026-12-15 - it was a no before)
         return _fill(q, "rule:consent-contact", "true")
     return None

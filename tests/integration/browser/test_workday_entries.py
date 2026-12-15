@@ -35,6 +35,9 @@ def test_jobs_and_schools_are_added_written_and_read_back(
             )
             assert problems == []
             assert tab.entry_count("workExperience") == 2 and tab.entry_count("education") == 2
+            assert tab.entry_count("webAddress") == 1  # (the profile has one link: its GitHub)
+            site = next(f for f in tab.fields() if f.key == "url")
+            assert tab.read(site) == "https://github.example/ada"
             assert all(a.verified for a in audits), [a for a in audits if not a.verified]
             fields = {
                 (f.group.rsplit("-", 1)[0], f.key, f.group): f for f in tab.fields() if f.group

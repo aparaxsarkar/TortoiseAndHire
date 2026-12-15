@@ -31,6 +31,7 @@ from app.db.session import session_scope
 from app.drafting.questions import classify
 from app.fillers import (
     SCHOOL,
+    WEBSITE,
     WORK,
     FillContext,
     Outcome,
@@ -39,7 +40,7 @@ from app.fillers import (
     question_from_stored,
     wanted,
 )
-from app.fillers.options import choose, choose_containing
+from app.fillers.options import choose, choose_containing, choose_degree
 from app.models import ApplicationPacket, Company, Job
 from app.models.enums import AttemptStatus
 from app.profile import LoadedProfile
@@ -151,7 +152,8 @@ ENTRY_SETTLE = 1.0  # seconds after a write for the page to redraw (a tick hides
 
 
 def _entry_label(section: str, n: int, item: WdField) -> str:
-    return f"{'job' if section == WORK else 'school'} {n + 1}: {item.label[:60]}"
+    word = {WORK: "job", SCHOOL: "school", WEBSITE: "website"}.get(section, section)
+    return f"{word} {n + 1}: {item.label[:60]}"
 
 
 def _write_entry_field(
@@ -166,7 +168,10 @@ def _write_entry_field(
         return candidates[0]
     if item.control == "dropdown":
         options = wizard.options(item)
-        hit = choose(options, candidates) or choose_containing(options, candidates)
+        if item.key == "degree":  # (never the first of two "Masters": Technology is not Science)
+            hit = choose_degree(options, candidates)
+        else:
+            hit = choose(options, candidates) or choose_containing(options, candidates)
         if hit is None:
             return None
         wizard.write(item, hit)
@@ -184,6 +189,26 @@ def _write_entry_field(
     raise LookupError("a control I don't write")
 
 
+ENTRY_SETTLE_POLLS = 6  # looks (half a second apart) before trusting a count of panels
+
+
+def _settled_count(wizard: WorkdayWizard, section: str, sleep: Callable[[float], None]) -> int:
+    """How many panels the section has once the page has finished drawing the ones it saved: a
+    form that is gone back to draws its saved jobs and schools a moment after its fields, and a
+    count taken too early makes a second copy of a panel that is still on its way (Workday then
+    keeps one of the two: a school went missing from a form, 2026-12-15)."""
+    seen = wizard.entry_count(section)
+    steady = 0
+    for _ in range(ENTRY_SETTLE_POLLS):
+        sleep(0.5)
+        now = wizard.entry_count(section)
+        steady = steady + 1 if now == seen else 0
+        seen = now
+        if steady >= 2:
+            break
+    return seen
+
+
 def fill_entries(
     wizard: WorkdayWizard,
     profile: Profile,
@@ -197,10 +222,10 @@ def fill_entries(
     a tick on "I currently work here" takes the end date away."""
     audits: list[FieldAudit] = []
     problems: list[str] = []
-    for section in (WORK, SCHOOL):
+    for section in (WORK, SCHOOL, WEBSITE):
         if not wizard.has_section(section):
             continue  # (an employer that asks for the resume only)
-        have = wizard.entry_count(section)
+        have = _settled_count(wizard, section, sleep)
         while have < wanted(section, profile):
             now = wizard.add_entry(section)
             if now <= have:
@@ -235,7 +260,9 @@ def fill_entries(
             name, label, todo.element, kind, answer.source, answer.candidates[0],
             alternatives=answer.candidates[1:] if kind == "pick" else (),
         )  # fmt: skip
-        if todo.value and verify(held, todo.value):  # already what I would write
+        # (a degree is always written again: "Masters of Technology" starts with "Masters", so the
+        # loose read-back would take it for "Master of Science")
+        if todo.value and todo.key != "degree" and verify(held, todo.value):  # already mine
             audits.append(FieldAudit(name, label, kind, answer.source, False, True))
             continue
         try:
