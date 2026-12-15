@@ -34,8 +34,30 @@ def test_the_inbox_lists_only_the_ats_sender_and_the_code_is_read_from_its_messa
     with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
         inbox = _inbox(browser, server)
         rows = inbox.recent()
-        assert [r.sender for r in rows] == ["no-reply@us.greenhouse-mail.io"]  # the other dropped
+        # (the sender that is not the ATS's own is dropped: two rows are left, not three)
+        assert [r.sender for r in rows] == ["no-reply@us.greenhouse-mail.io"] * 2
         assert extract_code(inbox.body(rows[0]), 8) == "Qx7mP2aZ"
+
+
+def _classes(browser: PlaywrightBrowser, row: str) -> list[str]:
+    page = next(p for p in browser._context().pages if p.locator(f"#{row}").count())
+    return (page.locator(f"#{row}").get_attribute("class") or "").split()
+
+
+def test_a_message_the_worker_opens_is_marked_unread_again_unless_i_had_read_it(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        inbox = _inbox(browser, server)
+        unread, read_before = inbox.recent()
+        assert "zE" in _classes(browser, "r0") and "yO" in _classes(browser, "r2")
+        inbox.body(unread)  # opened: Gmail marks it read ...
+        assert "zE" in _classes(browser, "r0") and "yO" not in _classes(browser, "r0")  # ... back
+        assert "x7" not in _classes(browser, "r0")  # (and the row is not left selected)
+        inbox.links(unread)  # the same through the other way a message is opened
+        assert "zE" in _classes(browser, "r0")
+        inbox.body(read_before)  # one I had read myself stays read
+        assert "yO" in _classes(browser, "r2") and "zE" not in _classes(browser, "r2")
 
 
 def test_a_browser_that_is_not_on_gmail_is_not_signed_in(
