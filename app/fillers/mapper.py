@@ -268,6 +268,10 @@ _AGREED_TOPICS = re.compile(
     r"(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications|"
     r"have read.*export control|terms (and|&) conditions|terms of use"
     r"|^i agree to the above$"  # (the tick that closes a voluntary-disclosure notice)
+    # an employer using AI on my application, and "do you have the basic requirements?": a yes,
+    # because a no or a blank disqualifies (said 2026-12-15)
+    r"|artificial intelligence|\bai\b[^.]{0,60}\b(match|screen|assess|review|evaluat|tool)"
+    r"|(basic|minimum) (job )?requirements"
     # "I confirm I have read, reviewed and understood the guidelines ..." (said 2026-12-07: yes,
     # for every such box)
     r"|(read|reviewed)[^.]{0,40}understood|have read[^.]{0,80}guidelines|responsible use policy"
@@ -294,6 +298,7 @@ _PROCESSING = re.compile(
     r"|\bcertif(y|ies|ying)\b|arbitrat|\bat will\b|transcription|transcribe|notetaker|safe sender"
     r"|\brecord(ed|ing)?\b.*\binterview|\binterview\b.*\brecord"
     r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
+    r"|artificial intelligence|(basic|minimum) (job )?requirements"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options and re.search(r"^(phone|mobile|cell)[^?]{0,20}whatsapp", label):

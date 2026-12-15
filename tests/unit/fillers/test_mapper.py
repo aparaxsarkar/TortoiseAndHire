@@ -1792,3 +1792,16 @@ def test_may_we_contact_your_current_employer_is_always_yes() -> None:
     for ask in ("May we contact your current employer?", "Can we contact your present employer?"):
         got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
         assert got.outcome is Outcome.FILL and got.values == ("Yes",)
+
+
+def test_an_employers_ai_consent_and_the_basic_requirements_are_yes_even_when_optional() -> None:
+    ai = (
+        "As part of the recruiting process, Acme may use artificial intelligence to match your "
+        "resume with job requirements."
+    )
+    basic = "Do you have at least the basic job requirements listed for this position?"
+    for ask in (ai, basic):
+        for required in (True, False):  # (a no or a blank would disqualify: said 2026-12-15)
+            q = _q(ask, Kind.ELIGIBILITY, options=("Yes", "No"), required=required)
+            got = decide(q, _ctx())
+            assert got.outcome is Outcome.FILL and got.values == ("Yes",)
