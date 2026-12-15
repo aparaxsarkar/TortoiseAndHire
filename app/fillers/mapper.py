@@ -342,6 +342,12 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     return _review(q, "an attestation or consent: add a standing answer in the profile")
 
 
+@rule(r"\b(may|can|could) (we|i|the company) contact (your|my) (current|present) employer")
+def _contact_current_employer(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "May we contact your current employer?": yes, always (said 2026-12-15)
+    return _yn(q, "rule:contact-current-employer", True)
+
+
 @rule(
     r"(authorize|allow|permit|consent)[^?]{0,80}"
     r"consider me for other (job |role |position )?opportunit"

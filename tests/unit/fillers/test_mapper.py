@@ -1786,3 +1786,9 @@ def test_previously_employed_or_a_student_at_another_university_is_no() -> None:
     )
     got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
     assert got.outcome is Outcome.FILL and got.values == ("No",)
+
+
+def test_may_we_contact_your_current_employer_is_always_yes() -> None:
+    for ask in ("May we contact your current employer?", "Can we contact your present employer?"):
+        got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
+        assert got.outcome is Outcome.FILL and got.values == ("Yes",)

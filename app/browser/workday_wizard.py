@@ -103,7 +103,9 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   const box = ticks.length === 1 ? ticks[0] : null;
   const area = f.querySelector('textarea');
   const file = f.querySelector('input[type=file]');
-  const text = f.querySelector('input[type=text], input:not([type])');
+  const text = f.querySelector(
+    'input[type=text], input[type=url], input[type=email], input[type=tel], input[type=search], '
+    + 'input[type=number], input:not([type])');
   const picked = [...f.querySelectorAll('[data-automation-id=selectedItem]')]
     .map(e => e.innerText.trim().replace(/\\s+/g, ' ').split(': ').pop());
   let control = 'other', element = '', options = [], value = '';

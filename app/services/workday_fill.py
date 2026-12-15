@@ -340,6 +340,12 @@ def fill_step(
         if item.control == "other":
             if item.required:
                 problems.append(f"a control I can't write: {item.label[:60]}")
+            # (said on the record either way: an optional box left empty was once passed over in
+            # silence - CMU's LinkedIn and Websites - and nobody knew it was there)
+            audits.append(
+                FieldAudit(item.key, item.label[:90], "text", "-", False, not item.required,
+                           problem="a control I don't write")
+            )  # fmt: skip
             continue
         if item.key == "skills" and item.control == "search":
             audit, trouble = _fill_skills(wizard, item, ctx.profile)
