@@ -172,13 +172,15 @@ def _write_entry_field(
         wizard.write(item, hit)
         return hit
     if item.control == "search":
-        # (the list is read through once, not searched for once per wording)
-        options = wizard.search_options(item)
-        hit = choose(options, candidates)
-        if hit is None:
-            return None
-        wizard.write(item, hit)
-        return hit
+        # (a search list shows nothing until a name is typed: each wording is searched for in turn
+        # by the page code, which takes the one that equals it; none that equals one is a miss)
+        for wording in candidates:
+            try:
+                wizard.write(item, wording)
+            except LookupError:
+                continue
+            return wording
+        return None
     raise LookupError("a control I don't write")
 
 

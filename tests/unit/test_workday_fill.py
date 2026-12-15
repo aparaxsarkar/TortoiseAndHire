@@ -135,12 +135,47 @@ def test_nothing_drawn_is_a_stop_not_a_pass() -> None:
     assert result.problems and "nothing drawn" in result.problems[0]
 
 
-def test_the_best_branch_of_a_tree_list_is_where_a_job_is_seen() -> None:
-    from app.browser.workday_wizard import _branch
+def test_the_group_of_a_tree_list_to_go_down_into_is_where_a_job_is_seen() -> None:
+    from app.browser.workday_wizard import _group
 
     names = ["Career Fair", "Employee Referral", "Job Sites", "Word of Mouth"]
-    assert _branch(names) == 2
-    assert _branch(["Facebook", "Word of Mouth"]) is None
+    assert _group(names, set()) == 2
+    assert _group(["Facebook", "Word of Mouth"], set()) is None
+    # a site in a list that has "job" in its name is not a group; a group gone into is not again
+    assert _group(["104 Job Bank", "Campus"], set()) is None
+    assert _group(["Job Sites", "Social Network"], {"Job Sites"}) == 1
+    assert _group(["Campus", "Internet Posting", "Job Board"], set()) == 2  # job boards first
+
+
+def test_the_phone_type_is_the_forms_own_word_for_a_personal_mobile() -> None:
+    c = _ctx()
+    for options, want in [
+        (("Select One", "Fax", "Landline", "Mobile", "Pager"), "Mobile"),
+        (("Cellular", "Corporate Cellular", "Phone"), "Cellular"),
+        (("Cell / Mobile", "Landline"), "Cell / Mobile"),
+        (("CELL", "HOME"), "CELL"),
+        (("Cellphone", "Fax", "Landline"), "Cellphone"),
+        (("Landline", "Personal Mobile", "Work Mobile"), "Personal Mobile"),
+    ]:
+        got = decide(_q("phoneType", "Phone Device Type", options), c)
+        assert got.outcome is Outcome.FILL and got.values == (want,)
+    # no mobile word in the list: not guessed
+    assert decide(_q("phoneType", "Phone Device Type", ("Home", "Work")), c).outcome is not (
+        Outcome.FILL
+    )
+    assert decide(_q("phoneType", "Phone Device Type"), c).values == ("Mobile",)  # (no list read)
+
+
+def test_an_email_box_beside_the_phone_gets_the_profile_email() -> None:
+    got = decide(_q("emailAddress", "Email"), _ctx())
+    assert got.outcome is Outcome.FILL and got.source == "profile:personal.email"
+
+
+def test_how_heard_offers_every_honest_wording_best_first_on_workday() -> None:
+    got = decide(_q("source", "How Did You Hear About Us?"), _ctx())
+    assert got.outcome is Outcome.FILL
+    assert got.values[:3] == ("LinkedIn", "Indeed", "Handshake")
+    assert "Internet posting" in got.values and got.values[-1] == "Other"
 
 
 def test_the_self_identification_form_and_the_terms_are_answered() -> None:
@@ -277,6 +312,8 @@ class _Panels:
         return self.fields_of_study
 
     def write(self, item: WdField, value: str) -> None:
+        if item.control == "search" and value not in self.fields_of_study:
+            raise LookupError("no such option")  # (a search list takes only what it has)
         self.values[(item.group, item.key)] = value
 
     def read(self, item: WdField) -> str:

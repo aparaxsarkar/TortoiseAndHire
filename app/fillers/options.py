@@ -300,3 +300,19 @@ def years_option(options: Sequence[str], years: int) -> str | None:
         elif len(nums) == 1 and years == nums[0]:
             return option
     return None
+
+
+_MOBILE = re.compile(r"\b(mobile|cell|cellular|cellphone)\b")
+_NOT_PERSONAL = re.compile(
+    r"\b(work|corporate|business|office|company|landline|fax|pager|mfa|home)\b"
+)
+
+
+def phone_type_option(options: Sequence[str]) -> str | None:
+    """The form's own word for a personal mobile phone ("Mobile", "Cell / Mobile", "CELL",
+    "Cellphone", "Cellular", "Personal Mobile"): never a work phone, a landline, a fax, a
+    pager or a home phone. None when the list has no such word."""
+    mine = [o for o in options if _MOBILE.search(norm(o)) and not _NOT_PERSONAL.search(norm(o))]
+    plain = next((o for o in mine if norm(o) == "mobile"), None)
+    personal = next((o for o in mine if "personal" in norm(o)), None)
+    return plain or personal or (mine[0] if mine else None)

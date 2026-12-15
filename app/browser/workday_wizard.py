@@ -40,14 +40,19 @@ _SCROLL_LIST = """dir => {
   e.scrollTop = dir === 0 ? 0 : e.scrollTop + Math.max(e.clientHeight * 0.9, 60);
   return true;
 }"""
-# where a posting is seen, best branch first
-_BRANCHES = (r"job|board", r"social|online|internet", r"web|career|site")
+# where a posting is seen, best group first. A group is a whole name like these: a name that only
+# has such a word inside ("104 Job Bank") is a site in a list, not a group to go down into
+_GROUPS = (
+    r"(online )?job (boards?|sites?)|job search( sites?)?",
+    r"social( network| media)?( sites?)?",
+    r"internet( posting| sources?)?|online( sources?)?|web ?sites?",
+)
 
 
-def _branch(names: list[str]) -> int | None:
-    for pattern in _BRANCHES:
+def _group(names: list[str], skip: set[str]) -> int | None:
+    for pattern in _GROUPS:
         for i, name in enumerate(names):
-            if re.search(pattern, name.lower()):
+            if name not in skip and re.fullmatch(pattern, " ".join(name.lower().split())):
                 return i
     return None
 
@@ -61,6 +66,10 @@ MOVE_WAIT = 20.0  # seconds for "Save and Continue" to land on another step
 POLL = 0.5
 SKILL_WAIT = 5.0  # seconds for a skill's search results to be drawn
 ADD_WAIT = 8.0  # seconds for an added entry's panel to be drawn
+SEARCH_WAIT = 6.0  # seconds for the results of a typed search to be drawn
+NO_ITEMS = "No Items."  # what a search list shows until something has been searched for
+MAX_TRIES = 4  # places a posting may have been seen that are gone into before giving up
+SCROLLED_WORDINGS = 3  # of the wordings wanted, how many are searched for and scrolled to
 
 _COMPLAINT = re.compile(r"error|required|must|invalid|please|enter|select|missing", re.I)
 _STEP_NAME = re.compile(r"current step \d+ of \d+\s*(.*)", re.S | re.I)
@@ -77,7 +86,7 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   const file = f.querySelector('input[type=file]');
   const text = f.querySelector('input[type=text], input:not([type])');
   const picked = [...f.querySelectorAll('[data-automation-id=selectedItem]')]
-    .map(e => e.innerText.trim().replace(/\\s+/g, ' '));
+    .map(e => e.innerText.trim().replace(/\\s+/g, ' ').split(': ').pop());
   let control = 'other', element = '', options = [], value = '';
   const name = r => ((r.labels && r.labels[0]) ? r.labels[0].innerText : r.value).trim();
   const part = k => f.querySelector('[data-automation-id="dateSection' + k + '-input"]');
@@ -251,7 +260,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             texts = self._page.locator(_DROPDOWN).all_inner_texts()
             return [t.strip() for t in texts if t.strip() and t.strip().lower() != "select one"]
         texts = self._page.locator(_PROMPT).all_inner_texts()
-        return [t.strip() for t in dict.fromkeys(texts) if t.strip()]
+        return [t.strip() for t in dict.fromkeys(texts) if t.strip() and t.strip() != NO_ITEMS]
 
     # -- writing -------------------------------------------------------------------------
 
@@ -312,44 +321,107 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         return self._block(item).locator('[data-automation-id="selectedItem"]').count()
 
     def _drill(self, item: WdField, value: str) -> None:
-        """A search list may be a tree ("Job Sites" > "LinkedIn"). `value` is the wanted wording,
-        or - one to a line - several, best first (LinkedIn, then Indeed, ... then Other): the best
-        is picked where it is; otherwise the branch most like a place a job is seen is gone
-        down into and the list looked at again, and the lesser wordings are taken where the best
-        is nowhere (at the top level a branch is tried first - the best may be inside it; below
-        it the wordings come first, because what is left there are leaves). A leaf that is not
-        one of the wanted is taken back out at once: nothing is left chosen that was not asked
-        for."""
+        """Choose one of the wanted wordings (one to a line, best first) from a search list.
+
+        A list may be a tree ("Job Sites" > "LinkedIn"), long, or empty until something is typed
+        (a school list shows "No Items." until a name is searched for and Enter is pressed). Each
+        place is tried in turn: the wording where it shows; typed into the search box; scrolled to
+        in a long list. Where none of them is, a group that is a place a posting is seen ("Job
+        Board", "Social Network", "Internet") is gone into and looked through the same way; a
+        group with nothing is left, and the next one tried from the top. A leaf that is not one of
+        the wanted is taken back out at once: nothing is left chosen that was not asked for."""
         wanted = [v for v in value.split("\n") if v.strip()]
-        best, rest = wanted[:1], wanted[1:]
         before = self._selected(item)
-        for depth in range(MAX_DEPTH):
-            names = self._offered(item)
-            found = pick_option(names, best)
-            if found is None and self._scroll_click(best[0]):  # (a long list shows a few)
-                time.sleep(LIST_WAIT)
-            else:
-                if found is None:
-                    branch = _branch(names)
-                    if branch is not None and pick_option([names[branch]], rest) is not None:
-                        branch = None  # (a name that is one of my fallbacks is a leaf)
-                    lesser = pick_option(names, rest) if rest else None
-                    found = (
-                        (branch if branch is not None else lesser)
-                        if depth == 0
-                        else (lesser if lesser is not None else branch)
-                    )
-                if found is None:
+        skip: set[str] = set()  # groups already gone into
+        for attempt in range(MAX_TRIES):
+            if attempt:  # (back to the top of the list)
+                self._close_lists()
+                self._open(item)
+            for depth in range(MAX_DEPTH):
+                got = self._take(item, wanted, before, skip, top=depth == 0)
+                if got == "done":
+                    return
+                if got == "down":
+                    continue
+                names = self._offered(item)
+                if depth and len(wanted) > 1 and len(names) == 1:
+                    # a group with one thing in it ("Website" > "Workday.com"): that is the answer
+                    self._press_option(0)
+                    time.sleep(LIST_WAIT)
+                    if self._selected(item) > before:
+                        return
+                group = _group(names, skip) if len(wanted) > 1 else None
+                if group is None:
                     break
-                self._press_option(found)
+                skip.add(names[group])
+                self._press_option(group)
                 time.sleep(LIST_WAIT)
-            if self._selected(item) > before:
-                if not self._holds(item, wanted):  # a leaf, but not mine: take it back
+                if self._selected(item) > before:  # (a leaf, not a group: not a wanted one)
                     self._unselect(item)
-                    raise LookupError("no such option")
-                return
+                    break
+            if len(wanted) == 1:
+                break
         self._close_lists()
         raise LookupError("no such option")
+
+    def _take(
+        self, item: WdField, wanted: list[str], before: int, skip: set[str], *, top: bool
+    ) -> str:
+        """Try the wanted wordings at this level of the list: "done" when one is chosen, "down"
+        when one was a group and the list now shows what is in it, "" when none is here."""
+        for n, wording in enumerate(wanted):
+            if not self._page.locator(_PROMPT).count():  # (a search that found nothing closed it)
+                self._open(item)
+            names = self._offered(item)
+            found = pick_option(names, [wording])
+            if found is not None and names[found] in skip:
+                continue
+            looked = n < SCROLLED_WORDINGS or wording.lower() == "other"  # (the rest: where shown)
+            if found is None and looked and top:  # (a search looks through every level)
+                found = self._search_pick(item, wording)
+            if found is None and looked and self._scroll_click(wording):
+                found = -1  # (pressed already)
+            if found is None:
+                continue
+            name = wording
+            if found >= 0:
+                name = self._offered(item)[found]
+                self._press_option(found)
+            time.sleep(LIST_WAIT)
+            if self._selected(item) > before:
+                if self._holds(item, wanted):
+                    return "done"
+                self._unselect(item)  # (a leaf, but not mine: taken back)
+                continue
+            skip.add(name)
+            return "down"
+        return ""
+
+    def _search_pick(self, item: WdField, wording: str) -> int | None:
+        """Type the wording into the list's search box and press Enter; the row among the results
+        that is the wording, or None. (The search looks through every level of a tree.)"""
+        box = self._control(item)
+        try:
+            box.click(force=True)
+            self._page.keyboard.press("ControlOrMeta+A")
+            self._page.keyboard.press("Backspace")
+            self._page.keyboard.type(wording, delay=40)
+            self._page.keyboard.press("Enter")
+        except Exception:
+            return None
+        deadline = time.monotonic() + SEARCH_WAIT
+        names: list[str] = []
+        while time.monotonic() < deadline:
+            time.sleep(POLL)
+            names = self._offered(item)
+            if names:
+                break
+        found = pick_option(names, [wording])
+        if found is None:  # (nothing here: the box is emptied so the list shows its levels again)
+            self._page.keyboard.press("ControlOrMeta+A")
+            self._page.keyboard.press("Backspace")
+            time.sleep(LIST_WAIT)
+        return found
 
     def _press_option(self, index: int) -> None:
         """Press a list row with the real mouse (a tree's branch opens only for that)."""

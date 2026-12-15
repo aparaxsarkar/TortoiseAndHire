@@ -104,3 +104,12 @@ def test_a_panel_the_profile_has_no_entry_for_gets_nothing() -> None:
     assert _one(WORK, 2, "jobTitle") is None
     assert _one(SCHOOL, 2, "schoolName") is None
     assert _one(WORK, 0, "somethingElse") is None
+
+
+def test_a_school_searched_for_in_a_list_is_asked_for_by_name_like_a_text_box() -> None:
+    profile = Profile.model_validate(PROFILE)
+    text_box = entry_answer(SCHOOL, 0, "schoolName", profile)
+    search_list = entry_answer(SCHOOL, 0, "school", profile)  # the same school, another key
+    assert search_list is not None and text_box is not None
+    assert search_list.candidates == text_box.candidates
+    assert search_list.candidates[0] == "Example State University"

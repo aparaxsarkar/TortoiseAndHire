@@ -37,6 +37,7 @@ from app.fillers.options import (
     month_name,
     negate_option,
     norm,
+    phone_type_option,
     relative_option,
     year_month,
     years_option,
@@ -1369,6 +1370,7 @@ _HEARD_CANDIDATES = (
     "Handshake",
     "Job board",
     "Online job board",
+    "Internet posting",
     "Job site",
     "Company website",
     "Company careers page",
@@ -1387,8 +1389,6 @@ _NOT_A_SOURCE = re.compile(
 )
 
 
-_WORKDAY_HEARD = ("LinkedIn", "Indeed", "Handshake", "Other")
-
 _HEARD = (
     r"hear about|heard about|how did you (first |initially |originally )?(find|learn|come|hear)"
     r"|where did you (first |initially )?(find|see|learn|hear)|first learn(ed)? about"
@@ -1404,9 +1404,7 @@ def _heard(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options and c.ats == "workday":
         # (Workday's source list shows its options only when opened, and may be a tree: every
         # wording, best first, goes to the page, which takes the best one it has)
-        return _fill(
-            q, source, *dict.fromkeys(w for w in wanted if w in _WORKDAY_HEARD or w == said)
-        )
+        return _fill(q, source, *dict.fromkeys(wanted))
     if not q.options:
         return _fill(q, source, said or "LinkedIn")
     hit = choose(q.options, wanted)
@@ -2236,12 +2234,15 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
             else None
         )
     if key == "phoneType":
-        return _fill(q, "constant:mobile", "Mobile")
+        word = phone_type_option(q.options) if q.options else "Mobile"
+        return _fill(q, "constant:mobile", word) if word else None
     if key == "countryPhoneCode":
         digits = re.sub(r"\D", "", who.phone_e164 or "")
         if digits.startswith("1") and len(digits) == 11:
             return _fill(q, "profile:personal.phone", "United States of America (+1)")
         return None
+    if key == "emailAddress":  # (some employers ask for the email again, beside the phone)
+        return _fill(q, "profile:personal.email", who.email) if who.email else None
     if key == "phoneNumber":
         digits = re.sub(r"\D", "", who.phone_e164 or who.phone)
         national = digits[-10:] if len(digits) >= 10 else digits
