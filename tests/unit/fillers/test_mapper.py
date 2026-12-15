@@ -1667,3 +1667,29 @@ def test_take_home_boxes_are_recognised_and_other_questions_are_not() -> None:
         assert is_take_home(_q(label)), label
     for label in ("Why do you want to work here?", "Portfolio URL", "Transcript"):
         assert not is_take_home(_q(label)), label
+
+
+def test_working_hours_commuting_background_checks_and_phds() -> None:
+    q = _q("Are you able to work in alignment with US Pacific business hours?", options=YN)
+    assert _fill(q)[0] == "Yes"
+    q = _q("Are you/will you be located within a commutable distance to the required office?",
+           options=YN)  # fmt: skip
+    assert _fill(q)[0] == "Yes"
+    assert (
+        _fill(_q("Will you consent to a background check?", Kind.ELIGIBILITY, options=YN))[0]
+        == "Yes"
+    )
+    drug = _q("Are you willing to submit to a drug test and a background check?",
+              Kind.ELIGIBILITY, options=YN)  # fmt: skip
+    assert decide(drug, _ctx()).outcome is Outcome.REVIEW  # (a drug test is its own question)
+    for label in ("Do you have a PhD or are you completing one?",
+                  "Are you currently in the process of obtaining your PhD?"):  # fmt: skip
+        assert _fill(_q(label, options=YN))[0] == "No"
+
+
+def test_a_standing_answer_finds_a_hyphenated_label() -> None:
+    c = _ctx(standing_answers=[{"matches": "non compete", "answer": "No"}])
+    q = _q("Have you entered into a non-compete agreement of any kind?", Kind.ELIGIBILITY,
+           options=YN)  # fmt: skip
+    assert _fill(q, c)[0] == "No"
+    assert _fill(replace(q, label="Is there a non\u2011compete agreement?"), c)[0] == "No"

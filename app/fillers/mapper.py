@@ -292,6 +292,10 @@ _PROCESSING = re.compile(
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options and re.search(r"^(phone|mobile|cell)[^?]{0,20}whatsapp", label):
         return _whatsapp_number(q, c, label)  # (a box for the number, not a consent to be texted)
+    if q.options and re.search(r"background (check|screening)", label):
+        checked = _background_check(q, c, label)
+        if checked is not None:
+            return checked  # ("Will you consent to a background check?": yes)
     if re.search(r"\bexport\b", label) and any(
         _US_PERSON_OPTION.search(norm(o)) for o in q.options
     ):
@@ -944,6 +948,41 @@ def _salary_band(options: Sequence[str], annual: float) -> str | None:
         if hit:
             return option
     return None
+
+
+@rule(
+    r"(able|available|willing|comfortable|ok|okay)\b[^?]{0,40}\b(business hours|time ?zones?"
+    r"|pacific|pst|eastern hours)"
+    r"|\b(business hours|time ?zones?)\b[^?]{0,40}\b(able|available|willing|comfortable|overlap)"
+)
+def _working_hours(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(q, "constant:working-hours", True)  # (said 2026-12-15: yes)
+
+
+@rule(r"commutable distance|within (a )?commut\w+ (distance|range)")
+def _commutable(q: Question, c: FillContext, label: str) -> Decision | None:
+    # willing to relocate anywhere in the US, so within reach of the office (said 2026-12-15)
+    return _yn(q, "profile:logistics.willing_to_relocate", c.profile.logistics.willing_to_relocate)
+
+
+@rule(
+    r"(consent|willing|agree|able)\b[^?]{0,40}\b(background check|background screening)"
+    r"|(undergo|submit)[^?]{0,30}background"
+)
+def _background_check(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"drug|screening test|polygraph", label):
+        return None  # (a drug test is a question of its own)
+    return _yn(q, "rule:consent-background-check", True)
+
+
+@rule(
+    r"\b(have|obtain\w*|complet\w*|pursu\w*|earn\w*|hold|working (on|towards))\b[^?]{0,50}"
+    r"\b(ph ?d|doctorate|doctoral)\b"
+)
+def _phd(q: Question, c: FillContext, label: str) -> Decision | None:
+    # a PhD I have, am completing or am working towards: the profile's degrees say
+    has = any(re.search(r"ph ?d|doctor", norm(e.degree or "")) for e in c.profile.education)
+    return _yn(q, "profile:education", has)
 
 
 @rule(
@@ -2074,8 +2113,9 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
 
 def _standing(q: Question, c: FillContext) -> Decision | None:
     label = q.label.lower()
+    plain = norm(q.label)  # ("non compete" also finds "non-compete" and "non\u2011compete")
     for i, s in enumerate(c.profile.standing_answers):
-        if s.matches.lower() in label:
+        if s.matches.lower() in label or norm(s.matches) in plain:
             source = f"standing:{i}"
             if q.options and s.choice:
                 # `choice`: the options that say it, best first ("AI / ML; Machine Learning"):
