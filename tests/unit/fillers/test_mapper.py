@@ -1726,3 +1726,23 @@ def test_a_years_band_is_the_one_my_number_is_in() -> None:
     bands = ("None", "1-2", "3-5", "6-9", "10+")
     assert years_option(bands, 0) == "None" and years_option(bands, 1) == "1-2"
     assert years_option(bands, 12) == "10+" and years_option(("2 - 4", "5 - 9"), 1) is None
+
+
+def test_a_heading_over_the_real_question_is_read_with_its_question() -> None:
+    q = Question(
+        "k", "Employment Eligibility Information", Kind.ELIGIBILITY, True,
+        ("multi_value_single_select",), YN,
+        "Are you authorized to work in the United States for any employer? *",
+    )  # fmt: skip
+    assert _fill(q)[0] == "Yes"
+
+
+def test_a_typed_signature_is_my_name_when_the_box_says_typing_it_is_the_consent() -> None:
+    note = (
+        'I understand that Acme is an "at-will" employer. By signing above, I certify that all the '
+        "information on this application is accurate."
+    )
+    q = Question("k", "Affirmation", Kind.OTHER, True, ("input_text",), (), note)
+    assert _fill(q)[0] == "Ada Lovelace-Fixture"
+    optional = Question("k", "Affirmation", Kind.OTHER, False, ("input_text",), (), note)
+    assert decide(optional, _ctx()).outcome is Outcome.BLANK

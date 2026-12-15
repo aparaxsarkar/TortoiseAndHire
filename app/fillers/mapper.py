@@ -2263,7 +2263,27 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
     return None
 
 
+_TYPED_SIGNATURE = re.compile(
+    r"by typing (my|your) (full |legal )?name|by signing (above|below)"
+    r"|type your (full |legal )?name|electronic signature|typed name"
+)
+
+
 def decide(q: Question, c: FillContext) -> Decision:
+    got = _decide(q, c)
+    if got.outcome is not Outcome.FILL and (
+        q.options and "?" not in q.label and q.description and "?" in q.description
+    ):
+        # a heading as the label ("Employment Eligibility Information") over the real question
+        # ("Are you authorized to work in the United States for any employer?"): when the
+        # heading alone answers nothing, ask that
+        again = _decide(replace(q, label=f"{q.label} {q.description.strip()}"[:400]), c)
+        if again.outcome is Outcome.FILL:
+            return again
+    return got
+
+
+def _decide(q: Question, c: FillContext) -> Decision:
     if c.ats == WORKDAY and (fixed := _workday_fixed(q, c)) is not None:
         return fixed
     if is_cover_letter_box(q, c.ats):
@@ -2280,6 +2300,18 @@ def decide(q: Question, c: FillContext) -> Decision:
         return _fill(q, "rule:typed-word", word.group(1))
     if q.kind is Kind.HUMAN_CHECK and not is_privacy_accept(q):
         return _review(q, "a human-check question: always mine")
+    if (
+        not q.options
+        and q.required
+        and q.description
+        and _TYPED_SIGNATURE.search(q.description.lower())
+    ):
+        # a box whose text says typing my name is the signature / consent ("Affirmation"): my
+        # name (said 2026-12-15) - an optional one stays blank, as every unasked consent does
+        who = c.profile.personal
+        return _fill(
+            q, "profile:personal.full_name", who.full_name or f"{who.first_name} {who.last_name}"
+        )
     label = norm(q.label)
     if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):
         got = _attestation(q, c, label)
