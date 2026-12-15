@@ -228,3 +228,63 @@ def test_a_run_with_nothing_complete_says_so_and_what_stops_the_forms() -> None:
     assert "nothing ready to submit: 13 form(s)" in out.summary()
     assert "'Legal First Name' (10)" in out.summary()
     assert out.needs_review == 2  # the two best stuck forms, filled as far as they go
+
+
+# --- Workday's turn (3.8d) ---------------------------------------------------------------
+
+
+@dataclass
+class _WdDone:
+    filled: int = 0
+    text: str | None = None
+
+    def note(self) -> str | None:
+        return self.text
+
+
+class _Wd:
+    def __init__(self, done: _WdDone | None = None, broken: bool = False) -> None:
+        self.done = done or _WdDone()
+        self.broken = broken
+        self.limits: list[int] = []
+
+    def run(self, limit: int) -> _WdDone:
+        self.limits.append(limit)
+        if self.broken:
+            raise ConnectionError("no wizard")
+        return self.done
+
+
+def test_workday_goes_after_the_others_and_its_filled_forms_count_for_my_submit() -> None:
+    wd = _Wd(_WdDone(2, "workday: 3 tried (2 filled - press Submit)"))
+    out = ScheduledApplyService(
+        _Auto(["filled"]), _Apply(open_forms=4), SchedulePolicy(workday_per_run=5), None, (), wd
+    ).run()
+    assert wd.limits == [5] and out.filled == 3 and out.open_forms == 7
+    assert "workday: 3 tried (2 filled - press Submit)" in out.summary()
+
+
+def test_workday_is_limited_by_the_room_left_for_forms_waiting_on_me() -> None:
+    wd = _Wd()
+    ScheduledApplyService(
+        _Auto([]),
+        _Apply(open_forms=28),
+        SchedulePolicy(max_open=30, workday_per_run=5),
+        None,
+        (),
+        wd,
+    ).run()
+    assert wd.limits == [2]
+
+
+def test_workday_failing_is_a_problem_but_the_rest_of_the_run_stands() -> None:
+    out = ScheduledApplyService(
+        _Auto(["filled"]), _Apply(), SchedulePolicy(), None, (), _Wd(broken=True)
+    ).run()
+    assert out.filled == 1 and out.problems == ["workday: ConnectionError"]
+
+
+def test_workday_does_not_run_when_nothing_may_be_filled() -> None:
+    wd = _Wd()
+    ScheduledApplyService(_Auto([]), _Apply(), SchedulePolicy(per_run=0), None, (), wd).run()
+    assert wd.limits == []

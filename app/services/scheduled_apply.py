@@ -30,6 +30,7 @@ ATSES: tuple[str, ...] = ("lever", "greenhouse", "ashby")
 class SchedulePolicy:
     per_run: int = 20  # forms a run handles, across all ATSs (6 runs a day: 120)
     max_open: int = 30  # filled forms waiting for my Submit, at most (then the run only collects)
+    workday_per_run: int = 5  # Workday jobs a run takes, after the others (3.8d); 0: none
     open_hours: float = 48.0  # ... counted over the last two days: an older tab is a forgotten one
 
 
@@ -38,6 +39,17 @@ Step = tuple[str, Callable[[], str | None]]
 
 
 STUCK_PER_RUN = 2  # incomplete forms a run fills as far as they go when nothing is complete
+
+
+class _Workday(Protocol):
+    def run(self, limit: int) -> _WorkdayLike: ...
+
+
+class _WorkdayLike(Protocol):
+    @property
+    def filled(self) -> int: ...
+
+    def note(self) -> str | None: ...
 
 
 @dataclass
@@ -127,12 +139,14 @@ class ScheduledApplyService:
         policy: SchedulePolicy | None = None,
         notifier: Notifier | None = None,
         steps: Sequence[Step] = (),
+        workday: _Workday | None = None,
     ) -> None:
         self._auto = auto
         self._apply = apply
         self._policy = policy or SchedulePolicy()
         self._notifier = notifier
         self._steps = tuple(steps)
+        self._workday = workday
 
     def run(self, *, atses: Sequence[str] = ATSES, notify: bool = True) -> Outcome:
         out = Outcome()
@@ -193,7 +207,24 @@ class ScheduledApplyService:
                 f"nothing ready to submit: {waiting} form(s) wait on a question I can't answer"
                 f" - most often {top} (`make fill-report`)"
             )
+        self._run_workday(out)
         return self._finish(out, notify)
+
+    def _run_workday(self, out: Outcome) -> None:
+        """Workday's turn (3.8d): the best few of its jobs, fill-and-stop, after the other ATSs
+        and within the room left for filled forms."""
+        limit = min(self._policy.workday_per_run, self._policy.max_open - out.open_forms)
+        if self._workday is None or limit <= 0:
+            return
+        try:
+            done = self._workday.run(limit)
+        except Exception as exc:  # Workday failing never takes the rest of the run with it
+            out.problems.append(f"workday: {type(exc).__name__}")
+            return
+        out.filled += done.filled
+        out.open_forms += done.filled
+        if note := done.note():
+            out.notes.append(note)
 
     def _finish(self, out: Outcome, notify: bool) -> Outcome:
         if notify and self._notifier is not None and not out.quiet:

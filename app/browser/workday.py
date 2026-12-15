@@ -61,6 +61,10 @@ class PlaywrightWorkdaySession:
         self._typed: dict[str, str] = {}  # what I typed into this form (the page may wipe it)
         self._form = PlaywrightFormPage(page, port)  # for `signals` (the human-check look)
 
+    def mark(self, tag: str) -> None:
+        """Name this tab ("tah:<attempt>"), so a later run's confirmation pass can find it."""
+        self._page.evaluate("t => { window.name = t }", tag)
+
     # -- looking -------------------------------------------------------------------------
 
     def _aid(self, name: str) -> Locator:

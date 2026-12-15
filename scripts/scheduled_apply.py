@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import uuid
 from pathlib import Path
 
 from app.applying import HumanCheckPolicy
@@ -110,6 +111,41 @@ def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pra
     return [prepare_step(prepare), draft_step(draft), cover_step(letters)]
 
 
+def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: Path):  # type: ignore[no-untyped-def]  # pragma: no cover - the browser, the Keychain, the DB
+    """Workday's share of a run (3.8d): its best-ranked jobs, filled and left for my Submit."""
+    from app.db.repositories.drafts import DraftRepository
+    from app.db.repositories.workday_queue import WorkdayQueueRepository
+    from app.db.session import session_scope
+    from app.keystore import Keychain
+    from app.services.workday_accounts import WorkdayAccountService
+    from app.services.workday_fill import WorkdayFillService
+    from app.services.workday_liveness import WorkdayLiveness
+    from app.services.workday_schedule import WorkdayScheduledService
+
+    def candidates(limit: int) -> list[uuid.UUID]:
+        with session_scope() as session:
+            return WorkdayQueueRepository(session).candidates(limit)
+
+    def url(job_id: uuid.UUID) -> str | None:
+        with session_scope() as session:
+            return DraftRepository(session).canonical_url(job_id, "workday")
+
+    accounts = WorkdayAccountService(
+        Keychain(),
+        email=loaded.profile.personal.email,
+        mailbox=browser.workday_mailbox(),
+        shots=private / "apply" / "workday",
+    )
+    return WorkdayScheduledService(
+        candidates=candidates,
+        url=url,
+        live=WorkdayLiveness(),
+        accounts=accounts,
+        filler=WorkdayFillService(loaded),
+        new_tab=browser.workday_wizard,
+    )
+
+
 def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the profile, the DB
     settings = get_settings()
     notifier = MacNotifier()
@@ -127,7 +163,11 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
         notifier.notify("TortoiseAndHire: apply run failed", "The browser didn't start.")
         return 1
     print(f"browser: {'started' if started else 'already running'}")
-    policy = SchedulePolicy(per_run=0 if args.check else args.per_run, max_open=args.max_open)
+    policy = SchedulePolicy(
+        per_run=0 if args.check else args.per_run,
+        max_open=args.max_open,
+        workday_per_run=args.workday_per_run,
+    )
     with PlaywrightBrowser.connect(launcher.endpoint) as browser:
         apply = ApplyService(
             lambda: browser,
@@ -147,7 +187,12 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
             letter_forms_to_check=settings.letter_forms_to_check,
         )
         steps = [] if args.check else preparation(loaded, settings)  # --check spends nothing
-        service = ScheduledApplyService(auto, apply, policy, notifier, steps)
+        workday = (
+            None
+            if args.check
+            else workday_runner(loaded, browser, Path(settings.private_dir).expanduser())
+        )
+        service = ScheduledApplyService(auto, apply, policy, notifier, steps, workday)
         outcome = service.run(notify=not args.check)
     print(f"profile: ok; summary: {outcome.summary()}")
     print(f"open forms waiting for you: {outcome.open_forms}")
@@ -159,6 +204,12 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--check", action="store_true", help="fill nothing: test the setup")
     parser.add_argument("--per-run", type=int, default=SchedulePolicy().per_run)
     parser.add_argument("--max-open", type=int, default=SchedulePolicy().max_open)
+    parser.add_argument(
+        "--workday-per-run",
+        type=int,
+        default=SchedulePolicy().workday_per_run,
+        help="Workday jobs a run takes after the others (0: none)",
+    )
     args = parser.parse_args()
     configure_logging(get_settings())
     raise SystemExit(run(args))
