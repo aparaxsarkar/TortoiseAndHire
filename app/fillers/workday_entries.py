@@ -85,7 +85,9 @@ _LEVELS = {"bachelor", "master", "associate", "doctor"}
 
 def _school(edu: Education, key: str, src: str) -> EntryAnswer | None:
     if key in ("schoolName", "school"):  # (a text box on some forms, a search list on others)
-        return EntryAnswer((edu.school, *edu.school_dropdown_labels), src)
+        # (a school the list does not have is the list's "Other" - Airbus says so on the page)
+        other = edu.school_if_none or "Other"
+        return EntryAnswer((edu.school, *edu.school_dropdown_labels, other), src)
     if key == "degree":
         first = edu.degree.lower().split(" ")[0] if edu.degree else ""
         stems = [first, first + "s", first + "'s"] if first else []

@@ -391,9 +391,11 @@ def fill_step(
         try:
             try:
                 wizard.write(item, value)
-            except Exception:  # a list that was still closing from the last answer: once more
-                sleep(1.0)
+            except Exception as first:
                 try:
+                    if isinstance(first, LookupError):
+                        raise first  # (the list has no such option: the same write finds none)
+                    sleep(1.0)  # a list that was still closing from the last answer: once more
                     wizard.write(item, value)
                 except LookupError:
                     # a search list that has no such option: decide again knowing what it has

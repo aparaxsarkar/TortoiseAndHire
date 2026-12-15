@@ -144,7 +144,18 @@ def test_the_group_of_a_tree_list_to_go_down_into_is_where_a_job_is_seen() -> No
     # a site in a list that has "job" in its name is not a group; a group gone into is not again
     assert _group(["104 Job Bank", "Campus"], set()) is None
     assert _group(["Job Sites", "Social Network"], {"Job Sites"}) == 1
-    assert _group(["Campus", "Internet Posting", "Job Board"], set()) == 2  # job boards first
+    # LinkedIn is a social network: that group is looked in before the job boards
+    assert _group(["Campus", "Job Board", "Social Network"], set()) == 2
+    assert _group(["Campus", "Internet Posting", "Job Board"], set()) == 2  # job boards, then web
+
+
+def test_a_wording_is_plain_when_it_names_no_place() -> None:
+    from app.browser.workday_wizard import _generic
+
+    for plain in ("Other", "Internet posting", "Website", "Job board", "Company careers page"):
+        assert _generic(plain)
+    for named in ("LinkedIn", "Indeed", "Handshake", "Glassdoor"):
+        assert not _generic(named)
 
 
 def test_the_phone_type_is_the_forms_own_word_for_a_personal_mobile() -> None:

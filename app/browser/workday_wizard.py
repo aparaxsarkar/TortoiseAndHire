@@ -43,10 +43,28 @@ _SCROLL_LIST = """dir => {
 # where a posting is seen, best group first. A group is a whole name like these: a name that only
 # has such a word inside ("104 Job Bank") is a site in a list, not a group to go down into
 _GROUPS = (
-    r"(online )?job (boards?|sites?)|job search( sites?)?",
     r"social( network| media)?( sites?)?",
+    r"(online )?job (boards?|sites?)|job search( sites?)?",
     r"internet( posting| sources?)?|online( sources?)?|web ?sites?",
 )
+
+
+# the wordings that say only "somewhere on the internet", not a named place like LinkedIn: tried
+# after the named places have been looked for in every group a posting is seen in
+_GENERIC = re.compile(
+    r"(online )?job (boards?|sites?)|internet( posting)?|online|(company |careers? )?web ?sites?"
+    r"|(company )?careers? (site|page)|other"
+)
+
+
+def _leaf(text: str) -> str:
+    """A row inside a group is drawn with the group's name ("Social Network: Linkedin"): its own
+    name is what comes after."""
+    return text.strip().rsplit(": ", 1)[-1].strip()
+
+
+def _generic(wording: str) -> bool:
+    return bool(_GENERIC.fullmatch(" ".join(wording.lower().split())))
 
 
 def _group(names: list[str], skip: set[str]) -> int | None:
@@ -67,6 +85,7 @@ POLL = 0.5
 SKILL_WAIT = 5.0  # seconds for a skill's search results to be drawn
 ADD_WAIT = 8.0  # seconds for an added entry's panel to be drawn
 SEARCH_WAIT = 6.0  # seconds for the results of a typed search to be drawn
+AUTO = -1  # a search that Enter answered by itself: the box has the option already
 NO_ITEMS = "No Items."  # what a search list shows until something has been searched for
 MAX_TRIES = 4  # places a posting may have been seen that are gone into before giving up
 SCROLLED_WORDINGS = 3  # of the wordings wanted, how many are searched for and scrolled to
@@ -260,7 +279,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             texts = self._page.locator(_DROPDOWN).all_inner_texts()
             return [t.strip() for t in texts if t.strip() and t.strip().lower() != "select one"]
         texts = self._page.locator(_PROMPT).all_inner_texts()
-        return [t.strip() for t in dict.fromkeys(texts) if t.strip() and t.strip() != NO_ITEMS]
+        return [_leaf(t) for t in dict.fromkeys(texts) if t.strip() and t.strip() != NO_ITEMS]
 
     # -- writing -------------------------------------------------------------------------
 
@@ -323,84 +342,153 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     def _drill(self, item: WdField, value: str) -> None:
         """Choose one of the wanted wordings (one to a line, best first) from a search list.
 
-        A list may be a tree ("Job Sites" > "LinkedIn"), long, or empty until something is typed
-        (a school list shows "No Items." until a name is searched for and Enter is pressed). Each
-        place is tried in turn: the wording where it shows; typed into the search box; scrolled to
-        in a long list. Where none of them is, a group that is a place a posting is seen ("Job
-        Board", "Social Network", "Internet") is gone into and looked through the same way; a
-        group with nothing is left, and the next one tried from the top. A leaf that is not one of
-        the wanted is taken back out at once: nothing is left chosen that was not asked for."""
+        A list may be a tree ("Social Network" > "Linkedin"), very long, or empty until something
+        is typed (a school list shows "No Items." until a name is searched for and Enter pressed).
+        With one wording, that wording is looked for and nothing else. With several (how I heard
+        of the job): the named places (LinkedIn, Indeed, Handshake) where the list starts, then
+        inside each group a posting is seen in - social networks first, then job boards, then the
+        internet - and only then the plain ones ("Internet posting", "Website", "Other"). A group
+        is looked through once, in one pass; one with nothing wanted is left, and a group with a
+        single thing in it gives that. A leaf that is not one of the wanted is taken back out:
+        nothing is left chosen that was not asked for."""
         wanted = [v for v in value.split("\n") if v.strip()]
         before = self._selected(item)
         skip: set[str] = set()  # groups already gone into
-        for attempt in range(MAX_TRIES):
-            if attempt:  # (back to the top of the list)
+        if len(wanted) == 1:
+            if self._reach(item, wanted, wanted, before, skip, top=True) != "done":
                 self._close_lists()
-                self._open(item)
-            for depth in range(MAX_DEPTH):
-                got = self._take(item, wanted, before, skip, top=depth == 0)
-                if got == "done":
-                    return
-                if got == "down":
-                    continue
-                names = self._offered(item)
-                if depth and len(wanted) > 1 and len(names) == 1:
-                    # a group with one thing in it ("Website" > "Workday.com"): that is the answer
-                    self._press_option(0)
-                    time.sleep(LIST_WAIT)
-                    if self._selected(item) > before:
-                        return
-                group = _group(names, skip) if len(wanted) > 1 else None
-                if group is None:
-                    break
-                skip.add(names[group])
-                self._press_option(group)
-                time.sleep(LIST_WAIT)
-                if self._selected(item) > before:  # (a leaf, not a group: not a wanted one)
-                    self._unselect(item)
-                    break
-            if len(wanted) == 1:
+                raise LookupError("no such option")
+            return
+        named = [w for w in wanted if not _generic(w)]
+        plain = [w for w in wanted if _generic(w)]
+        if self._reach(item, named, wanted, before, skip, top=True) == "done":
+            return
+        for _ in range(MAX_TRIES):
+            self._to_top(item)
+            names = self._offered(item)
+            group = _group(names, skip)
+            if group is None:
                 break
+            skip.add(names[group])
+            self._press_option(group)
+            time.sleep(LIST_WAIT)
+            if self._selected(item) > before:  # (a leaf, after all)
+                if self._holds(item, wanted):
+                    return
+                self._unselect(item)
+                continue
+            inside = self._offered(item)
+            here = [*named, *(w for w in plain if w.lower() == "other")]
+            got = ""
+            for _depth in range(MAX_DEPTH):  # (a group may hold groups)
+                got = self._reach(item, here, wanted, before, skip, top=False)
+                if got != "down":
+                    break
+            if got == "done":
+                return
+            if len(inside) == 1:  # a group with one thing in it ("Website" > "Workday.com")
+                self._press_option(0)
+                time.sleep(LIST_WAIT)
+                if self._selected(item) > before:
+                    return
+        self._to_top(item)
+        if self._reach(item, plain, wanted, before, skip, top=True) in ("done", "down"):
+            names = self._offered(item)
+            if self._selected(item) > before:
+                return
+            if len(names) == 1:  # (a plain group with one thing in it)
+                self._press_option(0)
+                time.sleep(LIST_WAIT)
+                if self._selected(item) > before:
+                    return
         self._close_lists()
         raise LookupError("no such option")
 
-    def _take(
-        self, item: WdField, wanted: list[str], before: int, skip: set[str], *, top: bool
+    def _to_top(self, item: WdField) -> None:
+        """The list closed and opened again: it starts at its first level."""
+        self._close_lists()
+        self._open(item)
+
+    def _reach(
+        self,
+        item: WdField,
+        words: list[str],
+        wanted: list[str],
+        before: int,
+        skip: set[str],
+        *,
+        top: bool,
     ) -> str:
-        """Try the wanted wordings at this level of the list: "done" when one is chosen, "down"
-        when one was a group and the list now shows what is in it, "" when none is here."""
-        for n, wording in enumerate(wanted):
-            if not self._page.locator(_PROMPT).count():  # (a search that found nothing closed it)
-                self._open(item)
-            names = self._offered(item)
+        """Look for one of `words` (best first) in the open list - where it shows, then (at the
+        start of a list that shows nothing yet) typed into the search box, then by scrolling the
+        list once from top to bottom - and press it. "done" when it is chosen, "down" when it
+        was a group and the list now shows what is in it, "" when none is here."""
+        if not self._page.locator(_PROMPT).count():  # (a search that found nothing closed it)
+            self._open(item)
+        names = self._offered(item)
+        for wording in words:
             found = pick_option(names, [wording])
-            if found is not None and names[found] in skip:
-                continue
-            looked = n < SCROLLED_WORDINGS or wording.lower() == "other"  # (the rest: where shown)
-            if found is None and looked and top:  # (a search looks through every level)
+            if found is not None and names[found] not in skip:
+                return self._pressed(item, names[found], found, wanted, before, skip)
+        if top and not names:  # (empty until searched: a school, a field of study)
+            for wording in words[:SCROLLED_WORDINGS]:
                 found = self._search_pick(item, wording)
-            if found is None and looked and self._scroll_click(wording):
-                found = -1  # (pressed already)
-            if found is None:
-                continue
-            name = wording
-            if found >= 0:
-                name = self._offered(item)[found]
-                self._press_option(found)
-            time.sleep(LIST_WAIT)
-            if self._selected(item) > before:
-                if self._holds(item, wanted):
-                    return "done"
-                self._unselect(item)  # (a leaf, but not mine: taken back)
-                continue
-            skip.add(name)
-            return "down"
+                if found == AUTO:
+                    return self._pressed(item, wording, AUTO, wanted, before, skip)
+                if found is not None:
+                    shown = self._offered(item)[found]
+                    return self._pressed(item, shown, found, wanted, before, skip)
+        hit = self._scroll_any(words)
+        if hit is not None:
+            return self._pressed(item, hit, -1, wanted, before, skip)
         return ""
 
+    def _pressed(
+        self, item: WdField, name: str, index: int, wanted: list[str], before: int, skip: set[str]
+    ) -> str:
+        if index >= 0:
+            self._press_option(index)
+        time.sleep(LIST_WAIT)
+        if self._selected(item) > before:
+            if self._holds(item, wanted):
+                return "done"
+            self._unselect(item)  # (a leaf, but not mine: taken back)
+            return ""
+        skip.add(name)
+        return "down"
+
+    def _scroll_any(self, words: list[str]) -> str | None:
+        """Scroll the open list once, top to bottom, noting which of `words` it has; then press
+        the best of them. (One pass for all the wordings: a list of hundreds of sites is not
+        scrolled once per wording.) The wording pressed, or None."""
+        best: int | None = None
+        seen: set[str] = set()
+        idle = 0
+        for _ in range(MAX_SCROLLS):
+            names = [_leaf(t) for t in self._page.locator(_PROMPT).all_inner_texts()]
+            for i, wording in enumerate(words):
+                if pick_option(names, [wording]) is not None and (best is None or i < best):
+                    best = i
+            if best == 0:
+                break
+            fresh = set(names) - seen
+            seen |= fresh
+            idle = 0 if fresh else idle + 1
+            if idle >= 3 or not self._page.evaluate(_SCROLL_LIST, 1):
+                break
+            time.sleep(SCROLL_PAUSE)
+        self._page.evaluate(_SCROLL_LIST, 0)
+        time.sleep(0.3)
+        if best is not None and self._scroll_click(words[best]):
+            return words[best]
+        return None
+
     def _search_pick(self, item: WdField, wording: str) -> int | None:
-        """Type the wording into the list's search box and press Enter; the row among the results
-        that is the wording, or None. (The search looks through every level of a tree.)"""
+        """Type the wording into the list's search box and press Enter. The row among the results
+        that is the wording; AUTO (-1) when Enter chose it by itself (a single match is taken at
+        once); None when there is no such option. (A tree is searched at every level.)"""
         box = self._control(item)
+        before = self._selected(item)
         try:
             box.click(force=True)
             self._page.keyboard.press("ControlOrMeta+A")
@@ -413,8 +501,10 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         names: list[str] = []
         while time.monotonic() < deadline:
             time.sleep(POLL)
+            if self._selected(item) > before:
+                return AUTO
             names = self._offered(item)
-            if names:
+            if names or self._nothing_found():
                 break
         found = pick_option(names, [wording])
         if found is None:  # (nothing here: the box is emptied so the list shows its levels again)
@@ -422,6 +512,14 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             self._page.keyboard.press("Backspace")
             time.sleep(LIST_WAIT)
         return found
+
+    def _nothing_found(self) -> bool:
+        """Did the search say so? ("No matches found")"""
+        try:
+            shown = self._page.locator('[data-automation-id="activeListContainer"]')
+            return "no matches found" in shown.first.inner_text(timeout=500).lower()
+        except Exception:
+            return False
 
     def _press_option(self, index: int) -> None:
         """Press a list row with the real mouse (a tree's branch opens only for that)."""
@@ -438,7 +536,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         seen: set[str] = set()
         idle = 0
         for _ in range(MAX_SCROLLS):
-            names = [t.strip() for t in self._page.locator(_PROMPT).all_inner_texts()]
+            names = [_leaf(t) for t in self._page.locator(_PROMPT).all_inner_texts()]
             found = pick_option(names, [value])
             if found is not None:
                 self._press_option(found)

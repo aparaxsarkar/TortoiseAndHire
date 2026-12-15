@@ -82,8 +82,10 @@ def test_a_past_job_has_an_end_date_and_nothing_it_does_not_have() -> None:
 
 def test_a_school_gives_its_wordings_best_first_and_the_years() -> None:
     assert _one(SCHOOL, 0, "schoolName") == (
-        "Example State University", "Example State University - Campus",
-    )  # fmt: skip
+        "Example State University",
+        "Example State University - Campus",
+        "Other",
+    )  # fmt: skip  (a school the list does not have is its "Other": last)
     assert _one(SCHOOL, 0, "fieldOfStudy") == ("Computer Science",)
     assert _one(SCHOOL, 0, "gradeAverage") == ("3.9",)
     assert _one(SCHOOL, 0, "firstYearAttended") == ("2025",)

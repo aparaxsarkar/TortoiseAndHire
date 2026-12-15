@@ -279,6 +279,9 @@ _AGREED_TOPICS = re.compile(
 _PROCESSING = re.compile(
     r"privacy|personal (data|information)|data protection|processed for the purpose of|"
     r"managing my application|process(es|ed|ing)? (my|your) (data|information|application)"
+    # contact by email about the application or a survey after it (not a phone or a text, which
+    # have their own rule): a yes where the form requires it
+    r"|\bcontact me by email\b|candidate experience survey"
 )
 
 
@@ -1185,8 +1188,11 @@ def _school(q: Question, c: FillContext, label: str) -> Decision | None:
     if re.search(r"\bgpa\b|grade point", label):
         return _gpa(q, c, label)  # "High school GPA" is about the GPA, not the school
     edu = _education(c)
-    if edu is None or re.search(r"high school|secondary|^(are|do|have|is|will|did) you", label):
+    if edu is None:
         return None
+    if re.search(r"high school|secondary|^(are|do|have|is|will|did) you", label):
+        # ("Have you previously been employed by Acme University ...?" is about employment)
+        return _delegate(_school, q, c, label)
     wanted = [*edu.school_dropdown_labels, edu.school]
     if q.options:
         hit = choose_school(q.options, wanted)  # (never another campus: Newark is not mine)
@@ -1528,6 +1534,7 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     # employed there before, a current employee or contractor - is a no
     r"|\bhistory with\b"
     r"|\b(interviewed|interned|employed|worked|applied)\b[^?]*\b(before|previously)\b"
+    r"|\bpreviously (been )?(employed|associated|worked|a student)\b"  # (a university's own)
     r"|\bever (interviewed|interned|applied)\b|\bcurrently (employed|work(ing)?) (by|for|at)\b"
     r"|\b(current|previous) (employee|contractor|or previous)\b|\bcurrent contractor\b"
 )

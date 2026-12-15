@@ -1765,3 +1765,24 @@ def test_a_school_with_several_campuses_is_always_the_main_one_never_another_cam
     assert decide(_q(ask, options=("Example State University", "Elsewhere U")), _ctx()).values == (
         "Example State University",
     )
+
+
+def test_a_required_consent_to_an_email_about_the_application_is_agreed() -> None:
+    ask = (
+        "I agree that Acme may contact me by email after the application process to "
+        "participate in candidate experience surveys."
+    )
+    got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
+    assert got.outcome is Outcome.FILL and got.values == ("Yes",)
+    optional = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No"), required=False), _ctx())
+    assert optional.outcome is Outcome.BLANK  # never agreed to unasked
+
+
+def test_previously_employed_or_a_student_at_another_university_is_no() -> None:
+    ask = (
+        "Have you previously been employed by Other State University, or were you previously "
+        "associated with the University as a Student? If you are currently a student or "
+        "employee, please apply through the internal site."
+    )
+    got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
+    assert got.outcome is Outcome.FILL and got.values == ("No",)
