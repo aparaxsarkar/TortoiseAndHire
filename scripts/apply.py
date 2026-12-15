@@ -363,7 +363,11 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
         from app.services.apply import ApplyService
 
         with PlaywrightBrowser.connect(launcher.endpoint) as browser:
-            found = ApplyService(lambda: browser, private_dir=private).collect_confirmations()
+            found = ApplyService(
+                lambda: browser,
+                private_dir=private,
+                receipts=lambda: browser.workday_mailbox(newer_than="3d"),
+            ).collect_confirmations()
         captured = [item for item in found if item.kind == "submitted"]
         duplicates = [item for item in found if item.kind == "duplicate"]
         for item in captured:

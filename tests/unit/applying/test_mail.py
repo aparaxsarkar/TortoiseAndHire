@@ -141,3 +141,14 @@ def test_without_a_mailbox_the_code_step_is_mine_as_before(tmp_path: Path) -> No
     )
     [result] = driver.run([_spec(tmp_path)])
     assert result.status is AttemptStatus.SUBMITTED and result.human_checks == 1
+
+
+def test_a_receipt_names_the_company_and_most_of_the_jobs_title() -> None:
+    from app.applying.mail import receipt_for
+
+    subject = "Internship - DevOps AI Engineer at Acme: Thank you for applying"
+    assert receipt_for(subject, "Internship - DevOps AI Engineer", "Acme Corp")
+    assert not receipt_for(subject, "Data Analyst", "Acme Corp")  # another job
+    assert not receipt_for(subject, "Internship - DevOps AI Engineer", "Globex")  # another firm
+    assert not receipt_for("Thank you for applying to Acme", "Data Analyst", "Acme")  # no job
+    assert not receipt_for("Verify your account at Acme", "Data Analyst", "Acme")  # not a receipt

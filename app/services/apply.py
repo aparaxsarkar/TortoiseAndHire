@@ -47,10 +47,12 @@ from app.applying import (
     HumanCheckPolicy,
     LiveQuestion,
     Mailbox,
+    MailUnavailable,
     Notifier,
     PlanField,
     can_move,
 )
+from app.applying.mail import receipt_for
 from app.applying.posting import GONE
 from app.applying.submission import (
     SubmitPolicy,
@@ -83,6 +85,9 @@ class ApplyError(TortoiseError):
 
 class SubmitRefused(ApplyError):
     """Auto-submit isn't allowed (yet, or for today): the reason is the message."""
+
+
+RECEIPT_DAYS = 7  # how far back a form may be waiting for its emailed receipt
 
 
 @dataclass(frozen=True)
@@ -152,8 +157,10 @@ class ApplyService:
         submit_policy: SubmitPolicy | None = None,
         timezone: str | None = None,
         mailbox: Mailbox | None = None,
+        receipts: Callable[[], Mailbox] | None = None,
     ) -> None:
         self._browser = browser
+        self._receipts = receipts  # Workday's own mail, where an employer's receipt is read (3.8)
         self._mailbox = mailbox  # where an emailed security code is read from (3.6)
         self._private_dir = private_dir
         self._session_factory = session_factory
@@ -362,6 +369,41 @@ class ApplyService:
             found.append(Confirmed(attempt_id, label, verdict, relative))
             with contextlib.suppress(Exception):
                 page.close()
+        return [*found, *self._collect_receipts()]
+
+    def _collect_receipts(self) -> list[Confirmed]:
+        """A Workday form I submitted whose tab is gone (or never showed the confirmation): the
+        employer's emailed receipt ("Thank you for applying") says it went through. Only Workday's
+        own sender is read, and only the subject; a receipt that does not name the company and
+        most of the job's title, or that fits two jobs, is left alone - never guessed."""
+        if self._receipts is None:
+            return []
+        since = self._clock() - dt.timedelta(days=RECEIPT_DAYS)
+        with self._session_factory() as session:
+            waiting = ApplyAttemptRepository(session).waiting_for("workday", since)
+        if not waiting:
+            return []
+        try:
+            rows = self._receipts().recent()
+        except MailUnavailable:
+            return []  # (Gmail can't be read now: the next run looks again)
+        found: list[Confirmed] = []
+        done: set[uuid.UUID] = set()
+        for row in rows:
+            matches = [w for w in waiting if receipt_for(row.subject, w[3], w[2])]
+            jobs = {w[1] for w in matches}
+            if len(jobs) != 1 or jobs & done:
+                continue
+            attempt_id, job_id = matches[0][0], matches[0][1]  # (the job's newest attempt)
+            with self._session_factory() as session:
+                already = ApplyAttemptRepository(session).last_submitted(job_id)
+                label = ReviewRepository(session).job_label(job_id)
+            if already is not None or label is None:
+                continue
+            verdict = self.record_submission(attempt_id, proven=True)
+            done.add(job_id)
+            found.append(Confirmed(attempt_id, label, verdict, ""))
+            log.info("apply.receipt", attempt_id=str(attempt_id), verdict=verdict)
         return found
 
     def _close_stale_tabs(

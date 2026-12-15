@@ -710,9 +710,10 @@ class PlaywrightBrowser:
         """The Gmail tab, for the emailed security code (nothing is opened until it is used)."""
         return GmailMailbox(self._context)
 
-    def workday_mailbox(self) -> GmailMailbox:
-        """The same Gmail tab, for Workday's verification link: Workday's own sender only."""
-        return GmailMailbox(self._context, senders=WORKDAY_SENDERS)
+    def workday_mailbox(self, newer_than: str = "1d") -> GmailMailbox:
+        """The same Gmail tab, for Workday's verification link and its receipts for an
+        application: Workday's own sender only."""
+        return GmailMailbox(self._context, senders=WORKDAY_SENDERS, newer_than=newer_than)
 
     def workday_session(self) -> PlaywrightWorkdaySession:
         """A new tab for one employer's Workday apply flow."""

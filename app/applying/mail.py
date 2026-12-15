@@ -74,6 +74,27 @@ def fresh(
     ]
 
 
+_RECEIPT = re.compile(
+    r"thank(s| you) for applying|thank you for (your )?application|application (was |has been )?"
+    r"(received|submitted)|(received|submitted) your application|successfully submitted"
+)
+
+
+def receipt_for(subject: str, title: str, company: str) -> bool:
+    """Is this email's subject the employer's receipt for an application to this job? It must
+    say it is a receipt ("Thank you for applying"), name the company and carry most of the job's
+    title - a receipt that names no job is never matched to one (two jobs at one company would be
+    mistaken for each other): such a job is left for the confirmation page."""
+    if not _RECEIPT.search(subject.lower()):
+        return False
+    words = _tokens(title)
+    return (
+        about_company(subject, company)
+        and bool(words)
+        and len(words & _tokens(subject)) >= max(1, round(len(words) * 0.8))
+    )
+
+
 # the code comes straight after a colon ("... on your application:" then the code); anything
 # else with eight letters - "resubmit" - is not it
 _AFTER_COLON = re.compile(r":\s*([A-Za-z0-9]+)\b")

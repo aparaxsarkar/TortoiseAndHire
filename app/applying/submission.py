@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from urllib.parse import unquote
 
 from app.applying.challenge import PageSignals
 
@@ -48,10 +49,16 @@ _CONFIRMS = (
     "your application is in",
 )
 _CONFIRM_PATHS = ("/confirmation", "/thanks", "/thank-you", "/thank_you", "/submitted")
+# Workday sends a submitted application to its "completed application" task page. When the
+# session has timed out that page is the sign-in page, with the task page only in `redirect=`:
+# the address still says the application went through (said 2026-12-15, ASML)
+_WORKDAY_DONE = "/jobtasks/completed/application"
 
 
 def detect_confirmation(signals: PageSignals) -> bool:
     """Is this the confirmation page of an application?"""
+    if _WORKDAY_DONE in unquote(signals.url).lower():
+        return True
     url = signals.url.lower().split("?")[0].split("#")[0]
     if any(url.rstrip("/").endswith(path) for path in _CONFIRM_PATHS):
         return True

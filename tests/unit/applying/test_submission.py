@@ -40,6 +40,19 @@ def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form()
     assert not detect_confirmation(_page("", "https://boards.example/acme/jobs/1"))
 
 
+def test_a_workday_application_that_went_through_is_seen_even_on_the_sign_in_page() -> None:
+    done = "https://acme.wd3.myworkdayjobs.com/en-US/Site/jobTasks/completed/application"
+    assert detect_confirmation(_page("", done))
+    # the session had timed out: the sign-in page carries the task page in `redirect=`
+    login = "https://acme.wd3.myworkdayjobs.com/en-US/Site/login?redirect=%2Fen-US%2FSite%2F"
+    assert detect_confirmation(_page("Sign In", login + "jobTasks%2Fcompleted%2Fapplication"))
+    # a sign-in page, or the form itself, is not a confirmation
+    assert not detect_confirmation(_page("Sign In", login))
+    assert not detect_confirmation(
+        _page("", "https://acme.wd3.myworkdayjobs.com/en-US/Site/job/X/apply/applyManually")
+    )
+
+
 def test_auto_submit_is_earned_per_ats_and_capped_a_day_with_no_company_limit() -> None:
     policy = SubmitPolicy(clean_needed=20, daily_cap=10)
 

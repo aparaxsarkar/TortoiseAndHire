@@ -87,6 +87,27 @@ class ApplyAttemptRepository:
             .limit(1)
         ).first()
 
+    def waiting_for(
+        self, ats: str, since: dt.datetime
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str]]:
+        """Attempts at this ATS since then that were filled (or stopped on a question) and are
+        not submitted: (attempt, job, company, title), newest first - the forms I may have
+        submitted by hand, whose confirmation page was not caught."""
+        rows = self.session.execute(
+            select(ApplyAttempt.id, ApplyAttempt.job_id, Company.name, Job.title)
+            .join(Job, Job.id == ApplyAttempt.job_id)
+            .join(Company, Company.id == Job.company_id)
+            .where(
+                ApplyAttempt.ats == ats,
+                ApplyAttempt.started_at >= since,
+                ApplyAttempt.status.in_(
+                    [AttemptStatus.FILLED.value, AttemptStatus.NEEDS_REVIEW.value]
+                ),
+            )
+            .order_by(ApplyAttempt.started_at.desc())
+        ).all()
+        return [(a, j, str(c), str(t)) for a, j, c, t in rows]
+
     def clean_runs(self) -> dict[str, int]:
         """ATS -> real runs that were submitted as filled and not flagged wrong (3.6)."""
         rows = self.session.execute(

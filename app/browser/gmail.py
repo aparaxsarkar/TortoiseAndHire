@@ -59,10 +59,11 @@ class GmailMailbox:
         home: str = GMAIL,
         host: str = GMAIL_HOST,
         senders: Sequence[str] = SENDERS,
+        newer_than: str = "1d",
     ) -> None:
         self._context = context
         self._senders = tuple(senders)  # the only addresses this mailbox lists or opens
-        self._query = "from:(" + " OR ".join(self._senders) + ") newer_than:1d"
+        self._query = "from:(" + " OR ".join(self._senders) + f") newer_than:{newer_than}"
         self._home = home  # (tests point these at a made-up Gmail-shaped page)
         self._host = host
         self._page: Page | None = None

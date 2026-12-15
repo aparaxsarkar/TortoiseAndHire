@@ -477,3 +477,74 @@ def test_a_posting_that_is_gone_closes_the_job_instead_of_waiting_for_me(
     assert result.status is AttemptStatus.FAILED and (result.error or "").startswith("posting_gone")
     db_session.expire_all()
     assert db_session.get(Job, job).status == "closed"
+
+
+class _Receipts:
+    """A made-up Workday mailbox: the subjects it lists."""
+
+    def __init__(self, *subjects: str) -> None:
+        from app.applying.mail import MailRow
+
+        self.rows = [MailRow(f"k{i}", "acme@myworkday.com", s) for i, s in enumerate(subjects)]
+
+    def recent(self):  # type: ignore[no-untyped-def]
+        return self.rows
+
+
+def _with_receipts(session_factory: SessionFactory, tmp_path: Path, *subjects: str) -> ApplyService:
+    return ApplyService(
+        lambda: FakeBrowser(pages=[]),
+        private_dir=tmp_path,
+        session_factory=session_factory,
+        clock=lambda: NOW,
+        leave_open=True,
+        receipts=lambda: _Receipts(*subjects),  # type: ignore[arg-type,return-value]
+    )
+
+
+def test_a_workday_form_whose_tab_is_gone_is_submitted_by_the_employers_receipt(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    job = _job(db_session, fit=90, age_days=0, title="Software Engineer Intern - AI")
+    other = _job(db_session, fit=90, age_days=0, title="Data Analyst")  # same company name
+    service = _with_receipts(
+        session_factory,
+        tmp_path,
+        "Verify your account",
+        "Software Engineer Intern - AI at Acme: Thank you for applying",
+    )
+    waiting = _filled(service, job, "workday")
+    other_waiting = _filled(service, other, "workday")
+    [done] = service.collect_confirmations()
+    assert done.attempt_id == waiting and done.verdict == "clean"
+    assert _row(db_session, waiting).status == "submitted"
+    assert _row(db_session, other_waiting).status == "filled"  # another job: not touched
+    assert service.collect_confirmations() == []  # recorded once
+
+
+def test_a_receipt_that_names_no_job_or_two_is_never_guessed(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    one = _job(db_session, fit=90, age_days=0, title="Software Engineer Intern")
+    two = _job(db_session, fit=90, age_days=0, title="Software Engineer Intern")  # twin postings
+    service = _with_receipts(
+        session_factory,
+        tmp_path,
+        "Thank you for applying to Acme",  # names no job
+        "Software Engineer Intern at Acme: Thank you for applying",  # fits both jobs
+    )
+    a, b = _filled(service, one, "workday"), _filled(service, two, "workday")
+    assert service.collect_confirmations() == []
+    assert _row(db_session, a).status == _row(db_session, b).status == "filled"
+
+
+def test_only_workday_attempts_are_matched_to_receipts(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    job = _job(db_session, fit=90, age_days=0, title="Software Engineer Intern")
+    service = _with_receipts(
+        session_factory, tmp_path, "Software Engineer Intern at Acme: Thank you for applying"
+    )
+    attempt = _filled(service, job, "lever")
+    assert service.collect_confirmations() == []
+    assert _row(db_session, attempt).status == "filled"
