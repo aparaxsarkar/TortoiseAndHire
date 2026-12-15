@@ -42,9 +42,23 @@ class LoadedProfile:
     # Non-fatal problems worth fixing, e.g. two resume keys pointing at identical files.
     warnings: tuple[str, ...]
 
+    def document_path(self, name: str) -> Path | None:
+        """Absolute path of a document the profile lists (`transcript`), or None if it has none."""
+        relative = getattr(self.profile.documents, name, None)
+        return _document(self.base_dir, name, relative) if relative else None
+
     def resume_path(self, key: str) -> Path:
         """Absolute path of a resume by key (`sde`, `ml`, `cv`, `research`, `master`)."""
         return _resolve_inside(self.base_dir, self.profile.resumes.by_key()[key], key)
+
+
+def _document(self_base: Path, name: str, relative: str) -> Path:
+    candidate = (self_base / relative).resolve()
+    if not candidate.is_relative_to(self_base):
+        raise ProfileError(f"documents.{name}: path must stay inside the private directory")
+    if not candidate.is_file():
+        raise ProfileError(f"documents.{name}: file not found")
+    return candidate
 
 
 def load_profile(private_dir: str | Path) -> LoadedProfile:
@@ -72,12 +86,15 @@ def load_profile(private_dir: str | Path) -> LoadedProfile:
     resume_files = {
         key: _resolve_inside(base_dir, rel, key) for key, rel in profile.resumes.by_key().items()
     }
-    return LoadedProfile(
+    loaded = LoadedProfile(
         profile=profile,
         base_dir=base_dir,
         unknown_fields=tuple(_unknown_paths(profile)),
         warnings=tuple(_duplicate_resume_warnings(resume_files)),
     )
+    for name in ("transcript",):  # a listed document that is not there is an error now, not at 3 AM
+        loaded.document_path(name)
+    return loaded
 
 
 def _blank_unknowns(value: Any) -> Any:

@@ -1509,3 +1509,13 @@ def test_a_relative_start_choice_is_the_tightest_that_covers_my_date() -> None:
         )[0]
         == "Winter/January"
     )
+
+
+def test_a_transcript_box_gets_the_transcript_file_and_other_uploads_stay_mine() -> None:
+    c = replace(_ctx(), transcript_path="/p/transcript.pdf")
+    box = _q("Transcript", Kind.FILE, key="transcript", required=False, types=("input_file",))
+    assert _fill(box, c) == ("/p/transcript.pdf", "document:transcript")
+    other = _q("Writing Sample A (Required): PDF File", Kind.FILE, key="w", types=("input_file",))
+    assert decide(other, c).outcome is Outcome.REVIEW
+    # no transcript in the profile: the box is left to me, as before
+    assert decide(box, _ctx()).outcome is Outcome.BLANK

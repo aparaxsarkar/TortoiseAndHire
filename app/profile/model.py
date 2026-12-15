@@ -226,6 +226,13 @@ class Resumes(_Section):
         }
 
 
+class Documents(_Section):
+    """Other files a form may ask for, relative to the private directory (checked to exist):
+    `transcript` - an academic transcript, uploaded only where a form has a transcript box."""
+
+    transcript: Text | None = _optional()
+
+
 class LongAnswers(_Section):
     mode: Literal["generate_per_job"] = "generate_per_job"
     notes: Text | None = _optional()
@@ -274,6 +281,7 @@ class Profile(_Section):
     skills: dict[str, list[Text]] = Field(default_factory=dict)
     eeo: Eeo = Field(default_factory=Eeo)
     resumes: Resumes
+    documents: Documents = Field(default_factory=Documents)
     long_answers: LongAnswers = Field(default_factory=LongAnswers)
     standing_answers: list[StandingAnswer] = Field(default_factory=list)
     exam_scores: ExamScores = Field(default_factory=ExamScores)

@@ -154,6 +154,7 @@ class FillService:
             work.employment_type,
             render_text(*cover) if cover else "",
             cover is None and tried,
+            transcript_path=str(self._loaded.document_path("transcript") or ""),
             form_keys=frozenset(str(q.get("key", "")) for q in work.questions),
         )
         questions = tuple(question_from_stored(q) for q in work.questions)

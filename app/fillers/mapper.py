@@ -97,6 +97,7 @@ class FillContext:
     cover_tried: bool = False  # a letter was tried for this job (and did not pass): don't wait
     today: dt.date = field(default_factory=dt.date.today)  # for a "date" beside a signature
     form_keys: frozenset[str] = frozenset()  # every question's key on this form (what it has)
+    transcript_path: str = ""  # the transcript file, when the profile has one
 
     @property
     def internship(self) -> bool:
@@ -2023,6 +2024,8 @@ def decide(q: Question, c: FillContext) -> Decision:
     if q.kind is Kind.NOTE:
         return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
     if q.is_file:
+        if c.transcript_path and re.search(r"\btranscripts?\b", label):
+            return _fill(q, "document:transcript", c.transcript_path)
         return _nothing(q, "an upload other than the resume")
     if q.kind is Kind.ELIGIBILITY or _SELF_ID_KEYS.match(q.key):
         got = _eeo(q, c, label)

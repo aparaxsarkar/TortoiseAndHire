@@ -208,3 +208,23 @@ def test_tilde_in_the_private_dir_is_expanded(
     monkeypatch.setenv("HOME", str(tmp_path))
     _make_dir(tmp_path)
     assert load_profile("~").base_dir == tmp_path.resolve()
+
+
+def test_a_listed_document_must_exist_and_stay_inside_the_private_dir(tmp_path: Path) -> None:
+    _make_dir(tmp_path, VALID + "documents:\n  transcript: papers/t.pdf\n")
+    with pytest.raises(ProfileError, match=r"documents\.transcript: file not found"):
+        load_profile(tmp_path)
+    (tmp_path / "papers").mkdir()
+    (tmp_path / "papers" / "t.pdf").write_bytes(b"%PDF")
+    loaded = load_profile(tmp_path)
+    assert loaded.document_path("transcript") == (tmp_path / "papers" / "t.pdf").resolve()
+    (tmp_path / "profile.yml").write_text(
+        VALID + "documents:\n  transcript: ../t.pdf\n", encoding="utf-8"
+    )
+    with pytest.raises(ProfileError, match=r"documents\.transcript: path must stay inside"):
+        load_profile(tmp_path)
+
+
+def test_no_document_listed_means_none(tmp_path: Path) -> None:
+    _make_dir(tmp_path)
+    assert load_profile(tmp_path).document_path("transcript") is None
