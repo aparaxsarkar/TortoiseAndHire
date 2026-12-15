@@ -56,7 +56,7 @@ def test_my_information_is_answered_from_the_profile_by_the_pages_own_names() ->
     }
     for key in ("legalName--middleName", "legalName--social", "preferredCheck", "extension"):
         assert decide(_q(key, "Optional"), c).outcome is Outcome.BLANK
-    assert decide(_q("phone-sms-opt-in", "Text me"), c).outcome is Outcome.BLANK
+    assert decide(_q("phone-sms-opt-in", "Text me"), c).outcome is Outcome.FILL  # (texts: yes)
 
 
 class _Tab:

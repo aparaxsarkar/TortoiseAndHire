@@ -527,7 +527,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   had already gone out under another attempt is printed as **duplicate, discarded** - not
   counted, tab closed. **Workday** forms are also found when the tab has gone to the sign-in page (the session timed out
   while the form waited): the tab's address still says `jobTasks/completed/application`, and the employer's emailed
-  receipt ("Thank you for applying", from Workday's own sender, since the oldest form still waiting) is matched to the job by its subject - the
+  receipt ("Thank you for applying", from Workday's own sender, the last day's) is matched to the job by its subject - the
   company and most of the title; a receipt that names no job or fits two is left alone. A scheduled run does this check at its **end**. A run that fills a job again
   closes that job's earlier tab first, so only one copy of a form is ever open. If a submitted form had a wrong field although it verified, `make apply a="--flag
   JOB_ID"` takes it out of the count. A form you read and closed without submitting (not the

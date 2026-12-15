@@ -157,7 +157,7 @@ class ApplyService:
         submit_policy: SubmitPolicy | None = None,
         timezone: str | None = None,
         mailbox: Mailbox | None = None,
-        receipts: Callable[[int], Mailbox] | None = None,
+        receipts: Callable[[], Mailbox] | None = None,
     ) -> None:
         self._browser = browser
         self._receipts = receipts  # Workday's own mail, where an employer's receipt is read (3.8)
@@ -378,19 +378,13 @@ class ApplyService:
         most of the job's title, or that fits two jobs, is left alone - never guessed."""
         if self._receipts is None:
             return []
-        now = self._clock()
+        since = self._clock() - dt.timedelta(days=RECEIPT_DAYS)
         with self._session_factory() as session:
-            waiting = ApplyAttemptRepository(session).waiting_for(
-                "workday", now - dt.timedelta(days=RECEIPT_DAYS)
-            )
+            waiting = ApplyAttemptRepository(session).waiting_for("workday", since)
         if not waiting:
             return []
-        # (the mail to look at is what came since the oldest form still waiting - usually the
-        # last day, never more than a week)
-        oldest = min(w[4] for w in waiting)
-        days = max(1, min(RECEIPT_DAYS, -((oldest - now) // dt.timedelta(days=1))))
         try:
-            rows = self._receipts(days).recent()
+            rows = self._receipts().recent()  # (the mailbox looks back one day: said 2026-12-15)
         except MailUnavailable:
             return []  # (Gmail can't be read now: the next run looks again)
         found: list[Confirmed] = []

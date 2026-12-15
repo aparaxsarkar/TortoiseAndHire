@@ -295,13 +295,15 @@ def test_letting_the_employer_process_my_application_data_is_a_yes() -> None:
         assert _fill(_q(label, options=options))[0] == wanted
 
 
-def test_selling_or_sharing_my_data_is_a_no() -> None:
+def test_sharing_my_data_onward_is_a_yes_too() -> None:
     for label in [
         "Please share my resume and contact information with external Acme partners.",
         "Do you consent to Acme sharing your application with Sun Co, an affiliated subsidiary?",
         "I consent to have my personal data disclosed to other Acme Group entities.",
     ]:
-        assert _fill(_q(label, options=YN))[0] == "No", label
+        assert _fill(_q(label, options=YN))[0] == "Yes", label  # (a no disqualifies: 2026-12-15)
+        optional = decide(_q(label, options=YN, required=False), _ctx())
+        assert optional.outcome is Outcome.FILL and optional.values == ("Yes",), label
     # a consent the form gives no way to decline is ticked: I still want the job
     q = _q("I consent to sharing my data with partners.", options=("I consent",))
     assert _fill(q)[0] == "I consent"
@@ -909,7 +911,7 @@ def test_city_and_state_gets_both_but_a_city_box_gets_the_city() -> None:
 # --- the wording variants of questions I have already given a rule for (2026-12-05) ----------
 
 
-def test_sms_and_whatsapp_consent_is_a_yes_when_asked_and_blank_when_optional() -> None:
+def test_sms_and_whatsapp_consent_is_a_yes_asked_or_not() -> None:
     for label in [
         "Do you consent to receiving follow up communication via text message (or SMS)?",
         "Would you like to receive communications via SMS and/or WhatsApp?",
@@ -918,10 +920,10 @@ def test_sms_and_whatsapp_consent_is_a_yes_when_asked_and_blank_when_optional() 
     ]:
         assert _fill(_q(label, options=YN))[0] == "Yes", label
         optional = decide(_q(label, options=YN, required=False), _ctx())
-        assert optional.outcome is Outcome.BLANK, label
-    # sharing my data onward is still a no
+        assert optional.outcome is Outcome.FILL and optional.values == ("Yes",), label
+    # sharing my data onward is a yes too (said 2026-12-15)
     sharing = "Do you consent to sharing your SMS number with external partners?"
-    assert _fill(_q(sharing, options=YN))[0] == "No"
+    assert _fill(_q(sharing, options=YN))[0] == "Yes"
 
 
 def test_a_privacy_acknowledgement_is_a_yes_even_when_its_text_says_automated() -> None:

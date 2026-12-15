@@ -36,7 +36,6 @@ from app.fillers.options import (
     gpa_band,
     highest_level,
     month_name,
-    negate_option,
     norm,
     phone_type_option,
     relative_option,
@@ -250,9 +249,10 @@ _OTHER_COUNTRIES = re.compile(
 )
 
 
-# Consents, by what they are about (what I told it, 2026-12-03): letting an employer use my
-# data to handle my application is a yes; letting it sell or share my data onward, or contact me
-# by phone or text, is a no; an optional one is left alone. Anything else is not mine to guess.
+# Consents, by what they are about: letting an employer use my data to handle my application is a
+# yes, and so (said 2026-12-15 - a no or a blank disqualifies) is letting it share my data onward
+# or contact me by phone or text, asked or not; an optional consent of any other kind (a
+# newsletter, marketing) is left alone. Anything else is not mine to guess.
 _CONTACT = re.compile(r"text message|\bsms\b|phone call|call(ing)? (me|my)|whatsapp|text me")
 _SHARING = re.compile(
     r"\b(shar(e|es|ed|ing)|disclos\w*|sell|sold|sale)\b"
@@ -312,12 +312,11 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     ):
         return _us_person(q, c, label)  # ("I confirm I am:" a U.S. citizen / ... / none of these)
     if not q.required:
-        if (
-            q.options
-            and _AGREED_TOPICS.search(label)
-            and not (_CONTACT.search(label) or _SHARING.search(label))
+        if q.options and (
+            _AGREED_TOPICS.search(label) or _CONTACT.search(label) or _SHARING.search(label)
         ):
-            # what I said yes to even unasked (interview recording, ...): a yes, required or not
+            # what I said yes to even unasked (interview recording, AI, sharing, texts): a yes,
+            # required or not
             yes = affirm_option(q.options)
             if yes:
                 return _fill(q, "rule:consent-agreed", yes)
@@ -326,16 +325,12 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options:  # a typed signature or free text: not a choice I can make
         return _review(q, "a consent asked as text: add a standing answer in the profile")
     if _SHARING.search(label):
-        no = negate_option(q.options)  # say no where the form lets me; where it doesn't, yes
-        if no:
-            return _fill(q, "rule:consent-declined", no)
-        yes = affirm_option(q.options)
+        yes = affirm_option(q.options)  # (onward too: said 2026-12-15 - a no disqualifies)
         if yes:
             return _fill(q, "rule:consent-required", yes)
         return _review(q, "a consent the form's options can't express")
     if _CONTACT.search(label):
-        # SMS / WhatsApp / text: a yes when the form asks for it (it is required), blank when
-        # optional (said by me, 2026-12-05 - it was a no before)
+        # SMS / WhatsApp / text: a yes (said 2026-12-15)
         yes = affirm_option(q.options)
         if yes:
             return _fill(q, "rule:consent-contact", yes)
@@ -2278,8 +2273,8 @@ def _workday_fixed(q: Question, c: FillContext) -> Decision | None:
         return Decision(q.key, Outcome.BLANK, "-", (), "optional: left empty")
     if key == "disabilityStatus":  # (CC-305: the box's own words say nothing of "disability")
         return _eeo(q, c, "disability status")
-    if key == "phone-sms-opt-in":  # texts: no (what I said, 2026-12-03)
-        return Decision(q.key, Outcome.BLANK, "-", (), "text messages: left unticked")
+    if key == "phone-sms-opt-in":  # texts: yes (said 2026-12-15 - it was a no before)
+        return _fill(q, "rule:consent-contact", "true")
     return None
 
 

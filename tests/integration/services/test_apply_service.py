@@ -498,7 +498,7 @@ def _with_receipts(session_factory: SessionFactory, tmp_path: Path, *subjects: s
         session_factory=session_factory,
         clock=lambda: NOW,
         leave_open=True,
-        receipts=lambda days: _Receipts(*subjects),  # type: ignore[arg-type,return-value]
+        receipts=lambda: _Receipts(*subjects),  # type: ignore[arg-type,return-value]
     )
 
 
