@@ -32,7 +32,7 @@ MAX_ROWS = 10  # the newest few are enough: the code's email is the newest
 
 # one row's sender address, subject, and a key: the thread id with the time Gmail shows for it,
 # so a second email in the same thread is a new key
-_ROWS = """rows => rows.slice(0, MAX).map((row, i) => {
+_ROWS = """rows => rows.slice(0, MAX_ROWS).map((row, i) => {
   const who = row.querySelector('span[email]');
   const subject = row.querySelector('span.bog');
   const thread = row.querySelector('[data-legacy-thread-id]');
@@ -44,7 +44,7 @@ _ROWS = """rows => rows.slice(0, MAX).map((row, i) => {
     key: (thread ? thread.getAttribute('data-legacy-thread-id') : '?' + i) + '|'
          + (when ? when.getAttribute('title') : ''),
   };
-})""".replace("MAX", str(MAX_ROWS))
+})"""
 _LAST_BODY = "els => els.length ? els[els.length - 1].innerText : ''"
 _LAST_LINKS = (
     "els => els.length ? [...els[els.length - 1].querySelectorAll('a[href]')].map(a => a.href) : []"
@@ -60,7 +60,9 @@ class GmailMailbox:
         host: str = GMAIL_HOST,
         senders: Sequence[str] = SENDERS,
         newer_than: str = "1d",
+        max_rows: int = MAX_ROWS,
     ) -> None:
+        self._max_rows = max_rows
         self._context = context
         self._senders = tuple(senders)  # the only addresses this mailbox lists or opens
         self._query = "from:(" + " OR ".join(self._senders) + f") newer_than:{newer_than}"
@@ -92,7 +94,9 @@ class GmailMailbox:
             except PlaywrightTimeout:
                 self._listed = {}
                 return []  # nothing from that sender (or Gmail's markup moved: the same to me)
-            found: list[dict[str, Any]] = page.locator(ROW).evaluate_all(_ROWS)
+            found: list[dict[str, Any]] = page.locator(ROW).evaluate_all(
+                _ROWS.replace("MAX_ROWS", str(self._max_rows))
+            )
         except MailUnavailable:
             raise
         except Exception as exc:

@@ -62,9 +62,12 @@ class _Apply:
         self._open = open_forms
         self.broken_browser = False
 
-    def collect_confirmations(self) -> Sequence[object]:
+    def check_browser(self) -> None:
         if self.broken_browser:
             raise ConnectionError("no browser")
+
+    def collect_confirmations(self) -> Sequence[object]:
+        self.check_browser()
         return [object()] * self.captured
 
     def open_forms(self, within_hours: float) -> int:
@@ -293,3 +296,20 @@ def test_workday_does_not_run_when_nothing_may_be_filled() -> None:
     wd = _Wd()
     ScheduledApplyService(_Auto([]), _Apply(), SchedulePolicy(per_run=0), None, (), wd).run()
     assert wd.limits == []
+
+
+def test_what_i_submitted_by_hand_is_recorded_at_the_end_of_the_run_not_the_start() -> None:
+    order: list[str] = []
+
+    class Apply(_Apply):
+        def collect_confirmations(self) -> Sequence[object]:
+            order.append("collect")
+            return super().collect_confirmations()
+
+    class Auto(_Auto):
+        def run_ranked(self, **kw):  # type: ignore[no-untyped-def]
+            order.append("fill")
+            return super().run_ranked(**kw)
+
+    out = _service(Auto(["filled"]), Apply(captured=1)).run()
+    assert order == ["fill", "collect"] and out.captured == 1

@@ -129,6 +129,8 @@ class _Status(Protocol):
 
 
 class _Apply(Protocol):
+    def check_browser(self) -> None: ...
+
     def collect_confirmations(self) -> Sequence[object]: ...
 
     def open_forms(self, within_hours: float) -> int: ...
@@ -155,10 +157,7 @@ class ScheduledApplyService:
         out = Outcome()
         browser_ok = True
         try:
-            out.captured = sum(  # (a duplicate - the job had gone out already - is not a capture)
-                getattr(c, "kind", "submitted") == "submitted"
-                for c in self._apply.collect_confirmations()
-            )
+            self._apply.check_browser()
         except Exception as exc:  # the browser isn't reachable: nothing can be filled
             out.problems.append(f"browser: {type(exc).__name__}")
             browser_ok = False
@@ -234,7 +233,24 @@ class ScheduledApplyService:
         if note := done.note():
             out.notes.append(note)
 
+    def _collect(self, out: Outcome) -> Outcome:
+        """The submissions I made by hand (a confirmation page in a tab, Workday's emailed
+        receipt) are recorded at the END of a run, not the start (said 2026-12-15): I run
+        `make apply a=--confirm` myself when I have finished a batch, so nothing waits here for
+        long, and the run does not spend its start on it."""
+        try:
+            out.captured = sum(  # (a duplicate - the job had gone out already - is not a capture)
+                getattr(c, "kind", "submitted") == "submitted"
+                for c in self._apply.collect_confirmations()
+            )
+        except Exception as exc:  # the browser isn't reachable
+            problem = f"browser: {type(exc).__name__}"
+            if problem not in out.problems:
+                out.problems.append(problem)
+        return out
+
     def _finish(self, out: Outcome, notify: bool) -> Outcome:
+        self._collect(out)  # (the last thing a run does, whichever way it ended)
         if notify and self._notifier is not None and not out.quiet:
             with contextlib.suppress(Exception):  # a failed notification must not fail the run
                 self._notifier.notify("TortoiseAndHire: applications", out.summary())

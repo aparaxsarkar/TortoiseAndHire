@@ -178,7 +178,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
             submit_policy=SubmitPolicy(daily_cap=settings.autosubmit_daily_cap),
             timezone=settings.timezone,
             mailbox=browser.mailbox(),
-            receipts=lambda: browser.workday_mailbox(newer_than="3d"),
+            receipts=lambda days: browser.workday_mailbox(newer_than=f"{days}d", max_rows=30),
         )
         auto = AutoApplyService(
             FillService(loaded),

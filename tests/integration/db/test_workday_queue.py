@@ -53,8 +53,14 @@ def _job(
     return job.id
 
 
-def _attempt(session: Session, job: uuid.UUID, status: AttemptStatus) -> None:
-    session.add(ApplyAttempt(job_id=job, ats="workday", url="https://x.test", status=status.value))
+def _attempt(
+    session: Session, job: uuid.UUID, status: AttemptStatus, error: str | None = None
+) -> None:
+    session.add(
+        ApplyAttempt(
+            job_id=job, ats="workday", url="https://x.test", status=status.value, error=error
+        )
+    )
     session.flush()
 
 
@@ -83,3 +89,19 @@ def test_only_workday_jobs_and_never_more_than_the_limit(db_session: Session) ->
     mine = [_job(db_session, wd, fit=60 + i) for i in range(5)]
     got = WorkdayQueueRepository(db_session).candidates(3)
     assert len(got) == 3 and elsewhere not in got and set(got) <= set(mine) | set(got)
+
+
+def test_an_attempt_i_cleared_to_be_retried_does_not_count_against_the_two_tries(
+    db_session: Session,
+) -> None:
+    wd = _workday(db_session)
+    cleared, cleared_and_failed, failed_twice = (_job(db_session, wd, fit=80) for _ in range(3))
+    for _ in range(3):  # (cleared by me, three times over: still never a failure of the job's)
+        _attempt(db_session, cleared, AttemptStatus.FAILED, "not submitted: reset by me to retry")
+    _attempt(db_session, cleared_and_failed, AttemptStatus.FAILED, "not submitted: reset by me")
+    _attempt(db_session, cleared_and_failed, AttemptStatus.FAILED, "workday account: unknown_page")
+    _attempt(db_session, failed_twice, AttemptStatus.FAILED, "workday account: unknown_page")
+    _attempt(db_session, failed_twice, AttemptStatus.FAILED, "workday account: unknown_page")
+    got = WorkdayQueueRepository(db_session).candidates(50, max_failed=2)
+    assert cleared in got and cleared_and_failed in got  # one real failure each, or none
+    assert failed_twice not in got  # two real ones: left alone

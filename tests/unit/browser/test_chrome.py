@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from app.browser import ChromeError, ChromeLauncher, find_chrome
-from app.browser.chrome import TESTING_BINARY, app_bundle, chrome_for_testing
+from app.browser.chrome import START_PAGE, TESTING_BINARY, app_bundle, chrome_for_testing
 
 # Flags that make an automated browser look like a person's: ADR-0014 forbids every one.
 STEALTH = (
@@ -26,7 +26,7 @@ def _launcher(tmp_path: Path, **kw: Any) -> ChromeLauncher:
 
 def test_the_command_uses_its_own_profile_and_a_loopback_debugging_port(tmp_path: Path) -> None:
     command = _launcher(tmp_path).command("/fake/chrome")
-    assert command[0] == "/fake/chrome" and command[-1] == "about:blank"
+    assert command[0] == "/fake/chrome" and command[-1] == START_PAGE
     assert f"--user-data-dir={tmp_path / 'profile'}" in command
     assert "--remote-debugging-port=9444" in command
     assert not any(a.startswith("--remote-debugging-address") for a in command)  # loopback default
@@ -78,13 +78,13 @@ def test_a_chrome_already_answering_is_left_alone(tmp_path: Path) -> None:
 
 
 @respx.mock
-def test_a_running_chrome_with_no_window_gets_a_blank_tab(tmp_path: Path) -> None:
+def test_a_running_chrome_with_no_window_gets_the_start_page(tmp_path: Path) -> None:
     # all windows closed: Chrome lives on but refuses a debugging connection until one opens
     respx.get("http://127.0.0.1:9444/json/version").mock(return_value=httpx.Response(200, json={}))
     respx.get("http://127.0.0.1:9444/json").mock(
         return_value=httpx.Response(200, json=[{"type": "browser_ui"}])
     )
-    opened = respx.put("http://127.0.0.1:9444/json/new?about:blank").mock(
+    opened = respx.put(f"http://127.0.0.1:9444/json/new?{START_PAGE}").mock(
         return_value=httpx.Response(200, json={})
     )
     assert _launcher(tmp_path).start() is None

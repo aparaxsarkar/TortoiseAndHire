@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.repositories.application_packets import JUDGEABLE
 from app.db.repositories.queue_order import rank, still_wanted
 from app.models import ApplicationPacket, ApplyAttempt, Job, Source, SourcePosting
 from app.models.enums import AttemptStatus
+
+CLEARED = "not submitted: reset by me"  # (an attempt's error when I cleared it to be retried)
 
 
 class WorkdayQueueRepository:
@@ -30,6 +32,10 @@ class WorkdayQueueRepository:
             .where(
                 ApplyAttempt.job_id == Job.id,
                 ApplyAttempt.status == AttemptStatus.FAILED.value,
+                # an attempt I cleared myself to be tried again is no failure of the job's: the
+                # fillers were not good enough yet (said 2026-12-15), so it does not count against
+                # the two tries
+                or_(ApplyAttempt.error.is_(None), ~ApplyAttempt.error.like(CLEARED + "%")),
             )
             .scalar_subquery()
         )

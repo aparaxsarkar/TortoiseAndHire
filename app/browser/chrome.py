@@ -63,6 +63,11 @@ def app_bundle(binary: str) -> str:
     return head + ".app"
 
 
+# The first tab: the mail the pipeline reads (Workday's verification and receipts), so there is no
+# empty tab in front of it (said 2026-12-15). The mail reader finds its tab by host, not place.
+START_PAGE = "https://mail.google.com/mail/u/0/"
+
+
 class ChromeLauncher:
     def __init__(
         self,
@@ -99,11 +104,11 @@ class ChromeLauncher:
         return any(t.get("type") == "page" for t in targets)
 
     def ensure_window(self) -> None:
-        """Open a blank tab (through Chrome's own debugging endpoint) if it has no window."""
+        """Open the start page (through Chrome's own debugging endpoint) if it has no window."""
         if self.has_window():
             return
         with contextlib.suppress(httpx.HTTPError):
-            httpx.put(f"{self.endpoint}/json/new?about:blank", timeout=3.0)
+            httpx.put(f"{self.endpoint}/json/new?{START_PAGE}", timeout=3.0)
 
     def command(self, chrome: str) -> list[str]:
         args = [
@@ -122,7 +127,7 @@ class ChromeLauncher:
         ]
         if self.headless:
             args.append("--headless=new")
-        return [*args, "about:blank"]
+        return [*args, START_PAGE]
 
     def start(self, *, timeout: float = 20.0) -> subprocess.Popen[bytes] | None:
         """Launch Chrome unless one already answers; returns the process it started, if any."""
