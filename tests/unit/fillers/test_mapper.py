@@ -1064,7 +1064,11 @@ def test_offices_are_all_ticked_or_the_biggest_metros_up_to_the_limit() -> None:
     many = _q("Which office are you applying to? Select up to 3",
               options=("Boise", "Austin", "Chicago", "San Francisco", "Tulsa", "New York City"),
               types=multi)  # fmt: skip
-    assert decide(many, _ctx()).values == ("New York City", "San Francisco", "Chicago")
+    assert decide(many, _ctx()).values == (
+        "San Francisco",
+        "New York City",
+        "Chicago",
+    )  # (2026-12-15)
     anywhere = _q("Which office are you applying to?", types=multi,
                   options=("Boise", "Any location"))  # fmt: skip
     assert decide(anywhere, _ctx()).values == ("Any location",)
@@ -1544,3 +1548,122 @@ def test_consent_to_be_considered_for_other_roles_is_yes() -> None:
         options=YN,
     )
     assert _fill(q)[0] == "Yes"
+
+
+# --- said 2026-12-15: places, offices, travel, and the rest of the long tail -----------------
+
+_HOME = {**ME["personal"], "address": {**ME["personal"]["address"], "city": "New Brunswick",
+                                       "metro_areas": ["New York"]}}  # fmt: skip
+
+
+def _home() -> FillContext:
+    return _ctx(personal=_HOME)
+
+
+def test_where_i_live_is_yes_and_every_other_place_is_no_or_no_but_willing_to_relocate() -> None:
+    home = _home()
+    assert _fill(_q("Do you currently reside in Houston, TX?", options=YN), home)[0] == "No"
+    assert _fill(_q("Are you based in SF?", options=YN), home)[0] == "No"
+    assert _fill(_q("Do you live in New Brunswick, NJ?", options=YN), home)[0] == "Yes"
+    assert _fill(_q("Are you located in Brooklyn?", options=YN), home)[0] == "Yes"
+    relocate = ("Yes", "No", "No, but I am willing to relocate")
+    q = _q(
+        "Do you currently reside within 50 miles of San Francisco, California?", options=relocate
+    )
+    assert _fill(q, home)[0] == "No, but I am willing to relocate"
+    # a country is not a place: left to the other rules
+    q = _q("Are you currently located in the United States?", options=YN)
+    assert decide(q, home).source != "profile:personal.address"
+
+
+def test_the_office_i_would_rather_work_from_follows_my_order_and_avoids_remote() -> None:
+    offices = ("Austin, Texas", "London, United Kingdom", "New York, New York",
+               "San Francisco, California", "Phoenix, Arizona", "Seattle, Washington",
+               "N/A - This is a remote role")  # fmt: skip
+    one = _q("Office Location", options=offices)
+    assert _fill(one)[0] == "San Francisco, California"
+    only = _q("Office Location", options=("N/A - This is a remote role", "London, United Kingdom"))
+    assert _fill(only)[0] == "London, United Kingdom"  # (anywhere beats remote)
+    many = _q("Office Location", options=offices, types=("multi_value_multi_select",))
+    got = decide(many, _ctx()).values
+    assert list(got)[:4] == ["San Francisco, California", "New York, New York",
+                             "Seattle, Washington", "Austin, Texas"]  # fmt: skip
+    assert got[-1].startswith("N/A")  # (remote only where it is a multi-choice, and last)
+
+
+def test_travel_full_time_and_returning_to_a_degree() -> None:
+    assert _fill(_q("Are you open to travel?", options=YN))[0] == "Yes"
+    q = _q("Will you be able to work full-time during the listed dates of the program?",
+           options=YN)  # fmt: skip
+    assert _fill(q)[0] == "Yes"
+    q = _q("Do you intend to return to a degree-seeking program at the conclusion of the "
+           "internship for at least 1 more term?", options=YN)  # fmt: skip
+    assert _fill(q)[0] == "No"
+
+
+def test_a_start_choice_nothing_reaches_is_the_other_one() -> None:
+    c = replace(_ctx(), title="Software Engineer", today=dt.date(2026, 12, 15))
+    q = _q("If selected, when would you be available to start?",
+           options=("Immediately", "Within 1 week", "Within 2 weeks", "Within 1 month",
+                    "Other"))  # fmt: skip
+    assert _fill(q, c)[0] == "Other"  # (my full-time date is months away)
+
+
+def test_the_year_of_my_bachelors_is_not_the_year_of_my_masters() -> None:
+    edu = [
+        {"school": "A", "degree": "Bachelor of Technology", "major": "X", "end": "2024-05"},
+        {"school": "B", "degree": "Master of Science", "major": "X", "end": "2027-05",
+         "end_is_expected": True},
+    ]  # fmt: skip
+    q = _q("What year did you graduate with a Bachelor's degree?",
+           options=("Earlier than 2020", "2023", "2024", "2025", "Not yet graduated"))  # fmt: skip
+    assert _fill(q, _ctx(education=edu))[0] == "2024"
+
+
+def test_state_military_status_and_the_work_authorization_choices() -> None:
+    states = ("Not in the U.S.", "California", "New Jersey", "New York")
+    assert _fill(_q("State", options=states))[0] == "New Jersey"
+    status = ("I am on active duty", "I have never served in the military",
+              "I identify as a protected veteran")  # fmt: skip
+    assert _fill(_q("What is your military status?", options=status))[0] == status[1]
+    auth = (
+        "I am authorized to work in the US due to my nationality.",
+        "I am authorized to work in the US based on a valid work permit and do NOT need a "
+        "company to sponsor my visa.",
+        "I am authorized to work in the US based on a valid work permit and require a company "
+        "to sponsor my visa.",
+        "I am not authorized to work in the US and require sponsorship.",
+    )
+    q = _q(
+        "Your authorization to work in the country where you live:", Kind.ELIGIBILITY, options=auth
+    )
+    assert _fill(q)[0] == auth[2]
+
+
+def test_contractors_outside_activities_whatsapp_and_a_typed_word() -> None:
+    mine = ("Yes - I am a current contractor or contingent worker",
+            "No - I am not a current contractor or contingent worker")  # fmt: skip
+    q = _q("Are you currently working as a contract or contingent worker at Acme?", options=mine)
+    assert _fill(q)[0] == mine[1]
+    q = _q("Do you have: a) any Personal/Familial Relationships (current employees); b) any "
+           "Outside Business Activities that you wish to continue; c) any investment that is "
+           "greater than 5% of a publicly-traded company?", Kind.ELIGIBILITY,
+           options=YN)  # fmt: skip
+    assert _fill(q)[0] == "No"
+    assert _fill(_q("Phone / Whatsapp", Kind.PROFILE))[0] == "555 010 7777"
+    q = _q("To prove you are a real person, please type Real below", Kind.HUMAN_CHECK)
+    assert _fill(q) == ("Real", "rule:typed-word")
+    # a real challenge is still never mine
+    assert (
+        decide(_q("Please solve the CAPTCHA", Kind.HUMAN_CHECK), _ctx()).outcome is Outcome.REVIEW
+    )
+
+
+def test_take_home_boxes_are_recognised_and_other_questions_are_not() -> None:
+    from app.fillers.mapper import is_take_home
+
+    for label in ("Exercise Submission (Shared URL)", "Writing Sample A (Required): PDF File",
+                  "Please link your take-home coding challenge"):  # fmt: skip
+        assert is_take_home(_q(label)), label
+    for label in ("Why do you want to work here?", "Portfolio URL", "Transcript"):
+        assert not is_take_home(_q(label)), label

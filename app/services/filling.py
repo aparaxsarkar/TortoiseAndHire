@@ -39,7 +39,7 @@ from app.fillers import (
 )
 from app.fillers.ashby import education_fields
 from app.fillers.greenhouse import standard_extras
-from app.fillers.mapper import COVER_SOURCE, EDUCATION_KEY, WAITING_FOR_LETTER
+from app.fillers.mapper import COVER_SOURCE, EDUCATION_KEY, WAITING_FOR_LETTER, is_take_home
 from app.fillers.options import year_month
 from app.profile import LoadedProfile
 from app.profile.model import Profile
@@ -75,6 +75,13 @@ class JobPlan:
     @property
     def review(self) -> list[tuple[Question, Decision]]:
         return self.of(Outcome.REVIEW)
+
+    @property
+    def only_take_homes(self) -> bool:
+        """The only questions nothing can answer are exercises / samples of mine to do: the form
+        is filled as far as it goes and left open (said 2026-12-15), not left waiting."""
+        review = self.review
+        return bool(review) and all(is_take_home(q) for q, _ in review)
 
 
 class FillService:

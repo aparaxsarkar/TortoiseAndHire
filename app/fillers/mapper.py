@@ -154,6 +154,21 @@ COVER_SOURCE = "cover:letter"
 WAITING_FOR_LETTER = "waiting for its cover letter"
 
 
+_TAKE_HOME = re.compile(
+    r"exercise submission|take[- ]?home|coding (exercise|challenge|test|assessment|assignment)"
+    r"|assignment submission|submit your (exercise|solution|assignment)"
+    r"|(exercise|assignment|challenge|case study)\b[^?]{0,40}\b(url|link|upload|submission)"
+    r"|work sample|writing sample"
+)
+
+
+def is_take_home(q: Question) -> bool:
+    """A box for work I would have to do first (an exercise's link, a writing sample): never
+    filled. A form whose only open questions are such boxes is still filled as far as it goes
+    and left open for me (said 2026-12-15), instead of waiting among the incomplete ones."""
+    return bool(_TAKE_HOME.search(norm(q.label)))
+
+
 def is_cover_letter_box(q: Question, ats: str) -> bool:
     """Is this question a cover letter box (required or optional)? By its kind - recognised from
     its label - or, on Greenhouse, by its own `cover_letter` key."""
@@ -204,6 +219,18 @@ def _yn(q: Question, source: str, truth: bool | None) -> Decision | None:
 
 Rule = Callable[[Question, FillContext, str], Decision | None]
 _RULES: list[tuple[re.Pattern[str], Rule]] = []
+
+
+def _delegate(current: Rule, q: Question, c: FillContext, label: str) -> Decision | None:
+    """The next rule (in order) whose pattern also names this question: for a rule that finds it
+    is not about its own topic after all (the first rule to name a question owns it)."""
+    seen = False
+    for pattern, fn in _RULES:
+        if fn is current:
+            seen = True
+        elif seen and pattern.search(label):
+            return fn(q, c, label)
+    return None
 
 
 def rule(pattern: str) -> Callable[[Rule], Rule]:
@@ -263,6 +290,8 @@ _PROCESSING = re.compile(
     r"|(required|minimum|basic) qualifications|meet (all|the) [\w ]{0,30}qualifications"
 )
 def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
+    if not q.options and re.search(r"^(phone|mobile|cell)[^?]{0,20}whatsapp", label):
+        return _whatsapp_number(q, c, label)  # (a box for the number, not a consent to be texted)
     if re.search(r"\bexport\b", label) and any(
         _US_PERSON_OPTION.search(norm(o)) for o in q.options
     ):
@@ -460,6 +489,8 @@ _US_PERSON_OPTION = re.compile(
     r"|deemed export"
 )
 def _us_person(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"^(what is )?(your )?(current )?military (status|service)\b", label):
+        return _military_status(q, c, label)  # ("What is your military status?")
     """Export-control screening: am I a "U.S. person" (citizen, national, green card holder,
     refugee, asylee)? The profile says no - so "I am not a U.S. person", or "None of the above"
     / "Other" where the options list the categories. An option naming the embargoed countries
@@ -580,6 +611,10 @@ def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|work authori[sz]ation|permitted to work|legal right|authori[sz]ed to be employed"
 )
 def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
+    if q.options and any("sponsor" in norm(o) for o in q.options):
+        joined = _authorization_choices(q, c, label)
+        if joined is not None:  # (choices that join "authorized to work" and "sponsorship")
+            return joined
     if _OTHER_COUNTRIES.search(label):
         return None
     if (note := _status_note(q, c, label)) is not None:
@@ -627,32 +662,39 @@ _LIMIT = re.compile(
     r"\s+(?:up to\s+)?(\d+|one|two|three|four|five)\b"
 )
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-# where I would rather work, best first (said 2026-12-07): anywhere in New York, then anywhere in
-# California, then the big cities - then any other place
+# where I would rather work, best first (said 2026-12-07, and 2026-12-15: San Francisco first):
+# San Francisco, then New York, then the rest of California, then the big US cities (Seattle,
+# Chicago, Pittsburgh, New Jersey, Austin, Phoenix, Texas, Atlanta) - then any other place
+# (London, ...), and "remote / N/A" last of all
 _METROS = (
+    r"san francisco|bay area|silicon valley|\bsf\b",
     r"new york|\bnyc\b|manhattan|brooklyn|queens|\bny\b",
-    r"california|\bca\b|san francisco|bay area|silicon valley|palo alto|mountain view|sunnyvale"
-    r"|san jose|oakland|menlo park|redwood city|santa clara|\bsf\b|los angeles|san diego"
+    r"california|\bca\b|palo alto|mountain view|sunnyvale"
+    r"|san jose|oakland|menlo park|redwood city|santa clara|los angeles|san diego"
     r"|irvine|santa monica|san mateo|burlingame|cupertino|berkeley",
+    r"seattle|bellevue|redmond",
     r"chicago",
     r"pittsburgh",
     r"jersey city|new jersey|\bnj\b",
     r"austin",
+    r"phoenix|arizona",
     r"dallas|houston|texas|\btx\b",
     r"atlanta",
 )
+_REMOTE_OPTION = re.compile(r"\bremote\b|\bn/?a\b|not applicable|work from home|anywhere")
+
+
+def _office_rank(option: str) -> int:
+    text = norm(option)
+    rank = next((i for i, p in enumerate(_METROS) if re.search(p, text)), len(_METROS))
+    return rank + 1 if rank == len(_METROS) and _REMOTE_OPTION.search(text) else rank
 
 
 def _best_office(options: Sequence[str]) -> str | None:
     """The office I would rather work from, by `_METROS`; the first one when none is ranked."""
     if not options:
         return None
-
-    def rank(option: str) -> int:
-        text = norm(option)
-        return next((i for i, p in enumerate(_METROS) if re.search(p, text)), len(_METROS))
-
-    return min(options, key=rank)  # (stable: the list's own order within a rank)
+    return min(options, key=_office_rank)  # (stable: the list's own order within a rank)
 
 
 def _offices(q: Question) -> Decision | None:
@@ -663,11 +705,7 @@ def _offices(q: Question) -> Decision | None:
     if said:
         cap = int(said.group(1)) if said.group(1).isdigit() else _NUMBERS[said.group(1)]
 
-    def rank(option: str) -> int:
-        text = norm(option)
-        return next((i for i, p in enumerate(_METROS) if re.search(p, text)), len(_METROS))
-
-    ordered = sorted(q.options, key=rank)  # (stable: the form's own order within a rank)
+    ordered = sorted(q.options, key=_office_rank)  # (stable: the form's own order within a rank)
     chosen = ordered[:cap] if cap else ordered
     return _fill(q, "rule:every-office", *chosen)
 
@@ -717,11 +755,54 @@ def _lives_in_area(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:personal.address.metro_areas", True)
 
 
+_STATE_CODE = re.compile(r",\s*[A-Z]{2}\b")  # (on the label as written: "Houston, TX")
+_NY_AREA = r"new york|\bnyc\b|manhattan|brooklyn|queens|hoboken|jersey city|newark"
+
+
+def _lives_there(c: FillContext, label: str) -> bool:
+    """The place a question names is where I live: my city, my state, or one of my metro areas
+    (said 2026-12-15: New Brunswick NJ or the New York metropolitan area)."""
+    where = c.profile.personal.address
+    mine = [norm(a) for a in where.metro_areas]
+    if where.city:
+        mine.append(norm(where.city))
+    if state_name(c.profile):
+        mine.append(norm(state_name(c.profile) or ""))
+    mine += [norm(s) for s in (where.state or []) if len(s.strip()) > 2]
+    if re.search(rf"\b({_NY_AREA})\b", label) and any("new york" in m for m in mine):
+        return True
+    return any(m and re.search(rf"\b{re.escape(m)}\b", label) for m in mine)
+
+
+@rule(
+    r"\b(currently )?(live|living|reside|residing|based|located)\b[^?]{0,30}"
+    r"\b(in|near|around|within|from|at)\b"
+)
+def _resides_in_place(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Do you currently reside in Houston, TX?" / "Are you based in SF?": yes only where I live
+    (New Brunswick NJ or the New York area), else no - and where the form has a "no, but willing
+    to relocate" choice, that one (said 2026-12-15). A country ("in the US") is not a place here."""
+    if not (_US_PLACE.search(label) or _STATE_CODE.search(q.label)):
+        return _delegate(_resides_in_place, q, c, label)  # ("... in the United States?")
+    if re.search(r"relocat", label):
+        return _relocate(q, c, label)
+    if _lives_there(c, label):
+        got = _yn(q, "profile:personal.address", True)
+        return got or _lives_in_named_area(q, c)
+    if c.profile.logistics.willing_to_relocate:
+        for option in q.options:
+            n = norm(option)
+            if n.startswith(("no", "i do not", "not currently")) and re.search(r"relocat", n):
+                return _fill(q, "profile:logistics.willing_to_relocate", option)
+    return _yn(q, "profile:personal.address", False)
+
+
 @rule(
     r"where in the (united states|u s|us|usa)\b.*(work|located|based|live)"
     r"|preferred (office |work )?location|(which|what) (of our )?(offices?|locations?)\b"
     r"|office (you )?(would )?(prefer|work)|work location"
     r"|locations? (are )?you('re| are) (applying|interested)|applying (to|for) .*locations?"
+    r"|^office locations?$|^(your )?(preferred )?office$"
 )
 def _posting_location(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "Where in the US will you be working from?" / "Preferred office location": where the
@@ -737,7 +818,12 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
         return lives
     where = c.location.strip()
     if not where or re.fullmatch(r"remote|anywhere|us|usa|united states", norm(where)):
-        return None
+        # the posting names no office: the one I would rather work from (said 2026-12-15) - unless
+        # the choices say where I live ("I am currently living in ..."), which is another matter
+        if any(re.search(r"\b(live|living|reside)\b", norm(o)) for o in q.options):
+            return None
+        best = _best_office(q.options)
+        return _fill(q, "rule:office-order", best) if best else None
     if not q.options:
         return _fill(q, "posting:location", where)
     if any(re.search(r"\b(live|living|reside)\b", norm(o)) for o in q.options):
@@ -751,7 +837,10 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
     city = where.split(",")[0].strip()
     region = where.split(",")[1].strip() if "," in where else ""
     hit = choose_containing(q.options, [where, city, *([region] if region else [])])
-    return _fill(q, "posting:location", hit) if hit else None
+    if hit is None:  # the posting's place is not among them: the one I would rather work from
+        best = _best_office(q.options)
+        return _fill(q, "rule:office-order", best) if best else None
+    return _fill(q, "posting:location", hit)
 
 
 @rule(r"relocat")
@@ -858,8 +947,25 @@ def _salary_band(options: Sequence[str], annual: float) -> str | None:
 
 
 @rule(
+    r"\b(open|willing|able|available|ok|okay|comfortable) (to|for) (travel|traveling|travelling)\b"
+)
+def _travel(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(q, "constant:travel", True)  # (said 2026-12-15: yes)
+
+
+@rule(
+    r"\b(return|going back|go back) to (a |an |my )?"
+    r"(degree|school|university|college|studies|program)"
+)
+def _return_to_degree(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Do you intend to return to a degree program after the internship?": no (said 2026-12-15)
+    return _yn(q, "constant:no-return-to-degree", False)
+
+
+@rule(
     r"available (for|to work) .*(entire|full|whole|duration|summer|internship)"
     r"|(entire|full) (duration|length|period) of"
+    r"|(able|available|willing) to work full[- ]?time (during|for|throughout)"
 )
 def _available_throughout(q: Question, c: FillContext, label: str) -> Decision | None:
     # Availability promises are mine to make (decided 2026-12-01): yes.
@@ -885,8 +991,10 @@ def _start(q: Question, c: FillContext, label: str) -> Decision | None:
         hit = date_option(q.options, parsed) if parsed else None
         hit = hit or (first_day_from(q.options, parsed) if parsed else None)
         if not hit and parsed:  # "Within 2 weeks", "3-6 months": how soon from today
-            hit = relative_option(q.options, _start_date(when, parsed), c.today) or _season_option(
-                q.options, parsed
+            hit = (
+                relative_option(q.options, _start_date(when, parsed), c.today)
+                or _season_option(q.options, parsed)
+                or _later_option(q.options)
             )
         return _fill(q, "profile:logistics.earliest_start", hit) if hit else None
     return _fill(q, "profile:logistics.earliest_start", when)
@@ -897,6 +1005,13 @@ def _start_date(when: str, parsed: tuple[int, int | None]) -> dt.date:
     if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", when.strip()):
         return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     return dt.date(parsed[0], parsed[1] or 1, 1)
+
+
+def _later_option(options: Sequence[str]) -> str | None:
+    """No span reaches my date: the choice that says so ("Other", "Later", "More than ...")."""
+    return next(
+        (o for o in options if re.search(r"\b(other|later|more than|not sure)\b", norm(o))), None
+    )
 
 
 def _season_option(options: Sequence[str], parsed: tuple[int, int | None]) -> str | None:
@@ -936,6 +1051,25 @@ def _degree(q: Question, c: FillContext, label: str) -> Decision | None:
     stems = [first, first + "s", first + "'s"] if first else []
     wanted = [*edu.degree_dropdown_labels, edu.degree, *stems]
     return _pick(q, "profile:education.degree", wanted)
+
+
+@rule(
+    r"\b(year|when)\b[^?]*\bgraduat\w*[^?]*\bbachelor|\bbachelor\w*[^?]*\b(graduat\w*|complet\w*)"
+    r"[^?]*\byear\b"
+)
+def _bachelor_year(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "What year did you graduate with a Bachelor's degree?": the year of my bachelor's degree,
+    not of the one I am working on."""
+    for edu in c.profile.education:
+        if re.search(r"bachelor|b\.? ?s|b\.? ?e\b|b\.? ?tech", norm(edu.degree or "")):
+            when = year_month(edu.end)
+            if when is None:
+                return None
+            if q.options:
+                hit = date_option(q.options, when)
+                return _fill(q, "profile:education.end", hit) if hit else None
+            return _fill(q, "profile:education.end", str(when[0]))
+    return None
 
 
 @rule(  # (a "GPA (Graduate)" question is about the GPA, which has its own rule)
@@ -1328,6 +1462,7 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|worked (here|for|at)"
     r"|(worked|employed) (with|by) us\b|\bwith us before\b"
     r"|(provided|performed) services (to|for)|(contract|temporary) (worker|employee)|consultant"
+    r"|contingent worker|(contract|contractor) or contingent|working as a contract"
     # said 2026-12-15: any company but my own - history with them, interviewed / interned /
     # employed there before, a current employee or contractor - is a no
     r"|\bhistory with\b"
@@ -1350,6 +1485,15 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     return got
 
 
+@rule(r"^(phone|mobile|cell)[^?]{0,20}whatsapp|whatsapp (phone |mobile )?(number|no)\b")
+def _whatsapp_number(q: Question, c: FillContext, label: str) -> Decision | None:
+    # a box for the number itself (a yes/no about being texted is the consent rule's)
+    who = c.profile.personal
+    if q.options or not (who.phone or who.phone_e164):
+        return None
+    return _fill(q, "profile:personal.phone", who.phone or who.phone_e164 or "")
+
+
 @rule(
     r"conflicts? of interest"
     r"|(related to|relationship with|relatives?|family members?|immediate family)\b[^?]*"
@@ -1357,6 +1501,7 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|close (personal )?relationships?\b[^?]*\bwork"
     r"|work(ing)? for or with (a|an) (dealer|partner|supplier|reseller)"
     r"|(partner|reseller) of\b"
+    r"|outside business activit|investment[^?]{0,40}(5 |five )(percent|%)|familial relationship"
 )
 def _conflict(q: Question, c: FillContext, label: str) -> Decision | None:
     # said 2026-12-15: a conflict of interest, and any relative or close friend who works at the
@@ -1403,6 +1548,14 @@ _STATES = {
     "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
     "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
 }  # fmt: skip
+
+_US_PLACE = re.compile(
+    r"\b(" + "|".join(sorted(_STATES, key=len, reverse=True)) + r"|san francisco|sf|bay area"
+    r"|silicon valley|seattle|austin|boston|chicago|los angeles|nyc|denver|atlanta|houston|dallas"
+    r"|phoenix|portland|san diego|san jose|miami|philadelphia|pittsburgh|washington dc"
+    r"|new york city|brooklyn|manhattan|queens|hoboken|newark|jersey city|new brunswick"
+    r"|princeton)\b"
+)
 
 
 _IN_US = re.compile(
@@ -1515,7 +1668,10 @@ def _country(q: Question, c: FillContext, label: str) -> Decision | None:
     return _fill(q, "profile:personal.address.country", hit) if hit else None
 
 
-@rule(r"^(what is your )?state ?(/|or)? ?(province|region)|^state (province|region)")
+@rule(
+    r"^(what is your )?state ?(/|or)? ?(province|region)|^state (province|region)"
+    r"|^(your )?state( of (residence|residency))?$"
+)
 def _state_text(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "State / Province / Region": the state I live in, in full."""
     name = state_name(c.profile)
@@ -1526,6 +1682,38 @@ def _state_text(q: Question, c: FillContext, label: str) -> Decision | None:
             q, "profile:personal.address.state", [name, *(c.profile.personal.address.state or [])]
         )
     return _fill(q, "profile:personal.address.state", name)
+
+
+@rule(r"authori[sz]ation to work in the (country|u s|us|united states) where you (live|reside)")
+def _authorization_choices(q: Question, c: FillContext, label: str) -> Decision | None:
+    """Choices that join "authorized to work" and "sponsorship": authorized, and the one that
+    says I need a company to sponsor me (the profile's answers, said 2026-12-15)."""
+    w = c.profile.work_authorization
+    if not q.options or w.authorized_us is not True:
+        return None
+    needs = w.require_sponsorship_now_or_future
+    for option in q.options:
+        n = norm(option)
+        if not re.search(r"\bauthori[sz]ed\b", n) or "not authori" in n or "sponsor" not in n:
+            continue
+        no_need = re.search(r"\b(do not|don t|not|no)\b[^.]{0,20}\b(need|require)\b", n)
+        if needs is True and not no_need and re.search(r"\b(require|need)", n):
+            return _fill(q, "profile:work_authorization", option)
+        if needs is False and no_need:
+            return _fill(q, "profile:work_authorization", option)
+    return None
+
+
+@rule(r"^(what is )?(your )?(current )?military (status|service)\b")
+def _military_status(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "What is your military status?": from the profile's veteran answer - not a veteran."""
+    if c.profile.eeo.veteran_status is not False:
+        return None
+    return _pick_re(
+        q,
+        "profile:eeo.veteran_status",
+        r"never served|not (a )?(protected )?veteran|^i am not\b|^no\b",
+    )
 
 
 @rule(r"\bveriff\b|(identity|id) verification|verify (my|your) identity|confirm candidate identity")
@@ -1697,6 +1885,11 @@ def place(profile: Profile) -> str | None:
 
 
 _A_CLAIM = re.compile(r"\b(certify|attest|declare|swear|warrant)\b")
+_TYPE_WORD = re.compile(
+    r"\btype\s+(?:the\s+word\s+)?[\"\u201c'\u2018]?([A-Za-z0-9]{2,20})[\"\u201d'\u2019]?"
+    r"\s+(?:below|here|in the (?:box|field)|to continue)",
+    re.I,
+)
 _ACK_OPTION = re.compile(
     r"^i (willingly |hereby |freely )?(have read|acknowledge|accept|agree|understand|consent)"
     r"|^(acknowledge|accept|agree|confirm)\b"
@@ -2003,6 +2196,10 @@ def decide(q: Question, c: FillContext) -> Decision:
     standing = _standing(q, c)
     if standing is not None:
         return standing
+    if not q.options and (word := _TYPE_WORD.search(q.label)):
+        # "To prove you are a real person, please type Real below": a plain text instruction, not
+        # a challenge - typed as asked (said 2026-12-15: such questions must not hold a form up)
+        return _fill(q, "rule:typed-word", word.group(1))
     if q.kind is Kind.HUMAN_CHECK and not is_privacy_accept(q):
         return _review(q, "a human-check question: always mine")
     label = norm(q.label)

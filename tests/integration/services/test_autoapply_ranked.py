@@ -33,9 +33,15 @@ class _Plan:
     questions: tuple[()] = ()
     decisions: tuple[()] = ()
 
+    take_home: bool = False  # its only open question is an exercise of mine
+
     @property
     def review(self) -> list[object]:
-        return [object()] if self.waiting else []
+        return [object()] if self.waiting or self.take_home else []
+
+    @property
+    def only_take_homes(self) -> bool:
+        return self.take_home
 
 
 class _Fill:
@@ -124,3 +130,20 @@ def test_only_the_named_atss_are_considered(session_factory: SessionFactory) -> 
     worker = _Worker(earned=set())
     _auto(plans, worker, session_factory).run_ranked(atses=["lever"], limit=5)
     assert [j.ats for j in worker.batches[0]] == ["lever"]
+
+
+def test_a_form_whose_only_gap_is_a_take_home_is_filled_left_open_and_never_submitted(
+    session_factory: SessionFactory,
+) -> None:
+    plans = [
+        _Plan("greenhouse", "gh1"),
+        _Plan("ashby", "exercise", take_home=True),  # (ranked second: inside the budget)
+        _Plan("lever", "lever-waiting", waiting=True),  # a real gap: still waits
+    ]
+    worker = _Worker({"greenhouse", "ashby", "lever"})
+    run = _auto(plans, worker, session_factory).run_ranked(
+        atses=("greenhouse", "ashby", "lever"), limit=5, submit=True
+    )
+    [batch] = worker.batches
+    assert [(j.ats, j.submit) for j in batch] == [("greenhouse", True), ("ashby", False)]
+    assert run.take_homes == 1 and run.incomplete == 1

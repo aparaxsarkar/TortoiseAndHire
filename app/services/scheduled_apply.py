@@ -210,6 +210,11 @@ class ScheduledApplyService:
                 f"nothing ready to submit: {waiting} form(s) wait on a question I can't answer"
                 f" - most often {top} (`make fill-report`)"
             )
+        if take_homes := getattr(run, "take_homes", 0):
+            out.notes.append(
+                f"{take_homes} form(s) are waiting on a take-home exercise only you can do - "
+                "filled, tab open"
+            )
         self._run_workday(out)
         return self._finish(out, notify)
 

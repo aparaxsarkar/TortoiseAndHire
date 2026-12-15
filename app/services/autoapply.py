@@ -56,6 +56,7 @@ class Run:
     # (the first unanswered question of each), so a run that fills nothing can say why
     blockers: collections.Counter[str] = field(default_factory=collections.Counter)
     stuck: int = 0  # incomplete forms filled as far as they go, left open for me
+    take_homes: int = 0  # forms whose only gap is an exercise / sample of mine: filled, left open
 
 
 def _blocker(plan: JobPlan) -> str:
@@ -180,11 +181,13 @@ class AutoApplyService:
             if plan.job_id in done and not redo:
                 run.already_attempted += 1
                 continue
-            if plan.review and not include_incomplete:
+            take_home = bool(getattr(plan, "only_take_homes", False))
+            if plan.review and not include_incomplete and not take_home:
                 run.incomplete += 1
                 run.blockers[_blocker(plan)] += 1
                 waiting.append(plan)
                 continue
+            run.take_homes += take_home
             ats = plan.ats
             url = _apply_url(ats, payloads[ats].get(plan.job_id, {}))
             if url is None:
@@ -194,7 +197,7 @@ class AutoApplyService:
             fields, unanswered = self._with_letter_pdf(plan, fields, unanswered)
             if ats not in earned:
                 earned[ats] = self._apply.earned(ats) is None
-            press = submit and earned[ats]
+            press = submit and earned[ats] and not plan.review  # (a take-home blank: never sent)
             if press and checked < self._letters_to_check and _carries_letter(plan, fields):
                 # the first letter forms are mine to read before any is sent for me
                 press, run.held_for_letter = False, run.held_for_letter + 1
