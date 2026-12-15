@@ -28,6 +28,7 @@ from app.fillers.options import (
     affirm_option,
     choose,
     choose_containing,
+    choose_school,
     date_option,
     decline_option,
     first_day_from,
@@ -1188,7 +1189,7 @@ def _school(q: Question, c: FillContext, label: str) -> Decision | None:
         return None
     wanted = [*edu.school_dropdown_labels, edu.school]
     if q.options:
-        hit = choose(q.options, wanted)
+        hit = choose_school(q.options, wanted)  # (never another campus: Newark is not mine)
         if hit is None and edu.school_if_none:
             hit = choose(q.options, [edu.school_if_none])
         return _fill(q, "profile:education.school", hit) if hit else None

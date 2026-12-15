@@ -1746,3 +1746,22 @@ def test_a_typed_signature_is_my_name_when_the_box_says_typing_it_is_the_consent
     assert _fill(q)[0] == "Ada Lovelace-Fixture"
     optional = Question("k", "Affirmation", Kind.OTHER, False, ("input_text",), (), note)
     assert decide(optional, _ctx()).outcome is Outcome.BLANK
+
+
+def test_a_school_with_several_campuses_is_always_the_main_one_never_another_campus() -> None:
+    ask = "Which university are you currently attending or did you last attend?"
+    for options in (
+        ("Example State University-Camden", "Example State University-Newark",
+         "Example State University-New Brunswick"),
+        ("Example State University - Newark", "Example State University - New Brunswick"),
+        ("Example State University Newark", "Example State University New Brunswick"),
+    ):  # fmt: skip
+        got = decide(_q(ask, options=options), _ctx())
+        assert got.outcome is Outcome.FILL and "New Brunswick" in got.values[0]
+    # the main campus is not in the list: another campus is not "close enough"
+    only_others = ("Example State University-Newark", "Example State University-Camden")
+    assert decide(_q(ask, options=only_others), _ctx()).outcome is not Outcome.FILL
+    # a school that is just the one name still matches
+    assert decide(_q(ask, options=("Example State University", "Elsewhere U")), _ctx()).values == (
+        "Example State University",
+    )

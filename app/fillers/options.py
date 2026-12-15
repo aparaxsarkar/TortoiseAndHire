@@ -316,3 +316,33 @@ def phone_type_option(options: Sequence[str]) -> str | None:
     plain = next((o for o in mine if norm(o) == "mobile"), None)
     personal = next((o for o in mine if "personal" in norm(o)), None)
     return plain or personal or (mine[0] if mine else None)
+
+
+def choose_school(options: Sequence[str], wanted: Iterable[str]) -> str | None:
+    """The option that is my school, never another campus of it. In order of trust: an option
+    that equals a wording; one that names the same campus as a wording of the form "X - Campus"
+    ("Example University-Main" for "Example University - Main"); one that starts
+    with a wording. The last two count only when exactly one option qualifies - "Example
+    University" starting three campuses ("-North", "-South", "-Main") is a guess, and
+    the main campus is named in the wordings, so a guess is a miss. None when nothing fits."""
+    names = [norm(o) for o in options]
+    wordings = [w for w in wanted if norm(w)]
+    for want in map(norm, wordings):
+        for i, name in enumerate(names):
+            if name == want:
+                return options[i]
+    for raw in wordings:
+        school, sep, campus = raw.rpartition(" - ")
+        if not sep:
+            continue
+        head, tail = norm(school).split(" ")[:1], norm(campus)
+        hits = [
+            i for i, n in enumerate(names) if n.endswith(" " + tail) and n.split(" ")[:1] == head
+        ]
+        if len(hits) == 1:
+            return options[hits[0]]
+    for want in map(norm, wordings):
+        hits = [i for i, n in enumerate(names) if (n + " ").startswith(want + " ")]
+        if len(hits) == 1:
+            return options[hits[0]]
+    return None
