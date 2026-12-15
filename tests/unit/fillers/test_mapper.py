@@ -1693,3 +1693,36 @@ def test_a_standing_answer_finds_a_hyphenated_label() -> None:
            options=YN)  # fmt: skip
     assert _fill(q, c)[0] == "No"
     assert _fill(replace(q, label="Is there a non\u2011compete agreement?"), c)[0] == "No"
+
+
+def test_the_accenture_reserves_family_indicted_california_student_and_dates_answers() -> None:
+    cases = [
+        ("At your current employer, are you currently working on a project with Acme or have "
+         "you worked on a project with Acme in the past 24 months?", YN, "No"),
+        ("Will you be serving as enlisted personnel in either the Reserves or the National "
+         "Guard while working for Acme?", YN, "No"),
+        ("Are any of your immediate family members practicing health care professionals that "
+         "may use or purchase Acme products?", YN, "No"),
+        ("2. Please indicate whether you ever been indicted for or convicted of violating any "
+         "of the U.S. Criminal statutes enumerated in 22 CFR 120.6", YN, "No"),
+        ("Will you be available through June 7th and August 13th for the program?", YN, "Yes"),
+        ("Are you a current student enrolled in a college/university program or have graduated "
+         "within the past 12 months?", YN, "Yes"),
+    ]  # fmt: skip
+    for label, options, wanted in cases:
+        assert _fill(_q(label, options=options))[0] == wanted, label
+    q = _q("Additional Information for California Residents:",
+           options=("Accept", "Not a California Resident"))  # fmt: skip
+    assert _fill(q)[0] == "Not a California Resident"
+    # (the student answer needs an expected end date: the fixture's degree has one)
+
+
+def test_a_years_band_is_the_one_my_number_is_in() -> None:
+    q = _q("How many years of experience do you have in this specific job or a related field?",
+           options=("Fewer than 2", "2 - 4", "5 - 9", "10+"))  # fmt: skip
+    assert _fill(q)[0] == "Fewer than 2"
+    from app.fillers.options import years_option
+
+    bands = ("None", "1-2", "3-5", "6-9", "10+")
+    assert years_option(bands, 0) == "None" and years_option(bands, 1) == "1-2"
+    assert years_option(bands, 12) == "10+" and years_option(("2 - 4", "5 - 9"), 1) is None

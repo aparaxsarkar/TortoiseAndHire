@@ -39,6 +39,7 @@ from app.fillers.options import (
     norm,
     relative_option,
     year_month,
+    years_option,
     yes_no,
 )
 from app.profile.model import Profile
@@ -985,6 +986,23 @@ def _phd(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:education", has)
 
 
+@rule(r"\b(indicted|convicted)\b[^?]{0,80}\b(criminal statut|22 cfr|itar|export|violat)")
+def _indicted(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _yn(q, "constant:never-indicted", False)  # (said 2026-12-15: no)
+
+
+@rule(r"\bcalifornia residents?\b")
+def _california_notice(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Additional Information for California Residents": "Not a California Resident" unless
+    the profile's state is California."""
+    states = [norm(s) for s in (c.profile.personal.address.state or [])]
+    if not q.options or any(s in ("ca", "california") for s in states):
+        return None
+    return _pick_re(
+        q, "profile:personal.address.state", r"not a california resident|not applicable"
+    )
+
+
 @rule(
     r"\b(open|willing|able|available|ok|okay|comfortable) (to|for) (travel|traveling|travelling)\b"
 )
@@ -1005,6 +1023,7 @@ def _return_to_degree(q: Question, c: FillContext, label: str) -> Decision | Non
     r"available (for|to work) .*(entire|full|whole|duration|summer|internship)"
     r"|(entire|full) (duration|length|period) of"
     r"|(able|available|willing) to work full[- ]?time (during|for|throughout)"
+    r"|will you be available (through|until|from|between|for the program)"
 )
 def _available_throughout(q: Question, c: FillContext, label: str) -> Decision | None:
     # Availability promises are mine to make (decided 2026-12-01): yes.
@@ -1115,6 +1134,10 @@ def _bachelor_year(q: Question, c: FillContext, label: str) -> Decision | None:
     r"^(?!.*\bgpa\b).*(graduat|completion date|expected (end|completion)|degree (date|completion))"
 )
 def _graduation(q: Question, c: FillContext, label: str) -> Decision | None:
+    if q.options and re.match(r"(are|is|do|have|did) you\b", label):
+        # a yes / no ("... or have graduated within the past 12 months?") is not a date: the next
+        # rule that names it (enrolled, ...) decides
+        return _delegate(_graduation, q, c, label)
     edu = _education(c)
     if edu is None or "high school" in label:
         return None
@@ -1133,7 +1156,7 @@ def _graduation(q: Question, c: FillContext, label: str) -> Decision | None:
 
 
 @rule(
-    r"^(are|is|do) you .*(currently (enrolled|a student|attending|studying)"
+    r"^(are|is|do) you .*(currently (enrolled|a student|attending|studying)|a current student"
     r"|enrolled in (a |an )?(college|university|degree))"
 )
 def _enrolled(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -1541,6 +1564,8 @@ def _whatsapp_number(q: Question, c: FillContext, label: str) -> Decision | None
     r"|work(ing)? for or with (a|an) (dealer|partner|supplier|reseller)"
     r"|(partner|reseller) of\b"
     r"|outside business activit|investment[^?]{0,40}(5 |five )(percent|%)|familial relationship"
+    r"|(working|worked|work) on a project (with|for)"
+    r"|(family|relatives?)\b[^?]{0,50}\b(health ?care|physician|clinician|medical) "
 )
 def _conflict(q: Question, c: FillContext, label: str) -> Decision | None:
     # said 2026-12-15: a conflict of interest, and any relative or close friend who works at the
@@ -1571,7 +1596,11 @@ def _english(q: Question, c: FillContext, label: str) -> Decision | None:
 def _total_years(q: Question, c: FillContext, label: str) -> Decision | None:
     # said 2026-12-15: 1 when the question counts internships or my part-time lecturing, else 0
     counts_mine = re.search(r"intern|part[- ]?time|co-?op|lectur", label)
-    return _fill(q, "constant:total-years", "1" if counts_mine else "0") if not q.options else None
+    years = 1 if counts_mine else 0
+    if q.options:  # "Fewer than 2 | 2 - 4 | 5 - 9 | 10+": the band my number is in
+        band = years_option(q.options, years)
+        return _fill(q, "constant:total-years", band) if band else None
+    return _fill(q, "constant:total-years", str(years))
 
 
 _STATES = {
@@ -1741,6 +1770,15 @@ def _authorization_choices(q: Question, c: FillContext, label: str) -> Decision 
         if needs is False and no_need:
             return _fill(q, "profile:work_authorization", option)
     return None
+
+
+@rule(r"\b(enlisted|reserves?|national guard)\b")
+def _serving(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Will you be serving as enlisted personnel in the Reserves or National Guard?": no - I
+    have never served (said 2026-12-15)."""
+    if c.profile.eeo.veteran_status is not False:
+        return None
+    return _yn(q, "profile:eeo.veteran_status", False)
 
 
 @rule(r"^(what is )?(your )?(current )?military (status|service)\b")

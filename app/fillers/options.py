@@ -280,3 +280,23 @@ def highest_level(options: Sequence[str]) -> str | None:
         if re.search(rf"\b({words})\b", norm(o))
     ]
     return max(ranked)[1] if ranked else None
+
+
+def years_option(options: Sequence[str], years: int) -> str | None:
+    """The band that holds a number of years: "Fewer than 2", "2 - 4", "5-9", "10+", "None"."""
+    for option in options:
+        low = option.lower().replace("\u2013", "-").replace("\u2014", "-")
+        nums = [int(n) for n in re.findall(r"\d+", low)]
+        if re.search(r"\bnone\b|\bno experience\b", low) and years == 0:
+            return option
+        if re.search(r"fewer than|less than|under|below|<", low) and nums:
+            if years < nums[0]:
+                return option
+        elif len(nums) >= 2 and nums[0] <= years <= nums[1]:
+            return option
+        elif len(nums) == 1 and re.search(r"\+|or more|and over|at least|over", low):
+            if years >= nums[0]:
+                return option
+        elif len(nums) == 1 and years == nums[0]:
+            return option
+    return None
