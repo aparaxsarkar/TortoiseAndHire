@@ -113,13 +113,14 @@ def test_a_form_that_reaches_review_is_left_open_and_tagged_never_submitted() ->
     assert out.note() == "workday: 2 tried (2 filled - press Submit)"
 
 
-def test_a_form_that_stopped_is_recorded_and_its_tab_closed() -> None:
+def test_a_form_that_stopped_is_recorded_and_its_tab_stays_open_and_tagged() -> None:
     filler = _Filler(
         {str(JOBS[0]): _Run(FillStatus.NEEDS_REVIEW, "Application Questions: Why us?")}
     )
     svc, tabs, _ = _service(filler=filler)
     out = svc.run(1)
-    assert (out.filled, out.stopped) == (0, 1) and tabs[0].closed and tabs[0].marked is None
+    assert (out.filled, out.stopped, out.open_tabs) == (0, 1, 1)
+    assert not tabs[0].closed and tabs[0].marked and tabs[0].marked.startswith("tah:")
     assert out.reasons == {"Application Questions": 1} and filler.recorded == [JOBS[0]]
 
 
@@ -138,7 +139,7 @@ def test_an_account_that_cannot_be_settled_is_a_failed_attempt_and_a_check_stays
                           second: _Account(Status.BLOCKED, "mail_unreadable")})  # fmt: skip
     svc, tabs, failures = _service(accounts=accounts)
     out = svc.run(2)
-    assert out.blocked == 2 and not tabs[0].closed and tabs[1].closed
+    assert out.blocked == 2 and not tabs[0].closed and tabs[1].closed and out.open_tabs == 1
     assert [why for _, why in failures] == [
         "workday account: human_check",
         "workday account: mail_unreadable",

@@ -6,7 +6,8 @@ Workday's email when there is none), then fill the wizard as far as it goes - **
 Submit is never pressed** (it has no clean runs of its own yet). A form that reaches Review is
 left open, tagged with its attempt so the next run's confirmation pass finds it once I have
 pressed Submit; one that stopped on a question is recorded (the step and the question's words,
-never a value) and its tab closed, and a human check is left open for me. A job that raises, or
+never a value) and its tab left open and tagged too - I can answer it, check it and press Submit
+(said 2026-12-15) - and a human check is left open for me. A job that raises, or
 whose account could not be settled, is a failed attempt - retried next time, at most twice.
 
 Stops early when Workday is down for maintenance or the run's wall-clock budget is spent.
@@ -42,13 +43,19 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 class WorkdayOutcome:
     tried: int = 0
     filled: int = 0  # reached Review: waiting for my Submit
-    stopped: int = 0  # stopped on a question or a page it doesn't know
+    stopped: int = 0  # stopped on a question or a page it doesn't know (its tab stays open)
     blocked: int = 0  # the account could not be settled
     closed: int = 0  # the posting was gone
     failed: int = 0  # raised
     unavailable: bool = False  # Workday in maintenance: the rest was left for the next run
     out_of_time: bool = False
     reasons: dict[str, int] = field(default_factory=dict)  # why jobs stopped, by kind
+    checks_left_open: int = 0  # a human check: its tab is mine to pass
+
+    @property
+    def open_tabs(self) -> int:
+        """Tabs this run left open for me: they count toward the forms waiting."""
+        return self.filled + self.stopped + self.checks_left_open
 
     def note(self) -> str | None:
         if not (self.tried or self.closed or self.unavailable):
@@ -57,7 +64,7 @@ class WorkdayOutcome:
         if self.filled:
             parts.append(f"{self.filled} filled - press Submit")
         if self.stopped:
-            parts.append(f"{self.stopped} stopped on a question")
+            parts.append(f"{self.stopped} stopped on a question - tab open")
         if self.blocked:
             parts.append(f"{self.blocked} account(s) not settled")
         if self.failed:
@@ -174,6 +181,7 @@ class WorkdayScheduledService:
                 self._count(out, reason)
                 self._record_failure(job_id, url, f"workday account: {reason}")
                 keep_open = reason == "human_check"  # a check is mine to pass, in that tab
+                out.checks_left_open += keep_open
                 return
             run = self._filler.run(tab, self._filler.context(job_id))
             attempt = self._filler.record(job_id, url, run)
@@ -184,6 +192,8 @@ class WorkdayScheduledService:
             else:
                 out.stopped += 1
                 self._count(out, (run.stopped or "stopped").split(":")[0])
+                tab.mark(f"{TAG_PREFIX}{attempt}")  # (open for me: answer, check, Submit)
+                keep_open = True
         finally:
             if not keep_open:
                 with contextlib.suppress(Exception):  # (the tab may be gone already)

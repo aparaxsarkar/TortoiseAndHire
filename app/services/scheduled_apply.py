@@ -49,6 +49,9 @@ class _WorkdayLike(Protocol):
     @property
     def filled(self) -> int: ...
 
+    @property
+    def open_tabs(self) -> int: ...
+
     def note(self) -> str | None: ...
 
 
@@ -222,7 +225,7 @@ class ScheduledApplyService:
             out.problems.append(f"workday: {type(exc).__name__}")
             return
         out.filled += done.filled
-        out.open_forms += done.filled
+        out.open_forms += done.open_tabs  # (a stopped form's tab stays open too)
         if note := done.note():
             out.notes.append(note)
 

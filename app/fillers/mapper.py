@@ -303,6 +303,15 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
     return _review(q, "an attestation or consent: add a standing answer in the profile")
 
 
+@rule(
+    r"(authorize|allow|permit|consent)[^?]{0,80}"
+    r"consider me for other (job |role |position )?opportunit"
+)
+def _consider_for_others(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "I authorize ... to consider me for other job opportunities": yes (said 2026-12-15)
+    return _yn(q, "rule:consent-other-roles", True)
+
+
 @rule(r"\b(at least|over|older than) (the age of )?18\b|\b18 (years|yrs)\b|\b18 or (older|over)\b")
 def _adult(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "rule:adult", True)
@@ -1687,8 +1696,10 @@ def place(profile: Profile) -> str | None:
     return None
 
 
+_A_CLAIM = re.compile(r"\b(certify|attest|declare|swear|warrant)\b")
 _ACK_OPTION = re.compile(
     r"^i (willingly |hereby |freely )?(have read|acknowledge|accept|agree|understand|consent)"
+    r"|^(acknowledge|accept|agree|confirm)\b"
 )
 _SELF_ID_KEYS = re.compile(r"^eeo\[")
 _SIGNATURE = re.compile(r"signature|self[- ]identification date", re.I)
@@ -1996,7 +2007,15 @@ def decide(q: Question, c: FillContext) -> Decision:
         return _review(q, "a human-check question: always mine")
     label = norm(q.label)
     if len(q.options) == 1 and _ACK_OPTION.search(norm(q.options[0])):
-        return _attestation(q, c, label) or _review(q, "an acknowledgement")
+        got = _attestation(q, c, label)
+        if got is not None and got.outcome is not Outcome.REVIEW:
+            return got
+        # a required box whose only choice is "I agree" / "I acknowledge" is agreed (said by me,
+        # 2026-12-15: yes, to all of them) - an optional one stays unchecked, above
+        yes = affirm_option(q.options)
+        if yes and not _A_CLAIM.search(label):  # (a claim about me - "I certify I have never
+            return _fill(q, "rule:acknowledged", yes)  # ... " - is a fact, not a notice: mine)
+        return _review(q, "an acknowledgement")
     if _SELF_ID_KEYS.match(q.key) and _SIGNATURE.search(q.label):
         # the signature and date closing a self-identification form: my name, today's date
         if "date" in label:

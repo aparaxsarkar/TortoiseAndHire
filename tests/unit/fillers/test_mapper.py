@@ -275,10 +275,10 @@ def test_self_identification_comes_from_the_eeo_section() -> None:
 
 
 def test_an_attestation_nobody_told_it_how_to_answer_is_review() -> None:
-    q = _q("I expressly agree to the data-retention schedule", options=("I agree",))
-    d = decide(q, _ctx())
-    assert d.outcome is Outcome.REVIEW and "standing answer" in (d.reason or "")
+    # (a notice with one "I agree" choice is agreed since 2026-12-15; a claim about me is not)
     q = _q("I certify that I have never lived abroad", options=("I agree",))
+    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+    q = _q("I certify that I have never lived abroad", options=("I agree", "I do not agree"))
     assert decide(q, _ctx()).outcome is Outcome.REVIEW
 
 
@@ -638,21 +638,20 @@ def test_residency_is_compared_with_the_address_state() -> None:
     assert _fill(_q("Are you a resident of New Jersey?", options=YN))[0] == "Yes"
 
 
-def test_an_optional_consent_stays_unchecked_but_a_required_one_waits_for_a_standing_answer() -> (
-    None
-):
+def test_an_optional_consent_stays_unchecked_and_a_required_notice_is_agreed() -> None:
     optional = _q("consent[marketing]", key="consent[marketing]", required=False, options=("1",))
     assert decide(optional, _ctx()).outcome is Outcome.BLANK
     required = _q("I consent to the data-retention schedule", options=("Agree",))
-    assert decide(required, _ctx()).outcome is Outcome.REVIEW
+    assert _fill(required)[0] == "Agree"  # (said 2026-12-15: agree to every such notice)
 
 
-def test_a_lone_acknowledgement_option_is_an_attestation() -> None:
+def test_a_lone_acknowledgement_option_is_agreed_and_a_standing_answer_still_wins() -> None:
     q = _q("Selection criteria notice ...", Kind.ELIGIBILITY,
            options=("I have read and understand the selection criteria.",))  # fmt: skip
-    assert decide(q, _ctx()).outcome is Outcome.REVIEW
+    assert _fill(q)[1] == "rule:acknowledged"
     c = _ctx(standing_answers=[{"matches": "selection criteria", "answer": "I have read"}])
     assert _fill(q, c)[0] == "I have read and understand the selection criteria."
+    assert _fill(q, c)[1] != "rule:acknowledged"
 
 
 def test_a_standing_answer_may_tick_several_options() -> None:
@@ -1519,3 +1518,29 @@ def test_a_transcript_box_gets_the_transcript_file_and_other_uploads_stay_mine()
     assert decide(other, c).outcome is Outcome.REVIEW
     # no transcript in the profile: the box is left to me, as before
     assert decide(box, _ctx()).outcome is Outcome.BLANK
+
+
+def test_a_required_box_with_only_an_agree_choice_is_agreed() -> None:
+    for label, option in (
+        ("Affirmation", "I agree"),
+        ("GDPR Disclosure", "Acknowledge/Confirm"),
+        ("GDPR Acknowledgement", "I Acknowledge/Accept this Statement"),
+        ("Interview Work Product and Confidential Information Acknowledgment",
+         "I acknowledge and agree to the above."),
+        ("In any materials you submit, you may redact age-identifying information.",
+         "I Acknowledge"),
+    ):  # fmt: skip
+        assert _fill(_q(label, Kind.CHOICE, options=(option,)))[0] == option, label
+    # an optional one is still never agreed unasked
+    box = _q("Some notice", Kind.CHOICE, required=False, options=("I agree",))
+    assert decide(box, _ctx()).outcome is Outcome.BLANK
+
+
+def test_consent_to_be_considered_for_other_roles_is_yes() -> None:
+    q = _q(
+        "I authorize the Acme Talent Acquisition team to consider me for other job opportunities"
+        " within Acme in addition to the specific job I am applying for.",
+        Kind.ELIGIBILITY,
+        options=YN,
+    )
+    assert _fill(q)[0] == "Yes"

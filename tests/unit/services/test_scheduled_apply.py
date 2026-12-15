@@ -237,6 +237,11 @@ def test_a_run_with_nothing_complete_says_so_and_what_stops_the_forms() -> None:
 class _WdDone:
     filled: int = 0
     text: str | None = None
+    stopped_open: int = 0
+
+    @property
+    def open_tabs(self) -> int:
+        return self.filled + self.stopped_open
 
     def note(self) -> str | None:
         return self.text
@@ -256,12 +261,12 @@ class _Wd:
 
 
 def test_workday_goes_after_the_others_and_its_filled_forms_count_for_my_submit() -> None:
-    wd = _Wd(_WdDone(2, "workday: 3 tried (2 filled - press Submit)"))
+    wd = _Wd(_WdDone(2, "workday: 4 tried (2 filled - press Submit)", stopped_open=1))
     out = ScheduledApplyService(
         _Auto(["filled"]), _Apply(open_forms=4), SchedulePolicy(workday_per_run=5), None, (), wd
     ).run()
-    assert wd.limits == [5] and out.filled == 3 and out.open_forms == 7
-    assert "workday: 3 tried (2 filled - press Submit)" in out.summary()
+    assert wd.limits == [5] and out.filled == 3 and out.open_forms == 8  # (4 + 1 + 2 + 1 stopped)
+    assert "workday: 4 tried (2 filled - press Submit)" in out.summary()
 
 
 def test_workday_is_limited_by_the_room_left_for_forms_waiting_on_me() -> None:
