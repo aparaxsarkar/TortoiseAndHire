@@ -118,7 +118,10 @@ _US_CITY_NAMES = (
     "raleigh|ann arbor|madison|minneapolis|detroit|phoenix|nashville"
 )
 # Case-sensitive on purpose: "San Francisco, CA" / "Remote - US", not "ca" or "us".
-_US_CODE_RE = re.compile(rf",\s*(?:{'|'.join(_US_STATE_CODES)})\b|\bUS\b|\bU\.S\.(?!\w)")
+# "SF" / "LA" alone are how the SimplifyJobs lists write San Francisco / Los Angeles.
+_US_CODE_RE = re.compile(
+    rf",\s*(?:{'|'.join(_US_STATE_CODES)})\b|\bUS\b|\bU\.S\.(?!\w)|^(?:SF|LA)$|\b(?:SF|LA)\s*[,/|]"
+)
 _US_NAME_RE = re.compile(rf"\b(?:{_US_STATE_NAMES}|{_US_CITY_NAMES})\b")
 
 

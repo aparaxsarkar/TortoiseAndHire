@@ -1371,3 +1371,141 @@ def test_an_identity_verification_request_is_agreed_even_when_optional() -> None
     q = _q("Provectus uses Veriff to confirm candidate identity. Do you agree to complete a quick "
            "ID verification if you move forward?", options=YN, required=False)  # fmt: skip
     assert _fill(q)[0] == "Yes"
+
+
+# --- said 2026-12-15 -----------------------------------------------------------------------
+
+
+def test_history_interviews_and_conflicts_with_any_other_company_are_no() -> None:
+    for label in (
+        "HISTORY WITH ACME",
+        "Have you ever interviewed at Acme before?",
+        "Have you interned for Acme before?",
+        "Have you been employed by Acme before?",
+        "Are you currently employed by Acme?",
+        "Are you a current contractor for Acme, or any of its entities?",
+        "Are you a current or previous Acme employee?",
+        "CONFLICT OF INTEREST",
+        "Do you have any family members or close relationships who work for Acme?",
+        "Are you related to any current Acme employees?",
+        "Do you currently work for a partner or reseller of Acme?",
+    ):
+        assert _fill(_q(label, options=YN))[0] == "No", label
+
+
+def test_history_with_one_of_my_own_employers_is_not_the_blanket_no() -> None:
+    c = replace(_ctx(), company="Globex")
+    assert _fill(_q("HISTORY WITH GLOBEX", options=YN), c)[0] == "Yes"
+
+
+def test_the_english_level_is_the_highest_on_the_form() -> None:
+    assert (
+        _fill(_q("What is your English level?", options=("A1", "A2", "B1", "B2", "C1", "C2")))[0]
+        == "C2"
+    )
+    assert _fill(_q("What is your English level?", options=("A1", "B2", "C1")))[0] == "C1"
+    assert (
+        _fill(
+            _q(
+                "English proficiency",
+                options=("Basic", "Intermediate", "Fluent", "Native or bilingual"),
+            )
+        )[0]
+        == "Native or bilingual"
+    )
+
+
+def test_total_years_of_experience_counts_internships_and_lecturing_only_when_asked() -> None:
+    assert _fill(_q("Total years of experience"))[0] == "0"
+    assert (
+        _fill(_q("Total years of experience you have that are relevant for this role."))[0] == "0"
+    )
+    assert (
+        _fill(
+            _q("How many years of experience do you have in this specific job or a related field?")
+        )[0]
+        == "0"
+    )
+    assert _fill(_q("Total years of experience (including internships)"))[0] == "1"
+    assert _fill(_q("Total years of experience, part-time work included"))[0] == "1"
+    # a named skill is the skills rule's, not this one
+    assert decide(_q("Total years of Python experience"), _ctx()).source != "constant:total-years"
+    assert (
+        decide(_q("How many years of experience do you have with AWS?"), _ctx()).source
+        != "constant:total-years"
+    )
+
+
+def test_a_relative_start_choice_is_the_tightest_that_covers_my_date() -> None:
+    today = dt.date(2026, 12, 15)
+    c = replace(
+        _ctx(
+            logistics={
+                **ME["logistics"],
+                "earliest_start_internship": "2027-01-01",
+                "earliest_start_date": "2027-05-24",
+            }
+        ),
+        today=today,
+    )
+    assert (
+        _fill(
+            _q(
+                "When would you be available to start?",
+                options=(
+                    "Immediately",
+                    "Within 1 week",
+                    "Within 2 weeks",
+                    "Within 1 month",
+                    "Other",
+                ),
+            ),
+            c,
+        )[0]
+        == "Within 1 month"
+    )
+    assert (
+        _fill(
+            _q(
+                "When are you available to start?",
+                options=(
+                    "Immediately",
+                    "Within 1 week of hire",
+                    "Within 2 weeks of hire",
+                    "Within 3 weeks of hire",
+                    "Within 4 weeks of hire",
+                    "Other",
+                ),
+            ),
+            c,
+        )[0]
+        == "Within 3 weeks of hire"
+    )
+    full = replace(c, title="Software Engineer")
+    assert (
+        _fill(
+            _q(
+                "Earliest full-time start date",
+                options=(
+                    "Within 30 days",
+                    "1\u20133 months",
+                    "3\u20136 months",
+                    "6\u20139 months",
+                    "9\u201312 months",
+                    "More than 12 months",
+                ),
+            ),
+            full,
+        )[0]
+        == "3\u20136 months"
+    )
+    assert (
+        _fill(
+            _q(
+                "When would you be available to start your internship?",
+                options=("Winter/January", "Spring/April", "Summer/July", "Fall/September"),
+            ),
+            c,
+        )[0]
+        == "Winter/January"
+    )

@@ -33,9 +33,11 @@ from app.fillers.options import (
     first_day_from,
     gender_words,
     gpa_band,
+    highest_level,
     month_name,
     negate_option,
     norm,
+    relative_option,
     year_month,
     yes_no,
 )
@@ -872,8 +874,33 @@ def _start(q: Question, c: FillContext, label: str) -> Decision | None:
     if q.options:
         hit = date_option(q.options, parsed) if parsed else None
         hit = hit or (first_day_from(q.options, parsed) if parsed else None)
+        if not hit and parsed:  # "Within 2 weeks", "3-6 months": how soon from today
+            hit = relative_option(q.options, _start_date(when, parsed), c.today) or _season_option(
+                q.options, parsed
+            )
         return _fill(q, "profile:logistics.earliest_start", hit) if hit else None
     return _fill(q, "profile:logistics.earliest_start", when)
+
+
+def _start_date(when: str, parsed: tuple[int, int | None]) -> dt.date:
+    """The day itself when the profile has one ("2027-05-24"), else the first of the month."""
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", when.strip()):
+        return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return dt.date(parsed[0], parsed[1] or 1, 1)
+
+
+def _season_option(options: Sequence[str], parsed: tuple[int, int | None]) -> str | None:
+    """ "Winter/January", "Winter (Jan - March)": the option naming that month or its season."""
+    month = parsed[1] or 1
+    name = month_name(month).lower()
+    for option in options:
+        if re.search(rf"\b({name}|{name[:3]})\b", option.lower()):
+            return option
+    season = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring"}.get(
+        month, "summer" if month < 9 else "fall"
+    )
+    hits = [o for o in options if season in o.lower()]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _education(c: FillContext) -> Any:
@@ -1291,6 +1318,12 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|worked (here|for|at)"
     r"|(worked|employed) (with|by) us\b|\bwith us before\b"
     r"|(provided|performed) services (to|for)|(contract|temporary) (worker|employee)|consultant"
+    # said 2026-12-15: any company but my own - history with them, interviewed / interned /
+    # employed there before, a current employee or contractor - is a no
+    r"|\bhistory with\b"
+    r"|\b(interviewed|interned|employed|worked|applied)\b[^?]*\b(before|previously)\b"
+    r"|\bever (interviewed|interned|applied)\b|\bcurrently (employed|work(ing)?) (by|for|at)\b"
+    r"|\b(current|previous) (employee|contractor|or previous)\b|\bcurrent contractor\b"
 )
 def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     p = c.profile
@@ -1305,6 +1338,46 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
         # options are not a Yes / No, but one of them says no (said by me, 2026-12-05)
         got = _pick_re(q, source, r"\b(have not|haven t|never|not previously|not ever|none)\b")
     return got
+
+
+@rule(
+    r"conflicts? of interest"
+    r"|(related to|relationship with|relatives?|family members?|immediate family)\b[^?]*"
+    r"\b(employ|work(s|ing)? (for|at|with)|official)"
+    r"|close (personal )?relationships?\b[^?]*\bwork"
+    r"|work(ing)? for or with (a|an) (dealer|partner|supplier|reseller)"
+    r"|(partner|reseller) of\b"
+)
+def _conflict(q: Question, c: FillContext, label: str) -> Decision | None:
+    # said 2026-12-15: a conflict of interest, and any relative or close friend who works at the
+    # company, is always no
+    source = "constant:no-conflict-of-interest"
+    got = _yn(q, source, False)
+    return got or _pick_re(q, source, r"\b(no|none|not)\b")
+
+
+@rule(
+    r"english (level|proficiency|language|fluency|skills?)|level of english"
+    r"|proficiency (level )?in english|how (well|good|fluent)[^?]*english"
+)
+def _english(q: Question, c: FillContext, label: str) -> Decision | None:
+    # said 2026-12-15: always the highest level (C2 / C1 / native / fluent, whichever is on top)
+    if not q.options:
+        return _fill(q, "constant:english-level", "Fluent")
+    top = highest_level(q.options)
+    return _fill(q, "constant:english-level", top) if top else None
+
+
+@rule(
+    # general experience only: not "years of Python experience", "years of experience with AWS"
+    r"(?:total|how many)(?: number of)? (?:years|yrs)(?: of)?"
+    r"(?: (?:relevant|professional|work|industry|post college|full time|overall|related))*"
+    r" experience(?!.*\b(?:with|using)\b)(?!.*\bin (?!this specific|a related|total|all))"
+)
+def _total_years(q: Question, c: FillContext, label: str) -> Decision | None:
+    # said 2026-12-15: 1 when the question counts internships or my part-time lecturing, else 0
+    counts_mine = re.search(r"intern|part[- ]?time|co-?op|lectur", label)
+    return _fill(q, "constant:total-years", "1" if counts_mine else "0") if not q.options else None
 
 
 _STATES = {

@@ -220,6 +220,27 @@ def test_staff_is_still_excluded_outside_the_exempt_phrase(ruleset: Ruleset) -> 
     assert v.reasons == ["seniority_excluded"]
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Junior Java Backend Developer",
+        "Junior Omniverse Developer",
+        "Back-End Developer",
+        "Python Developer",
+        "Front-end Web Developer",
+        "iOS Developer",
+    ],
+)
+def test_software_developer_titles_are_kept(ruleset: Ruleset, title: str) -> None:
+    v = evaluate(posting(title=title, location_raw="San Francisco, CA"), ruleset)
+    assert v.matched is True, v.reasons
+
+
+def test_a_bare_developer_is_still_not_software(ruleset: Ruleset) -> None:
+    for title in ("ServiceNow Developer", "Business Developer", "Developer Relations"):
+        assert evaluate(posting(title=title), ruleset).reasons == ["title_not_target"]
+
+
 def test_non_engineering_titles_stay_rejected(ruleset: Ruleset) -> None:
     for title in ("Customer Support Engineer", "IT Systems Engineer", "Security Engineer, Cloud"):
         assert evaluate(posting(title=title), ruleset).reasons == ["title_not_target"]
@@ -235,6 +256,9 @@ def test_non_engineering_titles_stay_rejected(ruleset: Ruleset) -> None:
         "Remote - US",
         "Washington, D.C.",
         "Boston, MA, United States",
+        "SF",  # (how the Simplify lists write San Francisco)
+        "LA",
+        "SF, Remote",
     ],
 )
 def test_us_locations_without_the_country_name_pass(ruleset: Ruleset, location: str) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from collections.abc import Iterable, Sequence
 
@@ -218,3 +219,64 @@ def gender_words(gender: str | None) -> list[str]:
     if not gender:
         return []
     return [gender, *_GENDER_SYNONYMS.get(gender.strip().lower(), ())]
+
+
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "twelve": 12,
+}  # fmt: skip
+_UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
+
+
+def _within_days(option: str) -> float | None:
+    """How many days from now an option allows ("Within 2 weeks", "Three weeks", "1-3 months" ->
+    its upper end, "Immediately" -> 0); infinity for "More than 12 months" / "One month +";
+    None when the option is not about a span of time."""
+    low = option.lower().replace("\u2013", "-").replace("\u2014", "-")
+    if re.search(r"\b(immediate|immediately|asap|right away|now)\b", low):
+        return 0
+    amounts = re.findall(
+        r"(\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")\s*(day|week|month|year)s?\b", low
+    )
+    if not amounts:
+        return None
+    number, unit = amounts[-1]  # a range "1-3 months" has its end beside the unit
+    n = float(number) if number[0].isdigit() else float(_NUMBER_WORDS[number])
+    if re.search(r"more than|over|\+|or more|at least", low):
+        return float("inf")
+    return n * _UNIT_DAYS[unit]
+
+
+def relative_option(options: Sequence[str], start: dt.date, today: dt.date) -> str | None:
+    """For options that say how soon ("Within 2 weeks", "3-6 months"): the tightest one that still
+    covers the days until `start` - or the open-ended one ("More than 12 months"). None when the
+    options are not spans of time."""
+    days = max((start - today).days, 0)
+    spans = [(w, o) for o in options if (w := _within_days(o)) is not None]
+    if not spans:
+        return None
+    covering = sorted((w, o) for w, o in spans if w >= days)
+    return covering[0][1] if covering else None
+
+
+_CEFR = ("a1", "a2", "b1", "b2", "c1", "c2")
+_LEVEL_WORDS = (  # lowest to highest
+    "beginner|basic|elementary", "limited", "intermediate",
+    "advanced|professional working|full professional",
+    "fluent|proficient", "native|bilingual|mother tongue",
+)  # fmt: skip
+
+
+def highest_level(options: Sequence[str]) -> str | None:
+    """The top language level among the options: a CEFR code (A1 ... C2) or the highest word
+    (basic < intermediate < advanced < fluent < native)."""
+    cefr = [(i, o) for o in options for i, code in enumerate(_CEFR) if re.fullmatch(code, norm(o))]
+    if cefr:
+        return max(cefr)[1]
+    ranked = [
+        (i, o)
+        for o in options
+        for i, words in enumerate(_LEVEL_WORDS)
+        if re.search(rf"\b({words})\b", norm(o))
+    ]
+    return max(ranked)[1] if ranked else None
