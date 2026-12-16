@@ -9,6 +9,7 @@ The result is the audit (`FieldAudit`, no values).
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 
 from app.applying.ports import FormPage
@@ -42,18 +43,26 @@ def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
             None if ok else ("not found after filling" if got is None else "read back differs")
         )
         audits.append(_audit(item, written=True, verified=ok, problem=problem))
-        if ok:
+        if ok or item.kind == "autocomplete":
             written[len(audits) - 1] = item
     for index, item in written.items():  # the second look
-        try:
-            still = verify(item, page.read_back(item))
-        except Exception:
-            still = False
-        if not still:
-            audits[index] = _audit(
-                item, written=True, verified=False, problem="changed after it was written"
-            )
+        still = _holds(page, item)
+        if not still and item.kind == "autocomplete":
+            # the pick didn't take, or the page dropped it (a resume read late): pick once more
+            with contextlib.suppress(Exception):
+                page.fill(item)
+            still = _holds(page, item)
+        if still != audits[index].verified:
+            problem = None if still else "changed after it was written"
+            audits[index] = _audit(item, written=True, verified=still, problem=problem)
     return audits
+
+
+def _holds(page: FormPage, item: PlanField) -> bool:
+    try:
+        return verify(item, page.read_back(item))
+    except Exception:
+        return False
 
 
 def _present(page: FormPage, item: PlanField) -> bool:

@@ -156,6 +156,13 @@ SETTLE_TRIES = 20  # x 100 ms: how long a picked option may take to show in its 
 SEARCH_RETRY_MS = 4_000  # how long a second or third search is given to show options
 SEARCH_GRACE_MS = 1_500  # how long a search that shows "No options" may still be loading
 MAX_ENTRIES = 5  # most "add another" presses for one field
+# a place box's words - nothing when the page holds no pick behind them: Lever keeps the chosen
+# suggestion in a hidden field and refuses the form without it, whatever the box shows
+_PICKED_PLACE = (
+    "el => { const pick = el.name === 'location'"
+    " && document.querySelector('input[name=selectedLocation]');"
+    " return pick && !pick.value ? '' : el.value }"
+)
 CODE_BOX = 'input[id^="security-input-"]:visible'  # Greenhouse's emailed code: a box per character
 FILE_CHIP = ".file-upload__filename p"  # Greenhouse: the attached file's name, shown after upload
 
@@ -601,7 +608,9 @@ class PlaywrightFormPage:
             return None
         if plan.kind == "text" and loc.evaluate("el => el.tagName") == "SELECT":
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))
-        if plan.kind in ("text", "textarea", "autocomplete", "phone", "date"):
+        if plan.kind == "autocomplete":
+            return str(loc.evaluate(_PICKED_PLACE))
+        if plan.kind in ("text", "textarea", "phone", "date"):
             return loc.input_value()
         if plan.kind == "select":
             return str(loc.evaluate("el => el.options[el.selectedIndex]?.text ?? ''"))

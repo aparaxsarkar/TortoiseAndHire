@@ -2573,5 +2573,30 @@ def _decide(q: Question, c: FillContext) -> Decision:
     return _nothing(q, "nothing in the profile answers it")
 
 
+# more about what was picked in the question just before
+_MORE_ON_THE_PICK = re.compile(
+    r"\b(option|choice)s? you (have )?(selected|chose|checked) above\b"
+    r"|^(please )?(provide|share|give) (additional|more|further) (details?|information) "
+    r"if (appropriate|applicable)$"
+)
+
+
 def decide_all(questions: Sequence[Question], c: FillContext) -> list[Decision]:
-    return [decide(q, c) for q in questions]
+    """One decision a question, in form order. "Additional detail for the option you selected
+    above" under "how did you hear about us" is just the source again (or nothing when
+    optional) - never a drafted essay (said 2026-12-16)."""
+    out: list[Decision] = []
+    for before, q in zip([None, *questions], questions, strict=False):
+        if (
+            before is not None
+            and _MORE_ON_THE_PICK.search(norm(q.label))
+            and re.search(_HEARD, norm(before.label))
+        ):
+            if not q.required:
+                out.append(Decision(q.key, Outcome.BLANK, "-", (), "a follow-up: left empty"))
+            else:
+                said = c.profile.logistics.how_heard
+                out.append(_fill(q, "rule:source-detail", said or "LinkedIn"))
+        else:
+            out.append(decide(q, c))
+    return out

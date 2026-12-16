@@ -52,6 +52,27 @@ def test_a_page_that_fails_on_reading_back_is_recorded() -> None:
     assert (audit.written, audit.verified, audit.problem) == (True, False, "TimeoutError")
 
 
+def test_a_place_pick_the_page_dropped_is_picked_once_more() -> None:
+    class Drops(FakePage):
+        drops = 1  # how many picks the page forgets
+
+        def fill(self, plan: PlanField) -> None:
+            super().fill(plan)
+            self.picks = getattr(self, "picks", 0) + 1
+
+        def read_back(self, plan: PlanField) -> str | None:
+            return "" if self.picks <= self.drops else super().read_back(plan)
+
+    plan = [_f("location", "#location", "Testville, NJ", "autocomplete")]
+    once = Drops()
+    [audit] = fill_form(once, plan)
+    assert (audit.verified, audit.problem, once.picks) == (True, None, 2)
+    always = Drops()
+    always.drops = 9
+    [audit] = fill_form(always, plan)
+    assert (audit.verified, audit.problem, always.picks) == (False, "read back differs", 2)
+
+
 def test_files_and_checkboxes_have_no_length() -> None:
     page = FakePage()
     audits = fill_form(

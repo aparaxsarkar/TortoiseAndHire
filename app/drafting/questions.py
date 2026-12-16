@@ -29,7 +29,7 @@ from enum import StrEnum
 
 from app.schemas.forms import FormQuestion
 
-CLASSIFIER_VERSION = "2026-12-06.a"
+CLASSIFIER_VERSION = "2026-12-16.a"
 
 
 class Kind(StrEnum):
@@ -60,7 +60,11 @@ _FOLLOW_UP = re.compile(
     r"^\W*(?:if\s+(?:yes|no|so|not|other|applicable|you (?:answered|selected|chose|checked|said)"
     r"|your answer|the answer|selected|checked)\b|please specify\b|please explain\W*$|other\W*$"
     r"|specify\b)"
-    r"|^\W*\(?[a-z]\)\s*other\b",
+    r"|^\W*\(?[a-z]\)\s*other\b"
+    # more about an option picked in the question before: never an essay
+    r"|\b(?:option|choice)s? you (?:have )?(?:selected|chose|checked) above\b"
+    r"|^\W*please (?:provide|share|give) (?:additional|more|further) (?:details?|information),? "
+    r"if (?:appropriate|applicable)\W*$",
     _I,
 )
 _ELIGIBILITY = re.compile(

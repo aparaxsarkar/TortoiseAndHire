@@ -98,6 +98,9 @@ def _q(
         ("If other, please specify how you heard about us", TEXT, Kind.FOLLOW_UP),
         ("If so, what are the dates?", TEXT, Kind.FOLLOW_UP),
         ("If yes, please explain", AREA, Kind.FOLLOW_UP),
+        # more about an option picked above is a follow-up, not an essay
+        ("Please share additional detail for each option you selected above", AREA, Kind.FOLLOW_UP),
+        ("Please provide additional detail if appropriate.", AREA, Kind.FOLLOW_UP),
         # ... but an essay that merely starts with "If" or mentions the resume is still an essay
         ("If Acme didn't exist, what kind of work would you do?", AREA, Kind.ESSAY),
         ("Tell us one thing that's not on your resume that you're proud of", AREA, Kind.ESSAY),

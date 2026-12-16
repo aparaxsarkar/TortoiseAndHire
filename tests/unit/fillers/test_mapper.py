@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from app.drafting.questions import Kind
-from app.fillers import FillContext, Outcome, Question, decide, question_from_stored
+from app.fillers import FillContext, Outcome, Question, decide, decide_all, question_from_stored
 from app.profile.model import Profile
 
 ME: dict[str, Any] = {
@@ -1957,3 +1957,16 @@ def test_conflict_of_interest_and_disclosure_questions_are_no() -> None:
     for ask in asks:
         got = decide(_q(ask, Kind.ELIGIBILITY, options=("No", "Yes")), _ctx())
         assert got.outcome is Outcome.FILL and got.values == ("No",), ask[:40]
+
+
+def test_more_about_the_source_picked_above_is_the_source_never_an_essay() -> None:
+    heard = _q("How did you hear about Acme?", key="q1", options=("LinkedIn", "Other"))
+    more = "Please share additional detail for each option you selected above"
+    key = "cards[c][field0]"  # (the question a draft is stored for)
+    _, got = decide_all([heard, _q(more, Kind.FOLLOW_UP, key=key)], _ctx())
+    assert (got.value, got.source) == ("LinkedIn", "rule:source-detail")
+    _, optional = decide_all([heard, _q(more, Kind.ESSAY, key=key, required=False)], _ctx())
+    assert optional.outcome is Outcome.BLANK
+    # after another question the box keeps its own handling
+    _, other = decide_all([_q("Which offices?", key="q0"), _q(more, key="q2")], _ctx())
+    assert other.outcome is Outcome.REVIEW

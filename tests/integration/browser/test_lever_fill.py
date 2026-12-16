@@ -170,6 +170,27 @@ def test_an_unanswerable_required_question_waits_unless_the_rest_is_wanted_anywa
                     p.close()
 
 
+def test_a_place_only_typed_is_not_read_as_picked(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    """Lever keeps the chosen suggestion in a hidden field: the words in the box are not it."""
+    from app.applying import PlanField
+
+    place = PlanField("location", "Location", '[name="location"]', "autocomplete", "p", "Testville")
+    with PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser.new_page()
+        try:
+            page._page.set_content(
+                '<input name="location" value="Testville, NJ">'
+                '<input type="hidden" name="selectedLocation" value="">'
+            )
+            assert page.read_back(place) == ""
+            page._page.eval_on_selector('[name="selectedLocation"]', "el => el.value = '{}'")
+            assert page.read_back(place) == "Testville, NJ"
+        finally:
+            page.close()
+
+
 def test_a_group_of_ticks_is_matched_whatever_the_letter_case(
     chrome: ChromeLauncher,  # noqa: F811
 ) -> None:

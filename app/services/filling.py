@@ -175,11 +175,12 @@ RESUME_SETTLE = 4.0  # seconds: Lever reads an uploaded resume and fills fields 
 
 
 def _uploads(q: Question, d: Decision, ats: str) -> bool:
-    """A file the page takes a moment to show as attached (the resume; a cover letter PDF): the
-    read-back waits for it, or it reads the page before the file's name is there."""
+    """A file the page takes a moment to show as attached (the resume; a cover letter PDF; a
+    transcript): the read-back waits for it, or it reads the page before the file's name is
+    there."""
     if q.key in ("resume", "_systemfield_resume"):
         return True
-    return d.source == COVER_SOURCE and _kind(q, ats) == "file"
+    return d.source in (COVER_SOURCE, "document:transcript") and _kind(q, ats) == "file"
 
 
 def _selector(ats: str, key: str) -> str:
