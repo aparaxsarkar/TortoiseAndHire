@@ -66,6 +66,8 @@ class AttemptSpec:
     # saying it needs an answer, or neither (optional and nothing to say)
     known: frozenset[str] = frozenset()
     follow_up: Callable[[LiveQuestion], tuple[list[PlanField], FieldAudit | None]] | None = None
+    # why a form that fills cleanly is nevertheless left to me, when Submit was wanted
+    left: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +210,10 @@ class Driver:
                 error = (
                     "empty required: " + ", ".join(empty[:5]) + ("..." if len(empty) > 5 else "")
                 )
+            elif not ok:
+                error = _not_verified(audits)
+            elif not spec.submit:
+                error = spec.left
             keep_open = self._leave_open
             if spec.submit and ok:
                 confirmed, why, more = yield from self._submit(page, spec)
@@ -262,7 +268,8 @@ class Driver:
                 if not (yield Pause(page, challenge)):
                     return False, f"human_check: {challenge.kind.value}", paused
                 waited = 0.0
-        return False, "no confirmation page after Submit", paused
+        seen_check = " (a human check showed on the way)" if paused else ""
+        return False, f"no confirmation page after Submit{seen_check}", paused
 
     def _seen(self) -> set[str] | None:
         """Keys of the mail that is already in the mailbox, or None when it can't be read (then
@@ -375,6 +382,14 @@ class Driver:
                 "TortoiseAndHire: a human check is waiting",
                 f"{spec.label} ({pause.challenge.kind.value}) - finish it in the Chrome window.",
             )
+
+
+def _not_verified(audits: Sequence[FieldAudit]) -> str:
+    """Which fields didn't hold, and how - the questions' words, never the answers."""
+    bad = [f"{a.label} ({a.problem})" for a in audits if not a.verified]
+    if not bad:
+        return "nothing was filled"
+    return "not verified: " + "; ".join(bad[:5]) + ("..." if len(bad) > 5 else "")
 
 
 def _mark(page: FormPage, spec: AttemptSpec) -> None:

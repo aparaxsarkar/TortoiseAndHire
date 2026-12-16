@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.drafting.questions import Kind, classify, to_draft
+from app.drafting.questions import Kind, classify, in_its_box, to_draft
 from app.schemas.forms import FormQuestion
 
 TEXT = ("input_text",)
@@ -137,3 +137,12 @@ def test_what_is_drafted() -> None:
     # a cover letter is never drafted here, required or not: the cover pipeline writes them
     required_letter = [_q("Cover Letter", FILE + AREA, required=True)]
     assert to_draft(required_letter) == []
+
+
+def test_a_greenhouse_single_line_box_takes_255_characters() -> None:
+    line = classify(_q("Tell us more", TEXT))
+    assert in_its_box(line, "greenhouse").max_chars == 255
+    assert in_its_box(line, "lever").max_chars is None  # no limit known there
+    assert in_its_box(classify(_q("Tell us more", AREA)), "greenhouse").max_chars is None
+    shorter = classify(_q("Tell us more (100 characters)", TEXT))
+    assert in_its_box(shorter, "greenhouse").max_chars == 100

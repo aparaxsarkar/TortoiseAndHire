@@ -46,6 +46,14 @@ FieldKind = Literal[
 ]
 
 
+class ValueTooLong(ValueError):
+    """The answer is longer than its box takes: it is not typed at all, so no cut-off sentence
+    is ever left to be sent."""
+
+    def __init__(self, room: int) -> None:
+        super().__init__(f"longer than the box takes ({room} characters)")
+
+
 class AttemptStatus(StrEnum):
     QUEUED = "queued"
     FILLED = "filled"  # every field written and read back

@@ -13,7 +13,7 @@ import contextlib
 from collections.abc import Sequence
 
 from app.applying.ports import FormPage
-from app.applying.types import FieldAudit, PlanField, verify
+from app.applying.types import FieldAudit, PlanField, ValueTooLong, verify
 
 
 def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
@@ -28,6 +28,9 @@ def fill_form(page: FormPage, plan: Sequence[PlanField]) -> list[FieldAudit]:
             continue  # a field only some forms have, and this one doesn't
         try:
             page.fill(item)
+        except ValueTooLong as exc:  # (its words hold the limit, never the answer)
+            audits.append(_audit(item, written=False, verified=False, problem=str(exc)))
+            continue
         except Exception as exc:  # a missing element, a timeout: this field only
             audits.append(_audit(item, written=False, verified=False, problem=type(exc).__name__))
             continue

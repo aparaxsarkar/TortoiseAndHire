@@ -6,6 +6,7 @@ The "human" is a `sleep` that solves the check - the driver itself only looks an
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from app.applying import (
@@ -114,6 +115,16 @@ def test_an_unanswered_check_sends_the_job_to_review_and_leaves_its_tab_open(
     assert result.fields == ()  # nothing was filled behind a check
     assert not page.closed  # left open on the form for me
     assert clock.now >= 60.0
+
+
+def test_a_form_left_to_me_always_says_why(tmp_path: Path) -> None:
+    clock = Clock()
+    [unheld] = _driver([FakePage(mangled={"#email": "x"})], clock).run([_spec(tmp_path)])
+    assert unheld.status is AttemptStatus.NEEDS_REVIEW
+    assert unheld.error == "not verified: Email (read back differs)"
+    spec = replace(_spec(tmp_path, "b"), left="filled: not earned yet")
+    [held] = _driver([FakePage()], clock).run([spec])
+    assert (held.status, held.error) == (AttemptStatus.FILLED, "filled: not earned yet")
 
 
 def test_other_jobs_carry_on_while_one_waits(tmp_path: Path) -> None:

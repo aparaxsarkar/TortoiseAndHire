@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from app.schemas.forms import FormQuestion
@@ -46,6 +46,10 @@ class Kind(StrEnum):
 
 
 DRAFTED = frozenset({Kind.ESSAY})
+
+# Greenhouse's single-line text box stops at this many characters, and its API doesn't say so
+# (seen on the page, 2026-12-16).
+GREENHOUSE_LINE_CHARS = 255
 
 _I = re.IGNORECASE
 _HUMAN_CHECK = re.compile(
@@ -176,6 +180,15 @@ def classify(question: FormQuestion) -> Classified:
         max_words=_limit(_WORDS, text),
         max_chars=_limit(_CHARS, text),
     )
+
+
+def in_its_box(c: Classified, ats: str) -> Classified:
+    """The question with the limit of the box it is typed into, when the ATS has one that the
+    question's own words don't mention."""
+    types = set(c.question.field_types)
+    if ats != "greenhouse" or "input_text" not in types or "textarea" in types:
+        return c
+    return replace(c, max_chars=min(c.max_chars or GREENHOUSE_LINE_CHARS, GREENHOUSE_LINE_CHARS))
 
 
 def to_draft(questions: Iterable[FormQuestion]) -> list[Classified]:

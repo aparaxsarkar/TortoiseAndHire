@@ -191,6 +191,24 @@ def test_a_place_only_typed_is_not_read_as_picked(
             page.close()
 
 
+def test_an_answer_longer_than_its_box_is_left_out(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    from app.applying import PlanField
+    from app.applying.types import ValueTooLong
+
+    line = PlanField("why", "Why", "#why", "text", "drafted", "x" * 11)
+    with PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser.new_page()
+        try:
+            page._page.set_content('<input id="why" maxlength="10">')
+            with pytest.raises(ValueTooLong):
+                page.fill(line)
+            assert page.read_back(line) == ""  # no cut-off answer is left in the box
+        finally:
+            page.close()
+
+
 def test_a_group_of_ticks_is_matched_whatever_the_letter_case(
     chrome: ChromeLauncher,  # noqa: F811
 ) -> None:

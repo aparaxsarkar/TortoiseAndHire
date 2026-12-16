@@ -198,11 +198,19 @@ class AutoApplyService:
             if ats not in earned:
                 earned[ats] = self._apply.earned(ats) is None
             press = submit and earned[ats] and not plan.review  # (a take-home blank: never sent)
+            left = None  # why it is left to me, for the record
+            if submit and not earned[ats]:
+                left = f"filled: {ats} has not earned auto-submit yet"
+            elif submit and plan.review:
+                left = "filled: a take-home question is yours to do"
             if press and checked < self._letters_to_check and _carries_letter(plan, fields):
                 # the first letter forms are mine to read before any is sent for me
                 press, run.held_for_letter = False, run.held_for_letter + 1
-            if press and self._apply.submit_refusal(ats, chosen=sum(j.submit for _, j in chosen)):
+                left = "filled: it carries a cover letter for you to read first"
+            chosen_to_send = sum(j.submit for _, j in chosen)
+            if press and (refused := self._apply.submit_refusal(ats, chosen=chosen_to_send)):
                 press, run.capped = False, run.capped + 1  # filled, left for me to submit
+                left = f"filled: {refused}"
             chosen.append(
                 (
                     plan,
@@ -220,6 +228,7 @@ class AutoApplyService:
                         # (Ashby reveals questions after answers; Lever shows a country's
                         # survey once the country is picked)
                         follow_up(plan, self._fill.profile) if ats in ("ashby", LEVER) else None,
+                        left,
                     ),  # fmt: skip
                 )
             )

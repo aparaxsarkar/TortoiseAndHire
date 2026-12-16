@@ -140,6 +140,7 @@ class ApplyJob:
     submit: bool = False  # auto-submit this one (3.6): the caller checked the gate
     known: frozenset[str] = frozenset()  # the stored form's question keys
     follow_up: Callable[[LiveQuestion], tuple[list[PlanField], FieldAudit | None]] | None = None
+    left: str | None = None  # why it is filled and left to me although Submit was wanted
 
 
 class ApplyService:
@@ -212,6 +213,7 @@ class ApplyService:
                         job.submit,
                         job.known,
                         job.follow_up,
+                        job.left,
                     )  # fmt: skip
                 )
         job_of = {str(i): j for i, j in zip(attempt_ids.values(), jobs, strict=True)}

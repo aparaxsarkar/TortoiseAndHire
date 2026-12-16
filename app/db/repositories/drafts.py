@@ -66,6 +66,8 @@ class DraftWork:
     versions: dict[str, str] = field(default_factory=dict)  # question key -> its draft_version
     kept: frozenset[str] = frozenset()  # question keys I edited or approved: never redrafted
     company_id: uuid.UUID | None = None
+    lengths: dict[str, int] = field(default_factory=dict)  # question key -> characters drafted
+    limits: dict[str, int] = field(default_factory=dict)  # ... -> the limit it was drafted under
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,15 +226,22 @@ class DraftRepository:
         drafted: dict[uuid.UUID, dict[str, str]] = {}
         versions: dict[uuid.UUID, dict[str, str]] = {}
         kept: dict[uuid.UUID, set[str]] = {}
-        for job_id, key, status, version, mine in self.session.execute(
+        lengths: dict[uuid.UUID, dict[str, int]] = {}
+        limits: dict[uuid.UUID, dict[str, int]] = {}
+        for job_id, key, status, version, mine, length, limit in self.session.execute(
             select(
                 AnswerDraft.job_id,
                 AnswerDraft.question_key,
                 AnswerDraft.status,
                 AnswerDraft.draft_version,
                 AnswerDraft.final_answer.is_not(None) | AnswerDraft.approved_at.is_not(None),
+                func.length(AnswerDraft.answer),
+                AnswerDraft.details["max_chars"].as_integer(),
             )
         ).all():
+            lengths.setdefault(job_id, {})[key] = length or 0
+            if limit is not None:
+                limits.setdefault(job_id, {})[key] = limit
             drafted.setdefault(job_id, {})[key] = status
             versions.setdefault(job_id, {})[key] = version
             if mine:
@@ -254,6 +263,8 @@ class DraftRepository:
                 drafted=drafted.get(row[0], {}),
                 versions=versions.get(row[0], {}),
                 kept=frozenset(kept.get(row[0], ())),
+                lengths=lengths.get(row[0], {}),
+                limits=limits.get(row[0], {}),
             )
             for row in rows
         ]

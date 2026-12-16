@@ -246,7 +246,7 @@ def test_attempts_waiting_on_me_say_why_without_a_value(
     waiting = {w.job_id: w for w in service.waiting_on_me()}
     assert set(waiting) == {stuck, mangled}  # the filled one isn't waiting on me
     assert waiting[stuck].reason == "human_check: recaptcha"
-    assert waiting[mangled].reason == "didn't verify: email"
+    assert waiting[mangled].reason == "not verified: Email (read back differs)"
     assert waiting[stuck].url == "file:///a.html" and " - " in waiting[stuck].label
     assert SECRET not in str(list(waiting.values()))
 

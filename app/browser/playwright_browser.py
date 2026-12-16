@@ -25,7 +25,7 @@ from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.driver import TAG_PREFIX
 from app.applying.mail import RECEIPT_QUERY, WORKDAY_SENDERS, receipt_sender
 from app.applying.ports import FormPage
-from app.applying.types import LiveQuestion, PlanField
+from app.applying.types import LiveQuestion, PlanField, ValueTooLong
 from app.browser.gmail import GmailMailbox
 from app.browser.window import raise_chrome
 
@@ -545,6 +545,10 @@ class PlaywrightFormPage:
         if plan.kind == "text" and loc.evaluate("el => el.tagName") == "SELECT":
             return self._select_by_wording(loc, plan)
         if plan.kind in ("text", "textarea", "phone"):
+            if plan.kind != "phone":  # (a phone box counts its own way, and is read by digits)
+                room = loc.get_attribute("maxlength") or ""
+                if room.isdigit() and len(plan.value) > int(room):
+                    raise ValueTooLong(int(room))
             loc.fill(plan.value)
             if plan.kind == "phone":
                 self._decline_texts(loc)

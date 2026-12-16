@@ -538,6 +538,31 @@ def test_the_notes_go_with_every_call_and_redraft_redoes_older_answers(
     assert version(edited) != service.version  # edited notes: their answers can be redone
 
 
+def test_a_draft_too_long_for_its_single_line_box_is_redrafted_once(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    first = _service(session_factory, _model(draft=lambda ids: dict.fromkeys(ids, "x" * 300)))
+    first.fetch_forms(limit=10_000)
+    first.run(limit=10_000)  # a textarea, as far as anyone knew: no limit
+    form = db_session.scalars(select(ApplicationForm).where(ApplicationForm.job_id == job)).one()
+    form.questions = [
+        {**q, "field_types": ["input_text"]} if q["key"] == "q_why" else q for q in form.questions
+    ]
+    db_session.flush()
+
+    provider = _model(draft=lambda ids: dict.fromkeys(ids, "y" * 300))  # still over
+    service = _service(session_factory, provider)
+    service.run(limit=10_000)
+    why = _drafts(db_session, job)["q_why"]
+    assert why.details["max_chars"] == 255 and why.status == "review"
+    assert "300 characters, the limit is 255" in why.details["problems"]
+    assert "at most 255 characters" in provider.sent[0].prompt
+    sent = len(provider.sent)
+    service.run(limit=10_000)
+    assert len(provider.sent) == sent  # it knew the limit: not drafted again and again
+
+
 def test_notes_that_failed_the_contact_check_stop_the_service(
     session_factory: SessionFactory,
 ) -> None:

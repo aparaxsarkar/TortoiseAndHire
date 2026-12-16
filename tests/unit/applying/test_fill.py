@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.applying import FieldKind, PlanField, fill_form
+from app.applying.types import ValueTooLong
 from tests.unit.applying.fakes import FakePage
 
 SECRET = "ada.example.secret@mail.test"
@@ -71,6 +72,16 @@ def test_a_place_pick_the_page_dropped_is_picked_once_more() -> None:
     always.drops = 9
     [audit] = fill_form(always, plan)
     assert (audit.verified, audit.problem, always.picks) == (False, "read back differs", 2)
+
+
+def test_an_answer_longer_than_its_box_is_not_typed_and_says_so() -> None:
+    class Short(FakePage):
+        def fill(self, plan: PlanField) -> None:
+            raise ValueTooLong(255)
+
+    [audit] = fill_form(Short(), [_f("why", "#why", SECRET, "textarea")])
+    assert (audit.written, audit.verified) == (False, False)
+    assert audit.problem == "longer than the box takes (255 characters)"
 
 
 def test_files_and_checkboxes_have_no_length() -> None:

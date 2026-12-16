@@ -233,6 +233,8 @@ class RevisionCall:
 
 
 def _limit_note(c: Classified) -> str:
+    if c.max_words and c.max_chars:
+        return f"at most {c.max_words} words and at most {c.max_chars} characters"
     if c.max_words:
         return f"at most {c.max_words} words"
     if c.max_chars:

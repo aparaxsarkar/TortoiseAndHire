@@ -61,7 +61,13 @@ from app.drafting.answers import (
     parse_draft,
     revise_request,
 )
-from app.drafting.questions import CLASSIFIER_VERSION, Classified, classify, to_draft
+from app.drafting.questions import (
+    CLASSIFIER_VERSION,
+    Classified,
+    classify,
+    in_its_box,
+    to_draft,
+)
 from app.fit.excerpt import relevant_excerpt
 from app.llm import LLMClient, LLMResponse, ProviderError, SpendCapReached
 from app.llm.pricing import estimate
@@ -168,6 +174,17 @@ def stored_question(c: Classified) -> dict[str, Any]:
         "max_words": c.max_words,
         "max_chars": c.max_chars,
     }
+
+
+def _outgrows_its_box(c: Classified, work: DraftWork) -> bool:
+    """A stored draft longer than the box, written without knowing that: redrafted once (one
+    that knew the limit and still ran over is left - the form is held instead)."""
+    key = c.question.key
+    return bool(
+        c.max_chars
+        and work.lengths.get(key, 0) > c.max_chars
+        and work.limits.get(key) != c.max_chars
+    )
 
 
 class DraftService:
@@ -288,7 +305,7 @@ class DraftService:
         waiting = not_sent = 0
         for work in works:
             questions = [FormQuestion.model_validate(q) for q in work.questions]
-            wanted = to_draft(questions)
+            wanted = [in_its_box(c, work.ats) for c in to_draft(questions)]
             todo = [
                 c
                 for c in wanted
@@ -297,6 +314,7 @@ class DraftService:
                     c.question.key not in work.drafted
                     or (retry_failed and work.drafted[c.question.key] == AnswerStatus.FAILED.value)
                     or (redraft and work.versions.get(c.question.key) != self._version)
+                    or _outgrows_its_box(c, work)
                 )
             ]
             if not todo:
@@ -480,7 +498,7 @@ class DraftService:
             required=c.question.required,
             answer=answer,
             status=status.value,
-            details=details,
+            details={**details, "max_chars": c.max_chars} if c.max_chars else details,
             resume_key=job.resume_key,
             draft_version=self._version,
         )
