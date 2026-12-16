@@ -78,6 +78,7 @@ def fresh(
 _RECEIPT = re.compile(
     r"thank(s| you) for applying|thank you for (your )?application|application (was |has been )?"
     r"(received|submitted)|(received|submitted) your application|successfully submitted"
+    r"|thank you for your interest in"  # Marmon: "...interest in the <job> position at <company>"
 )
 
 # What Gmail is asked for when the employer's receipt is looked for (said 2026-12-15, after DTNA
@@ -88,7 +89,8 @@ _RECEIPT = re.compile(
 RECEIPT_QUERY = (
     '(from:workday OR from:myworkday) (subject:"application received" OR '
     'subject:"thank you for applying" OR subject:"thank you for your application" OR '
-    'subject:"application submitted" OR subject:"received your application")'
+    'subject:"application submitted" OR subject:"received your application" OR '
+    'subject:"thank you for your interest")'
 )
 
 

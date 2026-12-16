@@ -129,3 +129,25 @@ def test_an_unanswered_check_ends_in_needs_review_with_the_reason(
     assert len(notes.sent) == 1
     row = db_session.get(ApplyAttempt, result.id, populate_existing=True)
     assert row is not None and (row.status, row.error) == ("needs_review", "human_check: recaptcha")
+
+
+def test_a_pop_up_far_down_a_long_page_is_read_by_signals(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    from app.applying.submission import detect_confirmation
+
+    with PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        page = browser.new_page()
+        try:
+            listings = "".join(f"<p>Job number {i} somewhere, Posted Today</p>" for i in range(900))
+            page._page.set_content(
+                "<title>Congratulations</title>"
+                + listings
+                + '<div data-automation-id="popUpDialog">Congratulations! Your application has '
+                "been successfully submitted. Thank you!</div>"
+            )
+            signals = page.signals()
+            assert "successfully submitted" in signals.text[:200]  # (the pop-up comes first)
+            assert detect_confirmation(signals)
+        finally:
+            page.close()

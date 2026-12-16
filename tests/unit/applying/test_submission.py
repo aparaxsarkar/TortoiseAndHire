@@ -54,6 +54,13 @@ def test_workdays_submitted_pop_up_and_task_page_are_a_confirmation() -> None:
     )
 
 
+def test_workdays_congratulations_title_is_a_confirmation_though_the_address_stays() -> None:
+    # Marmon (2026-12-15): the address stayed on the careers page; the title and a pop-up said it
+    careers = "https://acme.wd501.myworkdayjobs.com/en-US/Careers?Job_Application_ID=4a32b006"
+    assert detect_confirmation(_page("746 JOBS FOUND", careers, "Congratulations"))
+    assert not detect_confirmation(_page("746 JOBS FOUND", careers, "Acme Careers"))
+
+
 def test_a_workday_application_that_went_through_is_seen_even_on_the_sign_in_page() -> None:
     done = "https://acme.wd3.myworkdayjobs.com/en-US/Site/jobTasks/completed/application"
     assert detect_confirmation(_page("", done))

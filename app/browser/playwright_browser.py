@@ -38,6 +38,16 @@ SUGGEST_SETTLE_MS = 600  # between those reads
 SUGGEST_WAIT_MS = 8_000  # for a place box's suggestions, per query
 TIMEOUT_MS = 8_000
 TEXT_CHARS = 4_000  # how much of the page's text `signals` reads
+# the text of any pop-up first (Workday's "Congratulations! Your application has been
+# successfully submitted" sits in a dialog on top of a page of job listings, far past the first
+# thousand characters), then the start of the page
+_VISIBLE_TEXT = """n => {
+  const dialogs = '[role=dialog], [role=alertdialog], [data-automation-id=popUpDialog], '
+    + '[data-automation-id=candidateHomeTaskModal]';
+  const pop = [...document.querySelectorAll(dialogs)]
+    .map(e => (e.innerText || '').trim()).filter(Boolean).join('\\n');
+  return (pop + '\\n' + (document.body?.innerText ?? '')).slice(0, n);
+}"""
 
 # is the element - and every ancestor - opaque? (Playwright's is_visible() counts opacity 0 as
 # visible; an invisible reCAPTCHA's challenge frame is hidden that way.)
@@ -633,7 +643,7 @@ class PlaywrightFormPage:
     def signals(self) -> PageSignals:
         """The title, the start of the visible text and every frame with whether it is on
         screen - what `app.applying.detect` needs. Only looks; nothing is clicked."""
-        text = self._page.evaluate("n => (document.body?.innerText ?? '').slice(0, n)", TEXT_CHARS)
+        text = self._page.evaluate(_VISIBLE_TEXT, TEXT_CHARS)
         frames = tuple(
             FrameInfo(frame.url, _on_screen(frame))
             for frame in self._page.frames

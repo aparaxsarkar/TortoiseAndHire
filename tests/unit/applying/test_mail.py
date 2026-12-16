@@ -198,3 +198,11 @@ def test_a_receipt_for_a_sibling_job_with_most_of_the_same_words_is_not_this_job
     subject = "Internship - DevOps AI Engineer at Acme: Thank you for applying"
     assert receipt_for(subject, "Internship - DevOps AI Engineer", "Acme")
     assert not receipt_for(subject, "Internship - Software Engineer", "Acme")  # 2 of 3 words
+
+
+def test_a_thank_you_for_your_interest_receipt_names_the_job_and_the_company() -> None:
+    from app.applying.mail import receipt_for
+
+    subject = "Thank you for your interest in the Backend Engineer - AI position at Acme India"
+    assert receipt_for(subject, "Backend Engineer - AI", "Acme", "acme@myworkday.com")
+    assert not receipt_for(subject, "Data Analyst", "Acme", "acme@myworkday.com")
