@@ -40,6 +40,14 @@ def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form()
     assert not detect_confirmation(_page("", "https://boards.example/acme/jobs/1"))
 
 
+def test_a_typeset_apostrophe_reads_as_a_straight_one() -> None:
+    # Ashby's success box (2026-12-16): "We\u2019ve received your application"
+    said = "Success\nThank you for your interest in Acme. We\u2019ve received your application."
+    assert detect_confirmation(_page(said))
+    check = detect(_page("Please verify you\u2019re human"))
+    assert check is not None and check.kind is ChallengeKind.TEXT
+
+
 def test_workdays_submitted_pop_up_and_task_page_are_a_confirmation() -> None:
     # the candidate home page, as Workday drew it after a submit (DTNA, 2026-12-15)
     popup = (

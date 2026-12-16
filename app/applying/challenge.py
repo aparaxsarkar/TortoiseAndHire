@@ -114,14 +114,20 @@ def _frame_kind(frame: FrameInfo) -> ChallengeKind | None:
     return None
 
 
+def plain(text: str) -> str:
+    """Page words as the phrase lists write them: lower case, and a typeset apostrophe as the
+    straight one (Ashby's "We\u2019ve received your application" was not seen, 2026-12-16)."""
+    return text.lower().replace("\u2019", "'")
+
+
 def detect(signals: PageSignals) -> Challenge | None:
     """The human check on this page, if there is one."""
     for frame in signals.frames:
         kind = _frame_kind(frame)
         if kind is not None:
             return Challenge(kind)
-    title = signals.title.lower().strip()
-    text = signals.text.lower()
+    title = plain(signals.title).strip()
+    text = plain(signals.text)
     if any(title.startswith(t) for t in _INTERSTITIAL_TITLES) and (
         "verif" in text or "human" in text or "security" in text or "browser" in text
     ):

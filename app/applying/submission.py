@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import unquote
 
-from app.applying.challenge import PageSignals
+from app.applying.challenge import PageSignals, plain
 
 CLEAN_RUNS_NEEDED = 20
 
@@ -64,8 +64,8 @@ def detect_confirmation(signals: PageSignals) -> bool:
         return True
     if signals.title.strip().lower().startswith("congratulations"):
         return True  # (Workday's own title after a submit: Marmon, 2026-12-15 - its address stays)
-    text = signals.text.lower()
-    return any(phrase in text or phrase in signals.title.lower() for phrase in _CONFIRMS)
+    text, title = plain(signals.text), plain(signals.title)
+    return any(phrase in text or phrase in title for phrase in _CONFIRMS)
 
 
 @dataclass(frozen=True)
