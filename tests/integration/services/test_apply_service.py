@@ -398,7 +398,7 @@ def test_a_form_i_closed_without_submitting_is_skipped_for_good(
     assert service.open_forms(48) == 0  # no longer a form waiting for my Submit
     skip = ReviewRepository(db_session)
     assert job in {row.job_id for row in skip.skipped(
-        now=NOW, half_life_days=30.0, limit=50
+        now=NOW, points_per_day=5.0, limit=50
     )}  # fmt: skip
 
     # a job I did submit keeps its submission: skipping it settles nothing

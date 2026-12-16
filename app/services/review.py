@@ -1,8 +1,8 @@
 """The review queue and daily digest behind the laptop's review page (roadmap 2.7).
 
-Reads the ranked queue - fit x freshness, a posting's weight halving every
-`HALF_LIFE_DAYS` - with everything needed to apply by hand: the resume to use
-(the judge's pick, else the rules'), why, the eligibility notes, the apply link
+Reads the ranked queue - fit minus freshness, five points off a posting's fit
+for every day it is old (`POINTS_PER_DAY`) - with everything needed to apply by hand: the
+resume to use (the judge's pick, else the rules'), why, the eligibility notes, the apply link
 and the drafted answers. Writes only what is mine:
 
 - an answer's text as I edited it, and my approval (`answer_drafts.final_answer`
@@ -43,7 +43,7 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 
 log = get_logger(__name__)
 
-HALF_LIFE_DAYS = queue_order.HALF_LIFE_DAYS  # 30: a month-old posting counts half
+POINTS_PER_DAY = queue_order.POINTS_PER_DAY  # 5: each day old takes five points off
 QUEUE_SIZE = 1_000  # the batch the roadmap asks for; new jobs join it as they rank in
 MAX_ANSWER_CHARS = 20_000
 _ATS_FIRST = ("greenhouse", "lever", "ashby", "workday")  # the employer's own form, then lists
@@ -175,14 +175,14 @@ class ReviewService:
         *,
         session_factory: SessionFactory = session_scope,
         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
-        half_life_days: float = HALF_LIFE_DAYS,
+        points_per_day: float = POINTS_PER_DAY,
         queue_size: int = QUEUE_SIZE,
         use_judge: bool = USE_JUDGE,
     ) -> None:
         self._use_judge = use_judge
         self._session_factory = session_factory
         self._clock = clock
-        self._half_life = half_life_days
+        self._points_per_day = points_per_day
         self._queue_size = queue_size
 
     def _cards(self, repo: ReviewRepository, rows: list[QueueRow], first_rank: int) -> list[Card]:
@@ -205,7 +205,10 @@ class ReviewService:
             limit = max(0, min(per_page, size - offset))
             rows = (
                 repo.queue(
-                    now=self._clock(), half_life_days=self._half_life, limit=limit, offset=offset
+                    now=self._clock(),
+                    points_per_day=self._points_per_day,
+                    limit=limit,
+                    offset=offset,
                 )
                 if limit
                 else []
@@ -220,7 +223,7 @@ class ReviewService:
         with self._session_factory() as session:
             repo = ReviewRepository(session)
             new_rows = repo.queue(
-                now=now, half_life_days=self._half_life, limit=new_limit, seen_since=today
+                now=now, points_per_day=self._points_per_day, limit=new_limit, seen_since=today
             )
             finished, status = repo.last_discovery()
             return Digest(
@@ -238,13 +241,13 @@ class ReviewService:
     def applied(self, *, limit: int = 100) -> list[Card]:
         with self._session_factory() as session:
             repo = ReviewRepository(session)
-            rows = repo.applied(now=self._clock(), half_life_days=self._half_life, limit=limit)
+            rows = repo.applied(now=self._clock(), points_per_day=self._points_per_day, limit=limit)
             return self._cards(repo, rows, 0)
 
     def skipped(self, *, limit: int = 100) -> list[Card]:
         with self._session_factory() as session:
             repo = ReviewRepository(session)
-            rows = repo.skipped(now=self._clock(), half_life_days=self._half_life, limit=limit)
+            rows = repo.skipped(now=self._clock(), points_per_day=self._points_per_day, limit=limit)
             return self._cards(repo, rows, 0)
 
     # --- my decisions ----------------------------------------------------------

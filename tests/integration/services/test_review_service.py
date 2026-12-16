@@ -117,9 +117,9 @@ def _ids(cards: list[Any]) -> list[uuid.UUID]:
 def test_the_queue_ranks_fit_by_freshness_and_leaves_out_what_is_done(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
-    fresh = _job(db_session, fit=60, age_days=1)  # 60 x 0.98
-    old = _job(db_session, fit=90, age_days=60)  # 90 x 0.25
-    mid = _job(db_session, fit=80, age_days=10)  # 80 x 0.79
+    fresh = _job(db_session, fit=60, age_days=1)  # 60 - 5
+    old = _job(db_session, fit=90, age_days=60)  # 90 - 300
+    mid = _job(db_session, fit=80, age_days=10)  # 80 - 50
     closed = _job(db_session, fit=99, age_days=0, job_status="closed")
     blocked = _job(db_session, fit=99, age_days=0, status="blocked")
     applied = _job(db_session, fit=99, age_days=0)
@@ -130,7 +130,7 @@ def test_the_queue_ranks_fit_by_freshness_and_leaves_out_what_is_done(
 
     cards, _ = service.queue(per_page=10_000)
     mine = [i for i in _ids(cards) if i in {fresh, old, mid, closed, blocked, applied, skipped}]
-    assert mine == [mid, fresh, old]
+    assert mine == [fresh, mid, old]
     assert [c.rank for c in cards][:3] == [1, 2, 3]
     skip = db_session.get(QueueSkip, skipped)
     assert skip is not None and skip.reason == "not for me"
@@ -141,6 +141,22 @@ def test_the_queue_ranks_fit_by_freshness_and_leaves_out_what_is_done(
     service.mark_applied(applied, applied=False)
     cards, _ = service.queue(per_page=10_000)
     assert {applied, skipped} <= set(_ids(cards))
+
+
+def test_every_day_a_posting_is_old_takes_five_points_off_its_fit(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    """Said 2026-12-15: being on the first pages of a posting's candidates is what counts, so a
+    worse fit for a posting made today beats a better fit for one made three days ago."""
+    today_72 = _job(db_session, fit=72, age_days=0)  # 72
+    day3_85 = _job(db_session, fit=85, age_days=3)  # 70
+    day2_85 = _job(db_session, fit=85, age_days=2)  # 75
+    day1_100 = _job(db_session, fit=100, age_days=1)  # 95
+    today_90 = _job(db_session, fit=90, age_days=0)  # 90
+    service = _service(session_factory, queue_size=100_000)
+    cards, _ = service.queue(per_page=10_000)
+    ids = {today_72, day3_85, day2_85, day1_100, today_90}
+    assert [i for i in _ids(cards) if i in ids] == [day1_100, today_90, day2_85, today_72, day3_85]
 
 
 def test_pages_and_the_queue_limit(db_session: Session, session_factory: SessionFactory) -> None:

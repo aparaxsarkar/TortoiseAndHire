@@ -1,9 +1,9 @@
 """What the review page reads and writes (roadmap 2.7). Persistence only - the
-ranking's half-life and what counts as "today" come from the service.
+ranking's points a day and what counts as "today" come from the service.
 
 The queue is every packet that may still be applied to (`ready` / `review`),
 whose job isn't closed, that I haven't applied to or skipped, ranked by
-fit x freshness: `fit_score * 0.5 ^ (age_days / half_life)`, where the age runs
+fit minus freshness: `fit_score - points_per_day * age_days`, where the age runs
 from the posting date (else when it was first seen). Ties break on the job id
 so pages never overlap.
 """
@@ -102,15 +102,15 @@ def _posted() -> ColumnElement[dt.datetime]:
     return posted()
 
 
-def _rank(now: dt.datetime, half_life_days: float) -> ColumnElement[float]:
-    return rank(now, half_life_days)
+def _rank(now: dt.datetime, points_per_day: float) -> ColumnElement[float]:
+    return rank(now, points_per_day)
 
 
 class ReviewRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def _columns(self, now: dt.datetime, half_life_days: float) -> tuple[Any, ...]:
+    def _columns(self, now: dt.datetime, points_per_day: float) -> tuple[Any, ...]:
         return (
             Job.id,
             Company.name,
@@ -128,14 +128,14 @@ class ReviewRepository:
             ApplicationPacket.eligibility,
             ApplicationPacket.reasons,
             ApplicationPacket.status,
-            _rank(now, half_life_days),
+            _rank(now, points_per_day),
             Application.applied_at,
             QueueSkip.skipped_at,
         )
 
-    def _base(self, now: dt.datetime, half_life_days: float) -> Any:
+    def _base(self, now: dt.datetime, points_per_day: float) -> Any:
         return (
-            select(*self._columns(now, half_life_days))
+            select(*self._columns(now, points_per_day))
             .join(Job, Job.id == ApplicationPacket.job_id)
             .join(Company, Company.id == Job.company_id)
             .outerjoin(Application, Application.job_id == Job.id)
@@ -155,16 +155,16 @@ class ReviewRepository:
         self,
         *,
         now: dt.datetime,
-        half_life_days: float,
+        points_per_day: float,
         limit: int,
         offset: int = 0,
         seen_since: dt.datetime | None = None,
     ) -> list[QueueRow]:
         """The queue, best first; `seen_since` keeps only jobs first seen since then."""
-        stmt = self._base(now, half_life_days).where(self._open())
+        stmt = self._base(now, points_per_day).where(self._open())
         if seen_since is not None:
             stmt = stmt.where(Job.first_seen_at >= seen_since)
-        rank = _rank(now, half_life_days)
+        rank = _rank(now, points_per_day)
         rows = self.session.execute(
             stmt.order_by(rank.desc(), Job.id).limit(limit).offset(offset)
         ).all()
@@ -183,19 +183,19 @@ class ReviewRepository:
             stmt = stmt.where(Job.first_seen_at >= seen_since)
         return int(self.session.scalar(stmt) or 0)
 
-    def applied(self, *, now: dt.datetime, half_life_days: float, limit: int) -> list[QueueRow]:
+    def applied(self, *, now: dt.datetime, points_per_day: float, limit: int) -> list[QueueRow]:
         """Jobs I marked applied, most recent first."""
         rows = self.session.execute(
-            self._base(now, half_life_days)
+            self._base(now, points_per_day)
             .where(Application.applied.is_(True))
             .order_by(Application.applied_at.desc().nulls_last(), Job.id)
             .limit(limit)
         ).all()
         return [QueueRow(*row) for row in rows]
 
-    def skipped(self, *, now: dt.datetime, half_life_days: float, limit: int) -> list[QueueRow]:
+    def skipped(self, *, now: dt.datetime, points_per_day: float, limit: int) -> list[QueueRow]:
         rows = self.session.execute(
-            self._base(now, half_life_days)
+            self._base(now, points_per_day)
             .where(QueueSkip.job_id.is_not(None))
             .order_by(QueueSkip.skipped_at.desc(), Job.id)
             .limit(limit)
