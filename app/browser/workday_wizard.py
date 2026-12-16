@@ -629,9 +629,10 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     # -- entries (work history, schools) ---------------------------------------------------
 
     def has_section(self, section: str) -> bool:
-        title = ENTRY_TITLES.get(section, "")
+        titles = list(ENTRY_TITLES.get(section, ()))
         found = self._page.evaluate(
-            "t => [...document.querySelectorAll('h4')].some(e => e.innerText.trim() === t)", title
+            "ts => [...document.querySelectorAll('h4')].some(e => ts.includes(e.innerText.trim()))",
+            titles,
         )
         return bool(found)
 
@@ -647,10 +648,11 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         """Press the "Add" under the section's heading ("Add Another" once there is a panel):
         the first add button after the heading in the page."""
         before = self.entry_count(section)
-        title = ENTRY_TITLES.get(section, "")
+        titles = list(ENTRY_TITLES.get(section, ()))
         marked = self._page.evaluate(
-            """t => {
-              const h = [...document.querySelectorAll('h4')].find(e => e.innerText.trim() === t);
+            """ts => {
+              const h = [...document.querySelectorAll('h4')]
+                .find(e => ts.includes(e.innerText.trim()));
               const b = h && [...document.querySelectorAll('[data-automation-id=add-button]')]
                 .find(x => h.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
               if (!b) return false;
@@ -658,7 +660,7 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                 .forEach(e => e.removeAttribute('data-wd-add'));
               b.setAttribute('data-wd-add', '1'); return true;
             }""",
-            title,
+            titles,
         )
         if not marked:
             return before

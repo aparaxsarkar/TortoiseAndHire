@@ -163,11 +163,12 @@ def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | No
     return None
 
 
-# the entry sections of My Experience: the panel id prefix -> the heading its Add button sits under
-ENTRY_TITLES = {
-    "workExperience": "Work Experience",
-    "education": "Education",
-    "webAddress": "Websites",
+# the entry sections of My Experience: the panel id prefix -> the headings its Add button can sit
+# under (employers word the same section differently: "Websites", "Portfolio / Website")
+ENTRY_TITLES: dict[str, tuple[str, ...]] = {
+    "workExperience": ("Work Experience",),
+    "education": ("Education",),
+    "webAddress": ("Websites", "Portfolio / Website"),
 }
 
 

@@ -90,3 +90,20 @@ def test_a_second_add_makes_a_second_panel_with_its_own_fields(
             assert tab.read(titles[1]) == "Second" and tab.read(titles[0]) == ""
         finally:
             tab.close()
+
+
+def test_the_websites_section_is_found_under_the_other_heading_some_employers_use(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = browser.workday_wizard()
+        try:
+            tab._page.goto(server.url("workday_experience.html"))
+            tab._page.evaluate(
+                "[...document.querySelectorAll('h4')].find(e => e.innerText === 'Websites')"
+                ".innerText = 'Portfolio / Website'"
+            )
+            assert tab.has_section("webAddress")
+            assert tab.add_entry("webAddress") == 1
+        finally:
+            tab.close()
