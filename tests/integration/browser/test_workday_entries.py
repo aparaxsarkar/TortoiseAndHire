@@ -107,3 +107,37 @@ def test_the_websites_section_is_found_under_the_other_heading_some_employers_us
             assert tab.add_entry("webAddress") == 1
         finally:
             tab.close()
+
+
+def test_duplicate_skill_chips_and_website_panels_are_taken_away_when_the_page_complains(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    pill = (
+        '<div data-automation-id="selectedItem">{n}<div data-automation-id="DELETE_charm" '
+        'onclick="this.parentElement.remove()">x</div></div>'
+    )
+    panel = (
+        '<div><h5>Websites {i}</h5><button onclick="this.parentElement.parentElement.remove()">'
+        "Delete</button></div>"
+    )
+    with PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        tab = browser.workday_wizard()
+        try:
+            tab._page.set_content(
+                "<div>"
+                + "".join(pill.format(n=n) for n in ("SQL", "Flask", "SQL", "Flask", "Docker"))
+                + "</div>"
+                + "".join(f"<section>{panel.format(i=i)}</section>" for i in (1, 2))
+            )
+            assert not tab.clear_duplicates(["Please enter a first name"])  # (not a duplicate)
+            assert tab.clear_duplicates(
+                ["You cannot enter duplicate skills.", "You can't add duplicate website URLs."]
+            )
+            chips = tab._page.evaluate(
+                "[...document.querySelectorAll('[data-automation-id=selectedItem]')]"
+                ".map(e => e.innerText.trim()[0])"
+            )
+            assert chips == ["S", "F", "D"]  # one of each stays
+            assert tab._page.locator("h5").count() == 0  # the website panels are gone
+        finally:
+            tab.close()

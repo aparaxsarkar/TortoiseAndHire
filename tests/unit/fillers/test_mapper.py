@@ -1846,3 +1846,58 @@ def test_a_required_i_understand_notice_with_yes_no_is_agreed_but_a_claim_about_
     assert decide(_q(claim, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx()).outcome is (
         Outcome.REVIEW
     )
+
+
+def test_a_professional_license_is_no_and_a_past_contractors_assignment_date_is_blank() -> None:
+    for ask in (
+        "Do you currently hold an active life/health insurance license (including annuities)?",
+        "Do you currently hold an active FINRA securities license, real estate related license?",
+    ):
+        got = decide(_q(ask, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
+        assert got.outcome is Outcome.FILL and got.values == ("No",)
+    date = _q("Please enter your assignment start date:", required=False)
+    assert decide(date, _ctx()).outcome is Outcome.BLANK
+    # a driver's license is not a professional one: this rule leaves it alone
+    driver = _q("Do you hold a valid driver's license?", Kind.ELIGIBILITY, options=("Yes", "No"))
+    assert decide(driver, _ctx()).values != ("No",) or decide(driver, _ctx()).source != (
+        "constant:no-professional-license"
+    )
+
+
+def test_reasons_for_leaving_come_from_the_roles_that_ended() -> None:
+    ask = _q("Please provide reasons for leaving previous employers. If none, state N/A.")
+    ended = [
+        {"company": "Initech", "title": "Software Intern", "current": False},
+        {"company": "Hooli", "title": "Research Intern", "current": False},
+        {"company": "Umbrella", "title": "Lecturer", "current": True},
+    ]
+    got = decide(ask, _ctx(experience=ended))
+    assert got.outcome is Outcome.FILL and "internships" in got.value
+    mixed = [{"company": "Initech", "title": "Engineer", "current": False}]
+    assert decide(ask, _ctx(experience=mixed)).outcome is not Outcome.FILL  # not guessed
+    assert decide(ask, _ctx(experience=[])).values == ("N/A",)
+
+
+def test_contact_preferences_any_time_by_email_at_my_email() -> None:
+    work = _q("What type of work are you looking for?", options=("Full-Time", "Part-Time"))
+    got = decide(work, _ctx())  # (the made-up job is an internship)
+    assert got.outcome is Outcome.FILL and got.values == ("Full-Time", "Part-Time")
+    job = _ctx()
+    job = FillContext(job.profile, "Acme", "Software Engineer", job.resume_path, {})
+    assert decide(work, job).values == ("Full-Time",)
+    time_q = _q(
+        "What is the best time to contact you?",
+        options=("Morning 9a-12pm CST", "Afternoon 1pm-5pm CST", "Anytime 9a-5pm CST"),
+    )
+    assert decide(time_q, _ctx()).values == ("Anytime 9a-5pm CST",)
+    how = _q("Do you prefer to be contacted by phone or email?", options=("Phone", "Email"))
+    assert decide(how, _ctx()).values == ("Email",)
+    where = _q("Please provide the preferred contact phone number or email.")
+    got = decide(where, _ctx())
+    assert got.outcome is Outcome.FILL and got.values == (_ctx().profile.personal.email,)
+
+
+def test_being_considered_for_other_similar_positions_is_yes() -> None:
+    ask = "Are you interested in being considered for other similar positions open at Acme?"
+    got = decide(_q(ask, options=("Yes", "No")), _ctx())
+    assert got.outcome is Outcome.FILL and got.values == ("Yes",)

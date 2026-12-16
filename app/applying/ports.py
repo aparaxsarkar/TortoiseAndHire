@@ -168,6 +168,11 @@ class WorkdayWizard(WorkdaySession, Protocol):
     def errors(self) -> list[str]:
         """The page's own complaints about this step (what is missing), the words only."""
 
+    def clear_duplicates(self, errors: list[str]) -> bool:
+        """The page says something is there twice ("You can't add duplicate website URLs",
+        "You cannot enter duplicate skills"): the account already holds it from an earlier
+        application. Take the extra panels / chips away; True when anything was removed."""
+
     def next(self) -> bool:
         """Press "Save and Continue"; True when the page moved to another step."""
 

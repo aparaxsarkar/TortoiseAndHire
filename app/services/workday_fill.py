@@ -532,6 +532,8 @@ class WorkdayFillService:
                 out.stopped = f"{result.name}: " + "; ".join(result.problems[:4])
                 return out
             moved = wizard.next()
+            if not moved and wizard.clear_duplicates(wizard.errors()):
+                moved = wizard.next()  # (the account held them already: said by the page)
             for _ in range(FOLLOW_PASSES):
                 if moved:
                     break

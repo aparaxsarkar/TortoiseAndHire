@@ -348,12 +348,17 @@ def choose_school(options: Sequence[str], wanted: Iterable[str]) -> str | None:
     return None
 
 
-_DEGREE_FILLER = {"of", "in", "the", "degree", "and", "or", "a", "an"}
+_DEGREE_FILLER = {"of", "in", "the", "degree", "and", "or", "a", "an", "equivalent"}
+
+
+def _compact(text: str) -> str:
+    return norm(text).replace(" ", "")
 
 
 def _degree_words(text: str) -> set[str]:
     """The words that say which degree it is, plurals folded ("Masters" and "Master" the same)."""
-    words = [w for w in norm(text).split() if w not in _DEGREE_FILLER]
+    # (a lone letter is the "s" of "Master's" or a dotted code's letters: "B.S.")
+    words = [w for w in norm(text).split() if w not in _DEGREE_FILLER and len(w) > 1]
     return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in words}
 
 
@@ -363,10 +368,16 @@ def choose_degree(options: Sequence[str], wanted: Iterable[str]) -> str | None:
     never "Masters of Technology"), when exactly one does; last, one that has a bare level word
     ("Masters") when exactly one option does. Never the first of several: that is a wrong degree."""
     wordings = [w for w in wanted if norm(w)]
-    for want in map(norm, wordings):
+    for want in (_compact(w) for w in wordings):  # ("B.S." and "BS" are one code)
         for option in options:
-            if norm(option) == want:
+            if _compact(option) == want:
                 return option
+    for wording in wordings:  # "Master's Degree" is "Masters Degree or Equivalent", not "Masters
+        need = _degree_words(wording)  # of Business Administration or Equivalent"
+        if need:
+            hits = [o for o in options if _degree_words(o) == need]
+            if len(hits) == 1:
+                return hits[0]
     for wording in wordings:
         need = _degree_words(wording)
         if len(need) < 2:

@@ -1077,6 +1077,96 @@ def _available_throughout(q: Question, c: FillContext, label: str) -> Decision |
 
 
 @rule(
+    r"(interested in|open to|willing to) (being )?(considered|consider(ation)?)[^?]{0,30}"
+    r"\bother\b[^?]{0,30}(positions?|roles?|jobs?|opportunit)"
+    r"|considered for other (similar )?(positions?|roles?|jobs?|opportunit)"
+)
+def _other_positions(q: Question, c: FillContext, label: str) -> Decision | None:
+    # more chances, not fewer: yes (the same spirit as the talent-community asks)
+    return _yn(q, "constant:other-positions", True)
+
+
+@rule(
+    r"what type of work are you looking for"
+    r"|type of (work|employment) (are you|you are) (looking|seeking)"
+)
+def _type_of_work(q: Question, c: FillContext, label: str) -> Decision | None:
+    # Full-Time and/or Part-Time boxes: an internship is both (a summer full-time one, or part
+    # time beside classes); any other role is full-time (said 2026-12: OPT full-time, CPT part)
+    full = [o for o in q.options if re.search(r"full[- ]?time", o, re.I)]
+    part = [o for o in q.options if re.search(r"part[- ]?time", o, re.I)]
+    wanted = [*full, *part] if c.internship else full
+    return _fill(q, "rule:type-of-work", *wanted) if wanted else None
+
+
+@rule(
+    r"best time (to|for us to) (contact|reach|call)|(preferred|good) time to (contact|reach|call)"
+)
+def _best_time_to_contact(q: Question, c: FillContext, label: str) -> Decision | None:
+    # any time works for me: the box that says so, else every box
+    anytime = [o for o in q.options if re.search(r"any ?time", o, re.I)]
+    wanted = anytime or list(q.options)
+    return _fill(q, "rule:contact-any-time", *wanted) if wanted else None
+
+
+@rule(
+    r"prefer(red)?\b[^?]{0,40}\bcontacted by (phone|email|e-mail)"
+    r"|(phone|email) or (phone|email)[^?]{0,30}\bprefer|preferred (method|way|means) of contact"
+)
+def _contact_by(q: Question, c: FillContext, label: str) -> Decision | None:
+    return _pick_re(q, "rule:contact-by-email", r"e-?mail") if q.options else None
+
+
+@rule(r"preferred contact (phone|number|email|information|details)|contact phone number or email")
+def _contact_detail(q: Question, c: FillContext, label: str) -> Decision | None:
+    # the form asks for how to reach me, having asked which way: my email
+    return _fill(q, "profile:personal.email", c.profile.personal.email)
+
+
+@rule(r"assignment start date|start date (of|for) (your )?(contract|assignment|temporary)")
+def _contract_assignment_date(q: Question, c: FillContext, label: str) -> Decision | None:
+    # the date of a past contract or temporary assignment with this employer (PNC: "If yes,
+    # please enter your assignment start date"); I have none, and a start date of mine is wrong
+    return _nothing(q, "only for a past contractor")
+
+
+_PROFESSIONAL_LICENSE = (
+    r"insurance|annuit|finra|securities|real estate|broker|notary|\bcpa\b|series \d+|mortgage"
+    r"|nmls|financial (advisor|planner)|nursing|medical|\bbar (admission|license)"
+)
+
+
+@rule(
+    r"\b(hold|have|possess|maintain)\b[^?]{0,40}\b(active|current|valid)\b[^?]{0,80}"
+    r"\b(license|licence)s?\b"
+    r"|\b(active|current|valid)\b[^?]{0,60}\b(license|licence)s?\b"
+)
+def _professional_license(q: Question, c: FillContext, label: str) -> Decision | None:
+    # a professional license (insurance, FINRA, real estate...): none on my resume, so no. A
+    # driver's license or any other kind is not decided here.
+    if not re.search(_PROFESSIONAL_LICENSE, label):
+        return _delegate(_professional_license, q, c, label)
+    return _yn(q, "constant:no-professional-license", False)
+
+
+@rule(r"reasons? for leaving (your |any )?(previous|prior|past|former|earlier) (employers?|jobs?)")
+def _reasons_for_leaving(q: Question, c: FillContext, label: str) -> Decision | None:
+    # said by the job history itself: the roles that ended. All internships: each ended on its
+    # date. Anything else is not mine to explain by guess.
+    ended = [e for e in c.profile.experience if not e.current]
+    if not ended:
+        return _fill(q, "profile:experience", "N/A")
+    if all("intern" in e.title.lower() for e in ended):
+        return _fill(
+            q,
+            "profile:experience",
+            "All of my previous roles were internships with fixed end dates, and each one ended "
+            "when the internship was over.",
+        )
+    return None
+
+
+@rule(
     r"start date|when (can|could|would) you (start|begin|join)|available to start|earliest"
     r"|notice period|start working|date available|when are you available|availability"
 )

@@ -91,6 +91,9 @@ class _Tab:
     def errors(self) -> list[str]:
         return []
 
+    def clear_duplicates(self, errors: list[str]) -> bool:
+        return False
+
     def next(self) -> bool:
         self.pressed += 1
         self.name = "My Experience"
@@ -529,3 +532,51 @@ def test_a_degree_is_the_option_with_its_key_words_never_the_first_of_several() 
     two = ("Masters of Technology (Masters)", "Masters of Business Administration (Masters)")
     assert choose_degree(two, ms) is None
     assert choose_degree(("BA", "BS", "MA", "MS"), ms) == "MS"  # (a short code is an equal one)
+
+
+def test_a_degree_matches_across_possessives_dotted_codes_and_an_or_equivalent_tail() -> None:
+    from app.fillers.options import choose_degree
+
+    ms = ("Master of Science", "Master's Degree", "M.S.", "MS")
+    bt = ("Bachelor of Technology", "B.Tech", "Bachelor of Science", "Bachelor's Degree", "BS")
+    levels = (
+        "Associates Degree or Equivalent", "Bachelors Degree or Equivalent",
+        "Bachelors Degree with Honours or Equivalent", "Masters Degree or Equivalent",
+        "Masters of Business Administration or Equivalent",
+    )  # fmt: skip
+    assert choose_degree(levels, ms) == "Masters Degree or Equivalent"  # (not the MBA)
+    assert choose_degree(levels, bt) == "Bachelors Degree or Equivalent"  # (not "with Honours")
+    codes = ("EdD", "B.S.", "B.A.", "MBA", "M.S.", "M.A.", "M.S.B.A.")
+    assert choose_degree(codes, bt) == "B.S." and choose_degree(codes, ms) == "M.S."
+
+
+def test_a_step_the_page_refuses_over_a_duplicate_is_cleared_and_pressed_again() -> None:
+    """The account already held the links / skills from an earlier application (PNC): the page
+    says "duplicate", the extra panels and chips go, and Save and Continue is pressed again."""
+    from app.services.workday_fill import WorkdayFillService
+
+    class Wizard(_Tab):
+        steps = ["My Information", "Review"]
+
+        def __init__(self) -> None:
+            super().__init__([_wd("city", "City")])
+            self.cleared: list[str] = []
+
+        def errors(self) -> list[str]:
+            return ["Error-URL You can't add duplicate website URLs."]
+
+        def clear_duplicates(self, errors: list[str]) -> bool:
+            self.cleared.extend(errors)
+            return True
+
+        def next(self) -> bool:
+            self.pressed += 1
+            if self.pressed == 2:
+                self.name = "Review"
+            return self.pressed == 2
+
+    tab = Wizard()
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    out = service.run(tab, _ctx())  # type: ignore[arg-type]
+    assert out.stopped is None and out.status.value == "filled"
+    assert tab.pressed == 2 and tab.cleared == ["Error-URL You can't add duplicate website URLs."]

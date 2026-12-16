@@ -170,6 +170,31 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
   }))"""
 
 
+# a chip that is a second copy of one in the same list: its "x" is pressed (the name, or null)
+_DROP_DUPLICATE_CHIP = """() => {
+  const seen = new Set();
+  for (const e of document.querySelectorAll('[data-automation-id=selectedItem]')) {
+    const where = e.parentElement ? (e.parentElement.id || e.parentElement.className) : '';
+    const key = where + '|' + e.innerText.trim().toLowerCase();
+    const x = e.querySelector('[data-automation-id=DELETE_charm]');
+    if (seen.has(key) && x) { x.click(); return key; }
+    seen.add(key);
+  }
+  return null;
+}"""
+# the last "Websites N" panel's Delete button (true when one was pressed)
+_DROP_WEBSITE_PANEL = """() => {
+  const heads = [...document.querySelectorAll('h5')]
+    .filter(e => /^Websites \\d+$/.test(e.innerText.trim()));
+  const last = heads[heads.length - 1];
+  const button = last && [...last.parentElement.querySelectorAll('button')]
+    .find(b => /Delete/.test(b.innerText));
+  if (!button) return false;
+  button.click();
+  return true;
+}"""
+
+
 class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     # -- looking -------------------------------------------------------------------------
 
@@ -225,9 +250,14 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     def add_skills(self, item: WdField, names: list[str], limit: int) -> list[str]:
         added: list[str] = []
         box = self._control(item)
+        held = {s.strip().lower() for s in self.read(item).split("\n")}  # (saved on the account)
         for name in names:
             if len(added) >= limit:
                 break
+            if name.lower().strip() in held or any(
+                h.startswith(name.lower().strip() + " (") for h in held
+            ):
+                continue  # already there: adding it again is the page's "duplicate skills" error
             self._close_lists()
             before = self._selected(item)
             box.evaluate("el => el.scrollIntoView({block: 'center'})")
@@ -255,6 +285,24 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             box.fill("")
             self._close_lists()
         return added
+
+    def clear_duplicates(self, errors: list[str]) -> bool:
+        said = " ".join(errors).lower()
+        done = False
+        if "duplicate skill" in said:
+            for _ in range(60):  # (a chip at a time: the list is drawn again after each)
+                name = self._page.evaluate(_DROP_DUPLICATE_CHIP)
+                if not name:
+                    break
+                done = True
+                time.sleep(0.7)
+        if "duplicate website" in said:
+            for _ in range(10):  # (the account already holds these links: the panels go)
+                if not self._page.evaluate(_DROP_WEBSITE_PANEL):
+                    break
+                done = True
+                time.sleep(1.2)
+        return done
 
     def search_options(self, item: WdField) -> tuple[str, ...]:
         """Every option of a search list, found by scrolling it a page at a time (it draws a
