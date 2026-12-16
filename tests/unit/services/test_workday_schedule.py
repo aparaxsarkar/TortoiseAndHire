@@ -169,3 +169,14 @@ def test_the_run_stops_when_its_wall_clock_budget_is_spent() -> None:
 def test_a_limit_of_zero_does_nothing() -> None:
     svc, tabs, _ = _service()
     assert svc.run(0).tried == 0 and tabs == []
+
+
+def test_the_fill_services_own_status_enum_counts_as_filled_too() -> None:
+    """The real fill service's run carries the database's AttemptStatus, not the applying
+    package's: it is the word that counts (a filled form was reported as stopped, 2026-12-16)."""
+    from app.models.enums import AttemptStatus as DbStatus
+
+    filler = _Filler({str(JOBS[0]): _Run(DbStatus.FILLED)})  # type: ignore[arg-type]
+    svc, _, _ = _service(filler=filler)
+    out = svc.run(1)
+    assert (out.filled, out.stopped) == (1, 0)

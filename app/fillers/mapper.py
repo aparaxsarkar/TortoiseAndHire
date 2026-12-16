@@ -430,6 +430,11 @@ def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
         home = {norm(x) for x in [wa.citizenship or ""] if x}
         others = [x for x in wa.other_countries if norm(x) not in home]
         return _yn(q, "profile:work_authorization.other_countries", bool(others))
+    if re.search(r"under the age of 18|\bminor\b|under 18", label):
+        # a work permit for a minor: I am an adult, so it does not apply
+        return _pick_re(q, "constant:adult", r"^(n a|not applicable)\b") or _yn(
+            q, "constant:adult", False
+        )
     if (note := _status_note(q, c, label)) is not None:
         return note
     if (status := _visa_status_option(q, c)) is not None:
@@ -916,6 +921,12 @@ def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|\bcommute\b|(come|work) (in|into|from) (the|our|one of our|either) .*office"
 )
 def _onsite(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(
+        r"\b(require|need)\b[^?]{0,30}\b(travel|relocation)\b[^?]{0,15}\b(assistance|support|reimburse)",
+        label,
+    ):
+        # "would you require travel assistance to attend the interview?": I would not
+        return _yn(q, "constant:no-travel-assistance", False)
     ok = c.profile.logistics.onsite_ok
     if ok is None or not q.options and "?" not in q.label:
         return None
@@ -1076,6 +1087,55 @@ def _available_throughout(q: Question, c: FillContext, label: str) -> Decision |
     return _yn(q, "constant:availability", True) if q.options or "?" in q.label else None
 
 
+_EASTERN = {
+    "nj", "ny", "ct", "ma", "pa", "ri", "vt", "nh", "me", "de", "md", "dc", "va", "wv", "oh",
+    "ga", "fl", "nc", "sc",
+}  # fmt: skip
+
+
+@rule(r"\btime ?zone\b")
+def _time_zone(q: Question, c: FillContext, label: str) -> Decision | None:
+    # where I live (the profile's state); only the Eastern states are known here - another
+    # state is left for review, never guessed
+    state = c.profile.personal.address.state
+    named = [state] if isinstance(state, str) else list(state or [])
+    if any(norm(s) in _EASTERN for s in named) or any(
+        re.search(r"new jersey|new york|connecticut|massachusetts|pennsylvania", norm(s))
+        for s in named
+    ):
+        return _pick_re(q, "profile:personal.address.state", r"^eastern")
+    return None
+
+
+@rule(r"begin full[- ]?time (employment|work)[^?]{0,40}(end of|by the end)[^?]{0,20}academic year")
+def _full_time_by_year_end(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "If you are currently a student, can you begin full time by the end of this academic year?
+    # (applying to an internship: N/A-Intern)": the internship's own answer, else yes
+    if c.internship:
+        got = _pick_re(q, "rule:internship", r"\bn a\b[^?]{0,6}intern|^intern")
+        if got is not None:
+            return got
+    return _yn(q, "constant:begin-full-time", True)
+
+
+@rule(
+    r"(spouse|domestic partner|dependent|child|sibling)[^?]{0,60}\b(current|employee|principal|"
+    r"shareholder|partner)\b[^?]{0,40}\b(auditor|accounting firm)\b"
+    r"|\bparticipate[d]? in any manner in an? (external|internal)[^?]{0,20}audit"
+    r"|employed (with|by) the federal government|federal housing finance"
+    r"|(start|maintain)[^?]{0,10}(any )?(outside )?employment[^?]{0,80}(does business with|"
+    r"housing industry|conflict)"
+    r"|actively use an? (real estate|broker|insurance|securities)[^?]{0,20}license"
+    r"|(trade secrets|proprietary information)[^?]{0,80}"
+    r"(obtained|from) [^?]{0,40}(another|previous|prior)"
+    r"|(current or former|former or current) employee of [^?]{0,60}(auditor|accounting firm)"
+)
+def _conflicts(q: Question, c: FillContext, label: str) -> Decision | None:
+    # conflict-of-interest and disclosure questions (an employer's auditor, federal service,
+    # outside business, a licence, another employer's secrets): none of them applies to me
+    return _yn(q, "constant:no-conflict", False)
+
+
 @rule(
     r"(interested in|open to|willing to) (being )?(considered|consider(ation)?)[^?]{0,30}"
     r"\bother\b[^?]{0,30}(positions?|roles?|jobs?|opportunit)"
@@ -1140,6 +1200,7 @@ _PROFESSIONAL_LICENSE = (
     r"\b(hold|have|possess|maintain)\b[^?]{0,40}\b(active|current|valid)\b[^?]{0,80}"
     r"\b(license|licence)s?\b"
     r"|\b(active|current|valid)\b[^?]{0,60}\b(license|licence)s?\b"
+    r"|\bnmls\b|national mortgage licensing"
 )
 def _professional_license(q: Question, c: FillContext, label: str) -> Decision | None:
     # a professional license (insurance, FINRA, real estate...): none on my resume, so no. A
@@ -1805,7 +1866,7 @@ def _pronunciation(q: Question, c: FillContext, label: str) -> Decision | None:
     return None
 
 
-@rule(r"pronouns")
+@rule(r"pronouns?\b")
 def _pronouns(q: Question, c: FillContext, label: str) -> Decision | None:
     said = c.profile.personal.pronouns or c.profile.eeo.pronouns
     return _pick(q, "profile:personal.pronouns", [said] if said else [])

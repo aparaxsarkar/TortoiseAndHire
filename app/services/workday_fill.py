@@ -130,6 +130,16 @@ def _question(item: WdField, options: tuple[str, ...]):  # type: ignore[no-untyp
     return question_from_stored({**stored, "kind": kind})
 
 
+def _page_date(value: str) -> str:
+    """A date as the page shows it: "2027-05-24" is "05/24/2027", "2027-05" is "05/2027". A date
+    already written with slashes is left as it is."""
+    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*", value):
+        return f"{int(m.group(2)):02d}/{int(m.group(3)):02d}/{m.group(1)}"
+    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})\s*", value):
+        return f"{int(m.group(2)):02d}/{m.group(1)}"
+    return value
+
+
 def _drawn(wizard: WorkdayWizard, sleep: Callable[[float], None], wait: float) -> list[WdField]:
     """The step's questions once the page has finished drawing them: some are there, and the
     same ones are there a second later (the frame comes first, the form fills in after)."""
@@ -409,6 +419,8 @@ def fill_step(
                 problems.append(f"required and nothing to put: {item.label[:60]}")
             continue
         value = "true" if item.control == "checkbox" else d.value  # (a fill of a tick is a tick)
+        if item.control == "date":
+            value = _page_date(value)  # (the profile keeps "2027-05-24"; the page reads 05/24/2027)
         plan = PlanField(
             item.key,
             item.label[:90],
@@ -521,6 +533,11 @@ class WorkdayFillService:
                     if all(a.verified for a in out.audits)
                     else (AttemptStatus.NEEDS_REVIEW)
                 )
+                return out
+            if "assessment" in name.lower():
+                # a test the employer requires before the form goes on (Tyson: "You must complete
+                # the assessment test"): mine to take, never the pipeline's
+                out.stopped = f"{name}: a required assessment test - mine to take"
                 return out
             if _base(name) not in KNOWN_STEPS:
                 out.stopped = f"step not built yet: {name or 'unknown'}"

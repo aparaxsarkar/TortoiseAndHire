@@ -580,3 +580,35 @@ def test_a_step_the_page_refuses_over_a_duplicate_is_cleared_and_pressed_again()
     out = service.run(tab, _ctx())  # type: ignore[arg-type]
     assert out.stopped is None and out.status.value == "filled"
     assert tab.pressed == 2 and tab.cleared == ["Error-URL You can't add duplicate website URLs."]
+
+
+def test_a_date_kept_as_iso_is_typed_in_the_boxes_the_page_has() -> None:
+    from app.browser.workday_wizard import _date_digits
+
+    assert _date_digits("2027-05-24", 3) == "05242027"
+    assert _date_digits("2027-05", 3) == "05012027"
+    assert _date_digits("2027-05-24", 2) == "052027"
+    assert _date_digits("2027-05-24", 1) == "2027"
+    assert _date_digits("05/24/2027", 3) == "05242027"  # (already as the page writes it)
+
+
+def test_a_profile_date_is_written_and_verified_as_the_page_shows_it() -> None:
+    from app.services.workday_fill import _page_date
+
+    assert _page_date("2027-05-24") == "05/24/2027"
+    assert _page_date("2027-5") == "05/2027"
+    assert _page_date("05/24/2027") == "05/24/2027"
+
+
+def test_a_required_assessment_step_stops_the_run_for_me_to_take_it() -> None:
+    from app.services.workday_fill import WorkdayFillService
+
+    class Wizard(_Tab):
+        def __init__(self) -> None:
+            super().__init__([])
+            self.name = "Take Assessment"
+
+    tab = Wizard()
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    out = service.run(tab, _ctx())  # type: ignore[arg-type]
+    assert out.stopped is not None and "assessment test" in out.stopped and tab.pressed == 0

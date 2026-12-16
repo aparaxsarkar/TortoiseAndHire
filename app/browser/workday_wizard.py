@@ -195,6 +195,16 @@ _DROP_WEBSITE_PANEL = """() => {
 }"""
 
 
+def _date_digits(value: str, sections: int) -> str:
+    """What is typed into a date box that moves on by itself: MMDDYYYY for three sections,
+    MMYYYY for two, YYYY for one. A date the profile keeps as "2027-05-24" (or "2027-05") is
+    turned round; one already written with slashes ("05/24/2027") is typed as it is."""
+    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})(?:-(\d{1,2}))?\s*", value):
+        year, month, day = m.group(1), m.group(2).zfill(2), (m.group(3) or "1").zfill(2)
+        return {3: month + day + year, 2: month + year}.get(sections, year)
+    return value.replace("/", "")
+
+
 class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
     # -- looking -------------------------------------------------------------------------
 
@@ -373,7 +383,10 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                 .first
             )
             first.focus()  # (the box lies under its display text: focus, not click)
-            self._page.keyboard.type(value.replace("/", ""), delay=60)
+            boxes = self._block(item).locator(
+                '[data-automation-id^="dateSection"][data-automation-id$="-input"]'
+            )
+            self._page.keyboard.type(_date_digits(value, boxes.count()), delay=60)
             self._page.keyboard.press("Tab")
         elif item.control == "checks":
             wanted = [v for v in value.split("\n") if v.strip()]

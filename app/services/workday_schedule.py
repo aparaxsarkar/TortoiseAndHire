@@ -185,7 +185,7 @@ class WorkdayScheduledService:
                 return
             run = self._filler.run(tab, self._filler.context(job_id))
             attempt = self._filler.record(job_id, url, run)
-            if run.status is FillStatus.FILLED:
+            if run.status.value == FillStatus.FILLED.value:  # (two enums: compare the word)
                 out.filled += 1
                 tab.mark(f"{TAG_PREFIX}{attempt}")
                 keep_open = True

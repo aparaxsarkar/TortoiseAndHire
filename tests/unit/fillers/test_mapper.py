@@ -1901,3 +1901,59 @@ def test_being_considered_for_other_similar_positions_is_yes() -> None:
     ask = "Are you interested in being considered for other similar positions open at Acme?"
     got = decide(_q(ask, options=("Yes", "No")), _ctx())
     assert got.outcome is Outcome.FILL and got.values == ("Yes",)
+
+
+def test_pronoun_time_zone_nmls_and_a_minors_work_permit() -> None:
+    zones = tuple(
+        f"{z} Time Zone ({c})"
+        for z, c in (("Eastern", "America/Detroit"), ("Central", "America/Dallas"))
+    )
+    got = decide(_q("Please select your time zone.", options=zones), _ctx())
+    assert got.outcome is Outcome.FILL and got.values == (zones[0],)  # (the made-up me: Eastern)
+    nmls = _q("Do you have an account with the National Mortgage Licensing System (NMLS)?",
+              Kind.ELIGIBILITY, options=("Yes", "No"))  # fmt: skip
+    assert decide(nmls, _ctx()).values == ("No",)
+    ask = "If you are under the age of 18, and it is required, can you furnish a work permit?"
+    permit = _q(ask, Kind.ELIGIBILITY, options=("Yes", "No", "N/A"))
+    assert decide(permit, _ctx()).values == ("N/A",)
+    pron = _q(
+        "What is your pronoun?", options=("He/Him/His", "She/Her/Hers", "Prefer not to answer")
+    )
+    assert decide(pron, _ctx()).source == "profile:personal.pronouns"
+
+
+def test_interview_travel_help_is_not_needed_and_the_student_year_end_question_has_its_option() -> (
+    None
+):
+    ask = (
+        "If invited for an in person interview in our office, would you require travel assistance?"
+    )
+    assert decide(_q(ask, options=("Yes", "No")), _ctx()).values == ("No",)
+    stu = (
+        "If you are currently a student, are you able to begin full time employment by the end "
+        "of this academic year? If you are applying to an internship, answer N/A-Intern"
+    )
+    opts = ("Yes", "No", "N/A-Intern")
+    assert decide(_q(stu, options=opts), _ctx()).values == ("N/A-Intern",)  # (an internship)
+    job = FillContext(_ctx().profile, "Acme", "Software Engineer", "/p/r.pdf", {})
+    assert decide(_q(stu, options=opts), job).values == ("Yes",)
+
+
+def test_conflict_of_interest_and_disclosure_questions_are_no() -> None:
+    asks = (
+        "Is your spouse, domestic partner, dependent, child or sibling a current principal, "
+        "shareholder or professional employee of Acme's current outside auditor, Big Audit?",
+        "Within the preceding three years, did you participate in any manner in an external "
+        "accounting audit of Acme?",
+        "In the previous two years, have you been employed with the Federal government or the "
+        "Federal Housing Finance Agency (FHFA)?",
+        "Acme requires disclosure of certain activities. Do you intend to start or maintain any "
+        "employment, volunteerism, and/or board memberships with an entity that does business "
+        "with Acme or is in the housing industry?",
+        "Do you intend to actively use a real estate or broker license that you possess?",
+        "Do you have any confidential information, trade secrets or other proprietary "
+        "information that you obtained as a result of your employment with another employer?",
+    )
+    for ask in asks:
+        got = decide(_q(ask, Kind.ELIGIBILITY, options=("No", "Yes")), _ctx())
+        assert got.outcome is Outcome.FILL and got.values == ("No",), ask[:40]
