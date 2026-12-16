@@ -40,6 +40,20 @@ def test_confirmation_pages_by_their_words_or_their_address_never_a_plain_form()
     assert not detect_confirmation(_page("", "https://boards.example/acme/jobs/1"))
 
 
+def test_workdays_submitted_pop_up_and_task_page_are_a_confirmation() -> None:
+    # the candidate home page, as Workday drew it after a submit (DTNA, 2026-12-15)
+    popup = (
+        "Application Submitted\n\nThank you for submitting your application! Our team looks "
+        "forward to reviewing your information.\n\nYou have no more tasks.\nReturn to Home"
+    )
+    assert detect_confirmation(_page(popup, "https://acme.wd5.myworkdayjobs.com/en-US/Ext/home"))
+    assert detect_confirmation(
+        _page(
+            "Candidate Home", "https://acme.wd5.myworkdayjobs.com/x/jobTasks/completed/application"
+        )
+    )
+
+
 def test_a_workday_application_that_went_through_is_seen_even_on_the_sign_in_page() -> None:
     done = "https://acme.wd3.myworkdayjobs.com/en-US/Site/jobTasks/completed/application"
     assert detect_confirmation(_page("", done))

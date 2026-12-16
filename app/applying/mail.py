@@ -12,6 +12,7 @@ code and the text are never stored, logged or sent to a model - results carry re
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -79,20 +80,61 @@ _RECEIPT = re.compile(
     r"(received|submitted)|(received|submitted) your application|successfully submitted"
 )
 
+# What Gmail is asked for when the employer's receipt is looked for (said 2026-12-15, after DTNA
+# and KLA): Workday's own system mail, whichever domain it is sent from - an employer's receipt
+# comes from "MyWorkday@<employer>.com" or "<employer>HR@workday.<employer>.com", not only from
+# Workday's own domains - with a receipt's words in the subject (so a day of Greenhouse
+# receipts does not fill the rows).
+RECEIPT_QUERY = (
+    '(from:workday OR from:myworkday) (subject:"application received" OR '
+    'subject:"thank you for applying" OR subject:"thank you for your application" OR '
+    'subject:"application submitted" OR subject:"received your application")'
+)
 
-def receipt_for(subject: str, title: str, company: str) -> bool:
-    """Is this email's subject the employer's receipt for an application to this job? It must
-    say it is a receipt ("Thank you for applying"), name the company and carry most of the job's
-    title - a receipt that names no job is never matched to one (two jobs at one company would be
-    mistaken for each other): such a job is left for the confirmation page."""
-    if not _RECEIPT.search(subject.lower()):
+
+def receipt_sender(address: str) -> bool:
+    """Is this address Workday's system mail (the word is in the address, whatever the domain)?
+    Any other sender is dropped before anyone sees the row."""
+    return "workday" in address.lower()
+
+
+_GENERIC = {
+    "thank", "thanks", "you", "for", "your", "our", "application", "applying", "received",
+    "submitted", "successfully", "has", "been", "was", "have", "this", "with", "the", "applied",
+}  # fmt: skip
+
+
+def _requisition(url: str) -> str:
+    """The job's requisition number, as the posting's address ends with it:
+    ".../Software-Intern_DT-21054" -> "dt-21054" (a "-1" a second posting adds is dropped)."""
+    last = url.split("?")[0].split("#")[0].rstrip("/").rpartition("/")[2]
+    number = last.rpartition("_")[2] if "_" in last else ""
+    number = re.sub(r"-\d$", "", number.lower())
+    return number if len(number) >= 4 and any(c.isdigit() for c in number) else ""
+
+
+def receipt_for(subject: str, title: str, company: str, sender: str = "", url: str = "") -> bool:
+    """Is this email the employer's receipt for an application to this job? It must say it is a
+    receipt ("Thank you for applying") and then one of three things holds: it carries the job's
+    requisition number (Daimler Truck: "Application Received - DT-21054 ..."); or it names the
+    company and most of the job's title; or it names **no job at all** ("Thank you for your
+    application!", KLA) and the sender's address names the company. The last is the loosest, so
+    a caller must leave it alone when it fits two jobs - a receipt that names a different job is
+    never matched to this one."""
+    lowered = subject.lower()
+    if not _RECEIPT.search(lowered):
         return False
+    number = _requisition(url)
+    if number and re.search(rf"(?<![a-z0-9]){re.escape(number)}(?![a-z0-9])", lowered):
+        return True
     words = _tokens(title)
-    return (
-        about_company(subject, company)
-        and bool(words)
-        and len(words & _tokens(subject)) >= max(1, round(len(words) * 0.8))
-    )
+    said = _tokens(subject)
+    if words and len(words & said) >= math.ceil(len(words) * 0.8):
+        return about_company(subject, company)
+    named = _tokens(company)
+    from_company = bool(named & _tokens(sender))
+    leftover = said - _GENERIC - named - _tokens(sender)
+    return from_company and not leftover  # (nothing in the subject but the receipt's own words)
 
 
 # the code comes straight after a colon ("... on your application:" then the code); anything

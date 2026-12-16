@@ -28,6 +28,20 @@ def _inbox(browser: PlaywrightBrowser, server: FixtureServer) -> GmailMailbox:
     return GmailMailbox(browser._context, home=server.url("gmail_like.html"), host="127.0.0.1")
 
 
+def test_a_mailbox_with_its_own_sender_rule_lists_by_that_rule(
+    chrome: ChromeLauncher,  # noqa: F811
+) -> None:
+    with FixtureServer(FIXTURES) as server, PlaywrightBrowser.connect(chrome.endpoint) as browser:
+        inbox = GmailMailbox(
+            browser._context,
+            home=server.url("gmail_like.html"),
+            host="127.0.0.1",
+            query="subject:receipt",
+            accept=lambda address: address.startswith("someone@"),
+        )
+        assert [r.sender for r in inbox.recent()] == ["someone@example.com"]
+
+
 def test_the_inbox_lists_only_the_ats_sender_and_the_code_is_read_from_its_message(
     chrome: ChromeLauncher,  # noqa: F811
 ) -> None:

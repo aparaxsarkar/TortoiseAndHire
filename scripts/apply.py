@@ -366,7 +366,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - Chrome, the prof
             found = ApplyService(
                 lambda: browser,
                 private_dir=private,
-                receipts=lambda: browser.workday_mailbox(newer_than="1d", max_rows=30),
+                receipts=lambda: browser.receipt_mailbox(newer_than="1d", max_rows=30),
             ).collect_confirmations()
         captured = [item for item in found if item.kind == "submitted"]
         duplicates = [item for item in found if item.kind == "duplicate"]

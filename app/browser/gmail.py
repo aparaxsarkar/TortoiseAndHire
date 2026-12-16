@@ -72,16 +72,28 @@ class GmailMailbox:
         senders: Sequence[str] = SENDERS,
         newer_than: str = "1d",
         max_rows: int = MAX_ROWS,
+        query: str | None = None,
+        accept: Callable[[str], bool] | None = None,
     ) -> None:
         self._max_rows = max_rows
+        self._accept = accept
         self._context = context
         self._senders = tuple(senders)  # the only addresses this mailbox lists or opens
-        self._query = "from:(" + " OR ".join(self._senders) + f") newer_than:{newer_than}"
+        self._query = (
+            f"{query} newer_than:{newer_than}"
+            if query
+            else "from:(" + " OR ".join(self._senders) + f") newer_than:{newer_than}"
+        )
         self._home = home  # (tests point these at a made-up Gmail-shaped page)
         self._host = host
         self._page: Page | None = None
         self._listed: dict[str, int] = {}  # key -> the row's place in the list, from `recent`
         self._was_unread: dict[str, bool] = {}  # key -> was it unread when `recent` listed it
+
+    def _allowed(self, address: str) -> bool:
+        if self._accept is not None:
+            return self._accept(address)
+        return sender_allowed(address, self._senders)
 
     def _tab(self) -> Page:
         if self._page is not None and not self._page.is_closed():
@@ -117,17 +129,15 @@ class GmailMailbox:
         rows = [
             MailRow(str(f["key"]), str(f["sender"]), str(f["subject"]))
             for f in found
-            if sender_allowed(str(f["sender"]), self._senders)  # any other sender is dropped here
+            if self._allowed(str(f["sender"]))  # any other sender is dropped here
         ]
         self._listed = {
-            str(f["key"]): int(f["index"])
-            for f in found
-            if sender_allowed(f["sender"], self._senders)
+            str(f["key"]): int(f["index"]) for f in found if self._allowed(str(f["sender"]))
         }
         self._was_unread = {
             str(f["key"]): bool(f.get("unread", True))
             for f in found
-            if sender_allowed(f["sender"], self._senders)
+            if self._allowed(str(f["sender"]))
         }
         return rows
 

@@ -522,6 +522,16 @@ def test_a_workday_form_whose_tab_is_gone_is_submitted_by_the_employers_receipt(
     assert service.collect_confirmations() == []  # recorded once
 
 
+def test_a_receipt_with_no_job_in_it_is_matched_by_its_sender_when_one_job_waits(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    job = _job(db_session, fit=90, age_days=0, title="Software Engineer Intern")
+    service = _with_receipts(session_factory, tmp_path, "Thank you for your application!")
+    waiting = _filled(service, job, "workday")  # (the made-up sender is acme@myworkday.com)
+    [done] = service.collect_confirmations()
+    assert done.attempt_id == waiting and _row(db_session, waiting).status == "submitted"
+
+
 def test_a_receipt_that_names_no_job_or_two_is_never_guessed(
     db_session: Session, session_factory: SessionFactory, tmp_path: Path
 ) -> None:

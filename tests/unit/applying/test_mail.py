@@ -152,3 +152,49 @@ def test_a_receipt_names_the_company_and_most_of_the_jobs_title() -> None:
     assert not receipt_for(subject, "Internship - DevOps AI Engineer", "Globex")  # another firm
     assert not receipt_for("Thank you for applying to Acme", "Data Analyst", "Acme")  # no job
     assert not receipt_for("Verify your account at Acme", "Data Analyst", "Acme")  # not a receipt
+
+
+def test_a_receipt_is_matched_by_the_requisition_number_in_its_subject() -> None:
+    from app.applying.mail import receipt_for
+
+    url = (
+        "https://globex.wd5.myworkdayjobs.com/en-US/Ext/job/Austin-TX/Supply-Chain-Intern_GX-21054"
+    )
+    subject = "Globex Truck Application Received - GX-21054 Supply Chain Intern"
+    # (the company is "Gxtr" in the database: the name is not in the subject, the number is)
+    assert receipt_for(subject, "Supply Chain Intern", "Gxtr", "MyWorkday@globex.com", url)
+    other = url.replace("GX-21054", "GX-99999")
+    assert not receipt_for(subject, "Supply Chain Intern", "Gxtr", "MyWorkday@globex.com", other)
+    # a "-1" a second posting adds to the number is not part of it
+    assert receipt_for(subject, "X", "Gxtr", "", url + "-1")
+
+
+def test_a_receipt_that_names_no_job_is_matched_by_its_senders_name_for_the_company() -> None:
+    from app.applying.mail import receipt_for
+
+    generic = "Thank you for your application!"
+    assert receipt_for(generic, "AI Intern", "Acme", "HR@workday.acme.com")
+    assert receipt_for("Acme Application Received", "AI Intern", "Acme", "acme@myworkday.com")
+    assert not receipt_for(generic, "AI Intern", "Acme", "HR@workday.globex.com")  # another firm
+    assert not receipt_for(generic, "AI Intern", "Acme")  # no sender: nothing to go by
+    # a receipt that names a different job is not this job's
+    named = "Data Analyst at Acme: Thank you for applying"
+    assert not receipt_for(named, "AI Intern", "Acme", "acme@myworkday.com")
+
+
+def test_the_receipt_mailbox_takes_workday_system_mail_from_any_domain_only() -> None:
+    from app.applying.mail import receipt_sender
+
+    assert receipt_sender("MyWorkday@globex.com")
+    assert receipt_sender("KLAHR@workday.acme.com")
+    assert receipt_sender("acme@myworkday.com")
+    assert not receipt_sender("no-reply@us.greenhouse-mail.io")
+    assert not receipt_sender("someone@example.com")
+
+
+def test_a_receipt_for_a_sibling_job_with_most_of_the_same_words_is_not_this_jobs() -> None:
+    from app.applying.mail import receipt_for
+
+    subject = "Internship - DevOps AI Engineer at Acme: Thank you for applying"
+    assert receipt_for(subject, "Internship - DevOps AI Engineer", "Acme")
+    assert not receipt_for(subject, "Internship - Software Engineer", "Acme")  # 2 of 3 words

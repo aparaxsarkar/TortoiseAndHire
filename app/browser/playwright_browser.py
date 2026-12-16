@@ -23,7 +23,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.applying.challenge import FrameInfo, PageSignals
 from app.applying.driver import TAG_PREFIX
-from app.applying.mail import WORKDAY_SENDERS
+from app.applying.mail import RECEIPT_QUERY, WORKDAY_SENDERS, receipt_sender
 from app.applying.ports import FormPage
 from app.applying.types import LiveQuestion, PlanField
 from app.browser.gmail import GmailMailbox
@@ -715,6 +715,18 @@ class PlaywrightBrowser:
         application: Workday's own sender only."""
         return GmailMailbox(
             self._context, senders=WORKDAY_SENDERS, newer_than=newer_than, max_rows=max_rows
+        )
+
+    def receipt_mailbox(self, newer_than: str = "1d", max_rows: int = 30) -> GmailMailbox:
+        """The same Gmail tab, for the employer's receipt of a Workday application: only
+        Workday's system mail (from any domain), only the subject line - this mailbox lists, it
+        never opens a message."""
+        return GmailMailbox(
+            self._context,
+            newer_than=newer_than,
+            max_rows=max_rows,
+            query=RECEIPT_QUERY,
+            accept=receipt_sender,
         )
 
     def workday_session(self) -> PlaywrightWorkdaySession:

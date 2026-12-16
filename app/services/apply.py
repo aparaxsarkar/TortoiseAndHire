@@ -374,8 +374,8 @@ class ApplyService:
     def _collect_receipts(self) -> list[Confirmed]:
         """A Workday form I submitted whose tab is gone (or never showed the confirmation): the
         employer's emailed receipt ("Thank you for applying") says it went through. Only Workday's
-        own sender is read, and only the subject; a receipt that does not name the company and
-        most of the job's title, or that fits two jobs, is left alone - never guessed."""
+        system mail is listed, and only the subject; a receipt that fits no job, or two jobs, is
+        left alone - never guessed."""
         if self._receipts is None:
             return []
         since = self._clock() - dt.timedelta(days=RECEIPT_DAYS)
@@ -390,7 +390,7 @@ class ApplyService:
         found: list[Confirmed] = []
         done: set[uuid.UUID] = set()
         for row in rows:
-            matches = [w for w in waiting if receipt_for(row.subject, w[3], w[2])]
+            matches = [w for w in waiting if receipt_for(row.subject, w[3], w[2], row.sender, w[4])]
             jobs = {w[1] for w in matches}
             if len(jobs) != 1 or jobs & done:
                 continue

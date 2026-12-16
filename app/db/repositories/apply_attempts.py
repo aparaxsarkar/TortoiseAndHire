@@ -89,12 +89,12 @@ class ApplyAttemptRepository:
 
     def waiting_for(
         self, ats: str, since: dt.datetime
-    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str]]:
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str, str]]:
         """Attempts at this ATS since then that were filled (or stopped on a question) and are
-        not submitted: (attempt, job, company, title), newest first - the forms I may have
+        not submitted: (attempt, job, company, title, address), newest first - the forms I may have
         submitted by hand, whose confirmation page was not caught."""
         rows = self.session.execute(
-            select(ApplyAttempt.id, ApplyAttempt.job_id, Company.name, Job.title)
+            select(ApplyAttempt.id, ApplyAttempt.job_id, Company.name, Job.title, ApplyAttempt.url)
             .join(Job, Job.id == ApplyAttempt.job_id)
             .join(Company, Company.id == Job.company_id)
             .where(
@@ -106,7 +106,7 @@ class ApplyAttemptRepository:
             )
             .order_by(ApplyAttempt.started_at.desc())
         ).all()
-        return [(a, j, str(c), str(t)) for a, j, c, t in rows]
+        return [(a, j, str(c), str(t), str(u)) for a, j, c, t, u in rows]
 
     def clean_runs(self) -> dict[str, int]:
         """ATS -> real runs that were submitted as filled and not flagged wrong (3.6)."""
