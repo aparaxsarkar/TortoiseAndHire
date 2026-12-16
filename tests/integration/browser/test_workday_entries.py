@@ -109,7 +109,7 @@ def test_the_websites_section_is_found_under_the_other_heading_some_employers_us
             tab.close()
 
 
-def test_duplicate_skill_chips_and_website_panels_are_taken_away_when_the_page_complains(
+def test_duplicate_skill_chips_go_and_website_panels_go_one_at_a_time(
     chrome: ChromeLauncher,  # noqa: F811
 ) -> None:
     pill = (
@@ -117,9 +117,10 @@ def test_duplicate_skill_chips_and_website_panels_are_taken_away_when_the_page_c
         'onclick="this.parentElement.remove()">x</div></div>'
     )
     panel = (
-        '<div><h5>Websites {i}</h5><button onclick="this.parentElement.parentElement.remove()">'
-        "Delete</button></div>"
+        '<div><h5>Websites {i}</h5><input value="{url}">'
+        '<button onclick="this.parentElement.parentElement.remove()">Delete</button></div>'
     )
+    urls = ("https://a.example", "https://b.example", "https://a.example/")
     with PlaywrightBrowser.connect(chrome.endpoint) as browser:
         tab = browser.workday_wizard()
         try:
@@ -127,7 +128,10 @@ def test_duplicate_skill_chips_and_website_panels_are_taken_away_when_the_page_c
                 "<div>"
                 + "".join(pill.format(n=n) for n in ("SQL", "Flask", "SQL", "Flask", "Docker"))
                 + "</div>"
-                + "".join(f"<section>{panel.format(i=i)}</section>" for i in (1, 2))
+                + "".join(
+                    f"<section>{panel.format(i=i, url=url)}</section>"
+                    for i, url in enumerate(urls, 1)
+                )
             )
             assert not tab.clear_duplicates(["Please enter a first name"])  # (not a duplicate)
             assert tab.clear_duplicates(
@@ -138,6 +142,14 @@ def test_duplicate_skill_chips_and_website_panels_are_taken_away_when_the_page_c
                 ".map(e => e.innerText.trim()[0])"
             )
             assert chips == ["S", "F", "D"]  # one of each stays
-            assert tab._page.locator("h5").count() == 0  # the website panels are gone
+
+            def left() -> list[str]:
+                return tab._page.evaluate(
+                    "[...document.querySelectorAll('input')].map(e => e.value)"
+                )
+
+            assert left() == list(urls[:2])  # the repeat went, the two real ones stayed
+            assert tab.clear_duplicates(["You can't add duplicate website URLs."])
+            assert left() == [urls[0]]  # still refused, nothing repeated: the last one goes
         finally:
             tab.close()

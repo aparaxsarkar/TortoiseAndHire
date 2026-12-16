@@ -199,6 +199,36 @@ def _write_entry_field(
     raise LookupError("a control I don't write")
 
 
+CLEAR_PASSES = 5  # times a "duplicate" complaint is answered before the step counts as refused
+
+
+def _press_past_duplicates(wizard: WorkdayWizard, out: WorkdayRun) -> bool:
+    """Press Save and Continue, taking away what the page calls a duplicate until it moves on.
+    A website panel that had to go is put on the record: its fields were written and verified,
+    and the form no longer holds them. A form left with no website at all is not `filled`."""
+    moved = wizard.next()
+    before = after = 0
+    for attempt in range(CLEAR_PASSES):
+        if moved:
+            break
+        if attempt == 0:
+            before = after = wizard.entry_count(WEBSITE)
+        if not wizard.clear_duplicates(wizard.errors()):
+            break
+        after = wizard.entry_count(WEBSITE)
+        moved = wizard.next()
+    if after < before:
+        gone = before - after
+        log.warning("workday.website_panels_removed", removed=gone, left=after)
+        problem = f"{gone} website panel(s) removed: the page called them duplicates"
+        out.audits.append(
+            FieldAudit(
+                "webAddress.removed", "Websites", "text", "-", False, after > 0, problem=problem
+            )
+        )
+    return moved
+
+
 ENTRY_SETTLE_POLLS = 6  # looks (half a second apart) before trusting a count of panels
 
 
@@ -548,9 +578,7 @@ class WorkdayFillService:
             if result.problems:
                 out.stopped = f"{result.name}: " + "; ".join(result.problems[:4])
                 return out
-            moved = wizard.next()
-            if not moved and wizard.clear_duplicates(wizard.errors()):
-                moved = wizard.next()  # (the account held them already: said by the page)
+            moved = _press_past_duplicates(wizard, out)
             for _ in range(FOLLOW_PASSES):
                 if moved:
                     break

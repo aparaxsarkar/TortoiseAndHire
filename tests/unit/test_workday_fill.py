@@ -94,6 +94,9 @@ class _Tab:
     def clear_duplicates(self, errors: list[str]) -> bool:
         return False
 
+    def entry_count(self, section: str) -> int:
+        return 0
+
     def next(self) -> bool:
         self.pressed += 1
         self.name = "My Experience"
@@ -552,7 +555,8 @@ def test_a_degree_matches_across_possessives_dotted_codes_and_an_or_equivalent_t
 
 def test_a_step_the_page_refuses_over_a_duplicate_is_cleared_and_pressed_again() -> None:
     """The account already held the links / skills from an earlier application (PNC): the page
-    says "duplicate", the extra panels and chips go, and Save and Continue is pressed again."""
+    says "duplicate", a panel goes, and Save and Continue is pressed until the page takes it; the
+    panels that went are on the record."""
     from app.services.workday_fill import WorkdayFillService
 
     class Wizard(_Tab):
@@ -561,25 +565,33 @@ def test_a_step_the_page_refuses_over_a_duplicate_is_cleared_and_pressed_again()
         def __init__(self) -> None:
             super().__init__([_wd("city", "City")])
             self.cleared: list[str] = []
+            self.panels = 2
+
+        def entry_count(self, section: str) -> int:
+            return self.panels
 
         def errors(self) -> list[str]:
             return ["Error-URL You can't add duplicate website URLs."]
 
         def clear_duplicates(self, errors: list[str]) -> bool:
             self.cleared.extend(errors)
+            self.panels -= 1
             return True
 
         def next(self) -> bool:
             self.pressed += 1
-            if self.pressed == 2:
+            if self.pressed == 3:
                 self.name = "Review"
-            return self.pressed == 2
+            return self.pressed == 3
 
     tab = Wizard()
     service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
     out = service.run(tab, _ctx())  # type: ignore[arg-type]
-    assert out.stopped is None and out.status.value == "filled"
-    assert tab.pressed == 2 and tab.cleared == ["Error-URL You can't add duplicate website URLs."]
+    assert out.stopped is None and out.status.value == "needs_review"  # (no website is left)
+    assert tab.pressed == 3 and len(tab.cleared) == 2
+    assert [a.problem for a in out.audits if a.key == "webAddress.removed"] == [
+        "2 website panel(s) removed: the page called them duplicates"
+    ]
 
 
 def test_a_date_kept_as_iso_is_typed_in_the_boxes_the_page_has() -> None:

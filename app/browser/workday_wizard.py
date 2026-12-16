@@ -182,12 +182,23 @@ _DROP_DUPLICATE_CHIP = """() => {
   }
   return null;
 }"""
-# the last "Websites N" panel's Delete button (true when one was pressed)
+# one "Websites N" panel's Delete button (true when one was pressed): the first that is blank
+# or repeats an earlier panel's address, else the last
 _DROP_WEBSITE_PANEL = """() => {
-  const heads = [...document.querySelectorAll('h5')]
-    .filter(e => /^Websites \\d+$/.test(e.innerText.trim()));
-  const last = heads[heads.length - 1];
-  const button = last && [...last.parentElement.querySelectorAll('button')]
+  const panels = [...document.querySelectorAll('h5')]
+    .filter(e => /^(Websites|Portfolio \\/ Website) \\d+$/.test(e.innerText.trim()))
+    .map(e => e.parentElement);
+  const seen = new Set();
+  const extra = panels.find(p => {
+    const box = p.querySelector('input');
+    if (!box) return false;
+    const url = box.value.trim().toLowerCase().replace(/\\/+$/, '');
+    if (!url || seen.has(url)) return true;
+    seen.add(url);
+    return false;
+  });
+  const gone = extra || panels[panels.length - 1];
+  const button = gone && [...gone.querySelectorAll('button')]
     .find(b => /Delete/.test(b.innerText));
   if (!button) return false;
   button.click();
@@ -306,12 +317,11 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                     break
                 done = True
                 time.sleep(0.7)
-        if "duplicate website" in said:
-            for _ in range(10):  # (the account already holds these links: the panels go)
-                if not self._page.evaluate(_DROP_WEBSITE_PANEL):
-                    break
-                done = True
-                time.sleep(1.2)
+        # (one panel a call, so that only as many go as it takes for the page to accept the rest:
+        # taking all of them at once left a form with no website on it, 2026-12-16)
+        if "duplicate website" in said and self._page.evaluate(_DROP_WEBSITE_PANEL):
+            done = True
+            time.sleep(1.2)
         return done
 
     def search_options(self, item: WdField) -> tuple[str, ...]:
