@@ -89,3 +89,9 @@ def test_an_audit_has_no_place_for_a_value() -> None:
 )
 def test_verify(plan: PlanField, got: str | None, ok: bool) -> None:
     assert verify(plan, got) is ok
+
+
+def test_a_hyphen_between_words_is_only_a_gap_when_a_read_back_is_compared() -> None:
+    plan = PlanField("s", "School", "#s", "pick", "profile", "Example University - North Campus")
+    assert verify(plan, "Example University-North Campus")
+    assert not verify(plan, "Example University-South Campus")

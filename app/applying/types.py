@@ -151,8 +151,10 @@ def _squash(text: str) -> str:
 
 def _words(text: str) -> str:
     """For comparing a dropdown's wording with ours: case and spacing ignored, and "&" is the
-    word "and" ("Electrical & Computer Engineering" is "Electrical and Computer Engineering")."""
-    return _squash(text.replace("&", " and ")).lower()
+    word "and" ("Electrical & Computer Engineering" is "Electrical and Computer Engineering"),
+    and punctuation is only a gap ("Example University-North" is "Example University - North")."""
+    spaced = "".join(ch if ch.isalnum() else " " for ch in text.replace("&", " and ").lower())
+    return " ".join(spaced.split())
 
 
 def _digits(text: str) -> str:

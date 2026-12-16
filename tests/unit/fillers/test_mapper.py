@@ -1807,3 +1807,42 @@ def test_an_employers_ai_consent_and_the_basic_requirements_are_yes_even_when_op
             q = _q(ask, Kind.ELIGIBILITY, options=("Yes", "No"), required=required)
             got = decide(q, _ctx())
             assert got.outcome is Outcome.FILL and got.values == ("Yes",)
+
+
+def test_a_list_of_states_gets_mine_or_none_of_these_and_the_posting_state_is_a_yes() -> None:
+    states = ("California", "New Jersey", "Texas", "None of these listed")
+    ask = "Do you live in any of the following states?"
+
+    def lives_in(state: str) -> FillContext:
+        personal = {**ME["personal"], "address": {**ME["personal"]["address"], "state": [state]}}
+        return _ctx(personal=personal)
+
+    got = decide(_q(ask, Kind.ELIGIBILITY, options=states), lives_in("NJ"))
+    assert got.outcome is Outcome.FILL and got.values == ("New Jersey",)
+    elsewhere = decide(_q(ask, Kind.ELIGIBILITY, options=states), lives_in("WI"))
+    assert elsewhere.values == ("None of these listed",)  # (never a state I do not live in)
+    where = "Do you intend to work in the state where this job was posted?"
+    work = _q(where, options=("Yes", "No"))
+    assert decide(work, _ctx()).values == ("Yes",)
+
+
+def test_identify_your_current_status_is_cpt_for_an_internship_opt_for_full_time() -> None:
+    from dataclasses import replace
+
+    options = ("U.S. Citizen", "H-1B", "F-1 CPT", "F-1 OPT", "F-1 STEM OPT", "J-1")
+    ask = _q("Identify Your Current Status", options=options)
+    assert decide(ask, replace(_ctx(), title="Supply Chain AI Intern")).values == ("F-1 CPT",)
+    assert decide(ask, replace(_ctx(), title="Software Engineer")).values == ("F-1 OPT",)
+
+
+def test_a_required_i_understand_notice_with_yes_no_is_agreed_but_a_claim_about_me_is_not() -> None:
+    notice = (
+        "I understand that any offers of employment may be conditioned, where legally "
+        "permissible, upon my satisfactory completion of pre-employment screening."
+    )
+    got = decide(_q(notice, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx())
+    assert got.outcome is Outcome.FILL and got.values == ("Yes",)
+    claim = "I certify that I have never been convicted of a crime and I understand the form."
+    assert decide(_q(claim, Kind.ELIGIBILITY, options=("Yes", "No")), _ctx()).outcome is (
+        Outcome.REVIEW
+    )

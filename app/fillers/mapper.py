@@ -339,7 +339,22 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
         yes = affirm_option(q.options)
         if yes:
             return _fill(q, "rule:consent-processing", yes)
+    noticed = re.search(r"\b(i understand|i acknowledge|i accept|i agree)\b", label)
+    if noticed and not _A_CLAIM.search(label):
+        yes = affirm_option(q.options)  # (a notice with Yes / No choices: agreed, said 2026-12-15)
+        if yes:
+            return _fill(q, "rule:acknowledged", yes)
     return _review(q, "an attestation or consent: add a standing answer in the profile")
+
+
+@rule(
+    r"identify your current status|current (immigration|visa|work authorization) status"
+    r"|your (immigration|visa) status"
+)
+def _current_status(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Identify Your Current Status" over a list of visa types: CPT for an internship or a
+    # part-time job, OPT for a full-time one, never STEM OPT (said 2026-12-07: my status)
+    return _visa_status_option(q, c)
 
 
 @rule(r"\b(may|can|could) (we|i|the company) contact (your|my) (current|present) employer")
@@ -790,6 +805,24 @@ def _lives_there(c: FillContext, label: str) -> bool:
     return any(m and re.search(rf"\b{re.escape(m)}\b", label) for m in mine)
 
 
+def _lives_in_listed_state(q: Question, c: FillContext) -> Decision | None:
+    """A list of states to pick mine from: the state I live in when it is there, else the list's
+    "none of these" (never a state I do not live in)."""
+    mine = state_name(c.profile)
+    hit = choose(q.options, [mine]) if mine else None
+    if hit:
+        return _fill(q, "profile:personal.address.state", hit)
+    none = choose_containing(q.options, ("none of these", "none of the above", "none", "other"))
+    return _fill(q, "rule:no-listed-state", none) if none else None
+
+
+@rule(r"intend to work in the state|plan to work in the state where (this|the) (job|role|position)")
+def _intend_to_work_in_state(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Do you intend to work in the state where this job was posted?": yes - the location is the
+    # posting's (said 2026-12-15: where I would work is wherever the job is)
+    return _yn(q, "rule:work-where-posted", True)
+
+
 @rule(
     r"\b(currently )?(live|living|reside|residing|based|located)\b[^?]{0,30}"
     r"\b(in|near|around|within|from|at)\b"
@@ -798,6 +831,8 @@ def _resides_in_place(q: Question, c: FillContext, label: str) -> Decision | Non
     """ "Do you currently reside in Houston, TX?" / "Are you based in SF?": yes only where I live
     (New Brunswick NJ or the New York area), else no - and where the form has a "no, but willing
     to relocate" choice, that one (said 2026-12-15). A country ("in the US") is not a place here."""
+    if re.search(r"(any|one) of the following (states|locations)", label) and q.options:
+        return _lives_in_listed_state(q, c)  # ("Do you live in any of the following states?")
     if not (_US_PLACE.search(label) or _STATE_CODE.search(q.label)):
         return _delegate(_resides_in_place, q, c, label)  # ("... in the United States?")
     if re.search(r"relocat", label):
