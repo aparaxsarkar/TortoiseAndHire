@@ -15,7 +15,7 @@ import time
 
 from playwright.sync_api import Locator
 
-from app.applying.workday import ENTRY_TITLES, WdField
+from app.applying.workday import ENTRY_TITLES, WdField, source_rank
 from app.browser.playwright_browser import pick_option
 from app.browser.workday import PlaywrightWorkdaySession
 
@@ -103,6 +103,7 @@ ADD_WAIT = 8.0  # seconds for an added entry's panel to be drawn
 SEARCH_WAIT = 6.0  # seconds for the results of a typed search to be drawn
 AUTO = -1  # a search that Enter answered by itself: the box has the option already
 NO_ITEMS = "No Items."  # what a search list shows until something has been searched for
+MAX_PLACES = 6  # rows of a list tried as a last-resort "how did you hear"
 MAX_TRIES = 4  # places a posting may have been seen that are gone into before giving up
 SCROLLED_WORDINGS = 3  # of the wordings wanted, how many are searched for and scrolled to
 
@@ -369,7 +370,9 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
 
     # -- writing -------------------------------------------------------------------------
 
-    def write(self, item: WdField, value: str) -> None:
+    def write(self, item: WdField, value: str) -> str | None:
+        """Write the control. The name of the row chosen when it is none of the wordings given
+        (the last resort of "how did you hear"), so that the read-back knows what to expect."""
         if item.control in ("text", "textarea"):
             self._control(item).fill(value)
         elif item.control == "radio":
@@ -416,7 +419,12 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             self._choose(item, _DROPDOWN, value)
         elif item.control == "search":
             self._open(item)
-            self._drill(item, value)
+            try:
+                self._drill(item, value)
+            except LookupError:
+                if item.key != "source":
+                    raise
+                return self._any_place(item)
         elif item.control == "file":
             self._page.locator(
                 '[data-automation-id="file-upload-input-ref"]'
@@ -424,6 +432,46 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             time.sleep(UPLOAD_WAIT)  # (Workday reads the file and fills sections from it)
         else:
             raise LookupError("a control I don't write")
+        return None
+
+    def _any_place(self, item: WdField) -> str:
+        """None of my wordings is offered: the best row that is a place and claims nothing about
+        me, at the top of the list or inside a group. LookupError when there is none."""
+        self._to_top(item)
+        ranked = [(source_rank(n), n) for n in self._offered(item)]
+        ranked.sort(key=lambda row: (row[0] is None, row[0] or 0))  # (places first, then groups)
+        for _, name in ranked[:MAX_PLACES]:
+            if source_rank(name, in_place=True) is None:  # "Referral", "Events": not gone into
+                continue
+            chosen = self._take(item, name, in_place=source_rank(name) is not None, depth=0)
+            if chosen is not None:
+                return chosen
+        self._close_lists()
+        raise LookupError("no such option")
+
+    def _take(self, item: WdField, name: str, *, in_place: bool, depth: int) -> str | None:
+        """Press the row; keep it if it is an honest place, or go into the group it opens."""
+        if depth == 0:
+            self._to_top(item)
+        before = self._selected(item)
+        if self._press_named(name) is None:
+            return None
+        time.sleep(LIST_WAIT)
+        if self._selected(item) > before:
+            if source_rank(name, in_place=in_place and depth > 0) is None:
+                self._unselect(item)
+                return None
+            now = self._now(item)
+            return now.value.split("\n")[0] if now and now.value else name
+        if depth >= MAX_DEPTH:
+            return None
+        inside = [n for n in self._offered(item) if n != name]
+        ranked = [(source_rank(n, in_place=in_place), n) for n in inside]
+        for _, leaf in sorted((r, n) for r, n in ranked if r is not None)[:MAX_PLACES]:
+            chosen = self._take(item, leaf, in_place=in_place, depth=depth + 1)
+            if chosen is not None:
+                return chosen
+        return None
 
     def _selected(self, item: WdField) -> int:
         return self._block(item).locator('[data-automation-id="selectedItem"]').count()
@@ -437,9 +485,9 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         of the job): the named places (LinkedIn, Indeed, Handshake) where the list starts, then
         inside each group a posting is seen in - social networks first, then job boards, then the
         internet - and only then the plain ones ("Internet posting", "Website", "Other"). A group
-        is looked through once, in one pass; one with nothing wanted is left, and a group with a
-        single thing in it gives that. A leaf that is not one of the wanted is taken back out:
-        nothing is left chosen that was not asked for."""
+        is looked through once, in one pass; one with nothing wanted is left. A leaf that is not
+        one of the wanted is taken back out: nothing is left chosen that was not asked for (what
+        may be chosen instead, when nothing wanted is there, is `_any_place`'s to say)."""
         wanted = [v for v in value.split("\n") if v.strip()]
         before = self._selected(item)
         skip: set[str] = set()  # groups already gone into
@@ -466,7 +514,6 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                     return
                 self._unselect(item)
                 continue
-            inside = self._offered(item)
             here = [*named, *(w for w in plain if w.lower() == "other")]
             got = ""
             for _depth in range(MAX_DEPTH):  # (a group may hold groups)
@@ -475,21 +522,10 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                     break
             if got == "done":
                 return
-            if len(inside) == 1:  # a group with one thing in it ("Website" > "Workday.com")
-                self._press_option(0)
-                time.sleep(LIST_WAIT)
-                if self._selected(item) > before:
-                    return
         self._to_top(item)
-        if self._reach(item, plain, wanted, before, skip, top=True) in ("done", "down"):
-            names = self._offered(item)
-            if self._selected(item) > before:
-                return
-            if len(names) == 1:  # (a plain group with one thing in it)
-                self._press_option(0)
-                time.sleep(LIST_WAIT)
-                if self._selected(item) > before:
-                    return
+        got = self._reach(item, plain, wanted, before, skip, top=True)
+        if got in ("done", "down") and self._selected(item) > before:
+            return
         self._close_lists()
         raise LookupError("no such option")
 

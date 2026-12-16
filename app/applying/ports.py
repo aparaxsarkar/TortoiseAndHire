@@ -150,7 +150,9 @@ class WorkdayWizard(WorkdaySession, Protocol):
     def search_options(self, item: WdField) -> tuple[str, ...]:
         """Every option of a search list (scrolled through; nothing chosen)."""
 
-    def write(self, item: WdField, value: str) -> None: ...
+    def write(self, item: WdField, value: str) -> str | None:
+        """Write the control. What it chose instead, when the list had none of the wordings and
+        another honest one was taken ("how did you hear"); else None."""
 
     def read(self, item: WdField) -> str:
         """What the control holds now."""

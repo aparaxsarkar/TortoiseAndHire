@@ -115,6 +115,10 @@ def _requisition(url: str) -> str:
     return number if len(number) >= 4 and any(c.isdigit() for c in number) else ""
 
 
+# the words every Workday system address carries, whoever the employer is
+_PLATFORM = {"workday", "myworkday"}
+
+
 def receipt_for(subject: str, title: str, company: str, sender: str = "", url: str = "") -> bool:
     """Is this email the employer's receipt for an application to this job? It must say it is a
     receipt ("Thank you for applying") and then one of three things holds: it carries the job's
@@ -133,7 +137,9 @@ def receipt_for(subject: str, title: str, company: str, sender: str = "", url: s
     said = _tokens(subject)
     if words and len(words & said) >= math.ceil(len(words) * 0.8):
         return about_company(subject, company)
-    named = _tokens(company)
+    # (the employer Workday itself has no name an address can show: KLA's receipt, from
+    # workday.kla.com, marked a Workday application as sent, 2026-12-16)
+    named = _tokens(company) - _PLATFORM
     from_company = bool(named & _tokens(sender))
     leftover = said - _GENERIC - named - _tokens(sender)
     return from_company and not leftover  # (nothing in the subject but the receipt's own words)

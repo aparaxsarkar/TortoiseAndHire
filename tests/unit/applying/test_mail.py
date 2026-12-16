@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.applying import AttemptSpec, AttemptStatus, Driver, HumanCheckPolicy, MailRow
-from app.applying.mail import about_company, extract_code, fresh, sender_allowed
+from app.applying.mail import about_company, extract_code, fresh, receipt_for, sender_allowed
 from tests.unit.applying.fakes import FakeBrowser, FakeMailbox, FakeNotifier, FakePage
 from tests.unit.applying.test_driver import PLAN, Clock
 
@@ -206,3 +206,11 @@ def test_a_thank_you_for_your_interest_receipt_names_the_job_and_the_company() -
     subject = "Thank you for your interest in the Backend Engineer - AI position at Acme India"
     assert receipt_for(subject, "Backend Engineer - AI", "Acme", "acme@myworkday.com")
     assert not receipt_for(subject, "Data Analyst", "Acme", "acme@myworkday.com")
+
+
+def test_the_employer_workday_is_not_named_by_every_workday_sender() -> None:
+    # KLA's receipt, from workday.kla.com, marked a Workday application as sent (2026-12-16)
+    said = "Thank you for your application!"
+    assert receipt_for(said, "Data Scientist Intern", "Acme", "hr@workday.acme.com")
+    assert not receipt_for(said, "Data Scientist Intern", "Workday", "hr@workday.acme.com")
+    assert not receipt_for(said, "Data Scientist Intern", "Workday", "acme@myworkday.com")

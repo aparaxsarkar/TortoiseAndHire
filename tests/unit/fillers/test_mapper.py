@@ -1970,3 +1970,28 @@ def test_more_about_the_source_picked_above_is_the_source_never_an_essay() -> No
     # after another question the box keeps its own handling
     _, other = decide_all([_q("Which offices?", key="q0"), _q(more, key="q2")], _ctx())
     assert other.outcome is Outcome.REVIEW
+
+
+def test_questions_my_history_rules_already_answer() -> None:
+    no = [
+        "Did you engage with Acme through a university event, career fair, or networking event?",
+        "Will you maintain any commitments to another employer, or be engaged in any other "
+        "outside employment?",
+        "Do you have any restrictive clauses with your current or any previous employer that "
+        "would limit your employment with Acme?",
+        "Did you previously work for Acme (including its predecessors) in any capacity?",
+        "Are you currently an employee of Acme Resorts International?",
+    ]
+    for question in no:
+        assert _fill(_q(question, options=YN))[0] == "No", question
+    named = "If you answered yes, list your family member's name(s) and relationship(s)."
+    assert _fill(_q(named))[0] == "N/A"
+    question = "Which would be the preferred language of communication during recruitment?"
+    assert _fill(_q(question, options=("Chinese", "English", "French")))[0] == "English"
+    assert _fill(_q("Currency type"))[0] == "USD"
+
+
+def test_a_clearance_i_do_not_hold_is_said_in_the_lists_own_words() -> None:
+    options = ("I do not possess an active security clearance.", "DOD", "Other")
+    asked = "If you currently possess an active security clearance, which agency sponsored it?"
+    assert _fill(_q(asked, options=options))[0] == options[0]

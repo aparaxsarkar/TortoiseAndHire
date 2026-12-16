@@ -163,6 +163,41 @@ def _link_for(links: Sequence[str], key: str, hint: re.Pattern[str]) -> str | No
     return None
 
 
+# "How did you hear about us?" when the list has none of the wordings I gave: any place that
+# completes the question and claims nothing about me (said 2026-12-05: "or whatever")
+_CLAIMS = re.compile(
+    r"referr|employee|friend|recruit|event|\bfair\b|campus|universit|school|college|agency"
+    r"|professor|faculty|family|colleague|alumni|networking|veteran|military|\bhire an?\b|women"
+    r"|woman|black|hispanic|latin|asian|indigenous|native|disab|lgbt|pride|diversity|conference"
+    r"|association|society|\bclub\b|staffing|headhunt|contact|word of mouth|former|current"
+    r"|\bintern(ship)?\b|previous|rehire|return"
+)
+# (best first: the employer's own site, a job board, somewhere online)
+_PLACES = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"career(s)? ?(web ?site|site|page|portal)|\bcareers\b",
+        r"web ?site|\.com\b",
+        r"job ?(board|site|search)",
+        r"internet|online",
+        r"social (media|network)|search engine|google|glassdoor|indeed|ziprecruiter|\bother\b",
+    )
+)
+
+
+def source_rank(name: str, *, in_place: bool = False) -> int | None:
+    """How good a last-resort answer to "how did you hear" this row is (0 best), or None when
+    choosing it would say something about me that may not be true. `in_place`: a row inside a
+    group that is itself a place ("Job Board" > a site's name), where any site will do."""
+    words = " ".join(name.lower().split())
+    if _CLAIMS.search(words):
+        return None
+    for rank, pattern in enumerate(_PLACES):
+        if pattern.search(words):
+            return rank
+    return len(_PLACES) if in_place else None
+
+
 # the entry sections of My Experience: the panel id prefix -> the headings its Add button can sit
 # under (employers word the same section differently: "Websites", "Portfolio / Website")
 ENTRY_TITLES: dict[str, tuple[str, ...]] = {

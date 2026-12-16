@@ -303,9 +303,7 @@ def years_option(options: Sequence[str], years: int) -> str | None:
 
 
 _MOBILE = re.compile(r"\b(mobile|cell|cellular|cellphone)\b")
-_NOT_PERSONAL = re.compile(
-    r"\b(work|corporate|business|office|company|landline|fax|pager|mfa|home)\b"
-)
+_NOT_PERSONAL = re.compile(r"\b(work|corporate|business|office|company|landline|fax|pager|mfa)\b")
 
 
 def phone_type_option(options: Sequence[str]) -> str | None:

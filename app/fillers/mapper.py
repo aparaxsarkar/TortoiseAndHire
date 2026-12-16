@@ -289,6 +289,12 @@ _PROCESSING = re.compile(
 )
 
 
+@rule(r"clearance[^?]{0,60}\bagency\b|\bagency (that )?sponsored [^?]{0,30}clearance")
+def _clearance_agency(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "which agency sponsored the clearance?" is about a clearance, not about visa sponsorship
+    return _clearance(q, c, label)
+
+
 @rule(
     r"\b(i acknowledge|i accept|i agree|i consent|i certify|i understand|i confirm|i have read)\b"
     r"|acknowledge (and|or) agree|agree to (comply|abide|follow)|\bai policy\b"
@@ -577,6 +583,38 @@ def _not_on_the_list(q: Question, c: FillContext, label: str) -> Decision | None
     return _pick_re(q, "profile:work_authorization.citizenship", r"^yes\b" if outside else r"^no\b")
 
 
+@rule(
+    r"did you (engage|connect|meet|interact|speak) with .{0,80}"
+    r"(university event|campus|career fair|information session|networking)"
+)
+def _met_them_before(q: Question, c: FillContext, label: str) -> Decision | None:
+    # history with a company, of any kind, is a no (2026-12-15)
+    return _yn(q, "constant:no-history", False)
+
+
+@rule(r"\bif\b[^?]{0,30}\byes\b[^?]{0,90}(family member|relative|relationship)")
+def _relatives_named(q: Question, c: FillContext, label: str) -> Decision | None:
+    # the follow-up of a question whose answer is always no (relatives at the company)
+    return None if q.options else _fill(q, "constant:no-conflict-of-interest", "N/A")
+
+
+@rule(
+    r"preferred language (of|for) (communication|correspondence)|language of communication"
+    r"|preferred communication language"
+)
+def _contact_language(q: Question, c: FillContext, label: str) -> Decision | None:
+    if not q.options:
+        return _fill(q, "constant:english", "English")
+    return _pick_re(q, "constant:english", r"^english\b")
+
+
+@rule(r"^currency( type)?$")
+def _currency(q: Question, c: FillContext, label: str) -> Decision | None:
+    if not q.options:
+        return _fill(q, "constant:usd", "USD")
+    return _pick_re(q, "constant:usd", r"\busd\b|\bus dollars?\b|united states dollar")
+
+
 @rule(r"clearance")
 def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
     wa = c.profile.work_authorization
@@ -590,7 +628,8 @@ def _clearance(q: Question, c: FillContext, label: str) -> Decision | None:
         return _pick_re(
             q,
             "profile:work_authorization.hold_clearance",
-            r"never held|not applicable|^none|no clearance",
+            r"never held|not applicable|^none|no clearance"
+            r"|(do not|don t) (currently )?(possess|hold|have)",
         )
     if isinstance(held, str) and norm(held) in ("no", "none", "n a"):
         held = False
@@ -1129,6 +1168,9 @@ def _full_time_by_year_end(q: Question, c: FillContext, label: str) -> Decision 
     r"|(trade secrets|proprietary information)[^?]{0,80}"
     r"(obtained|from) [^?]{0,40}(another|previous|prior)"
     r"|(current or former|former or current) employee of [^?]{0,60}(auditor|accounting firm)"
+    r"|(maintain|continue)[^?]{0,30}commitments? (to|with) (an|any )?other employer"
+    r"|engaged in any (other )?outside employment"
+    r"|restrictive (clauses?|covenants?)[^?]{0,90}(employer|limit)"
 )
 def _conflicts(q: Question, c: FillContext, label: str) -> Decision | None:
     # conflict-of-interest and disclosure questions (an employer's auditor, federal service,
@@ -1388,8 +1430,10 @@ def _school(q: Question, c: FillContext, label: str) -> Decision | None:
     wanted = [*edu.school_dropdown_labels, edu.school]
     if q.options:
         hit = choose_school(q.options, wanted)  # (never another campus: Newark is not mine)
-        if hit is None and edu.school_if_none:
-            hit = choose(q.options, [edu.school_if_none])
+        if hit is None:  # a list without my school: its "Other" (2026-12-15)
+            hit = choose(
+                q.options, [*([edu.school_if_none] if edu.school_if_none else []), "Other"]
+            )
         return _fill(q, "profile:education.school", hit) if hit else None
     got = _fill(q, "profile:education.school", edu.school)
     others = tuple(
@@ -1584,7 +1628,8 @@ _HEARD_CANDIDATES = (
 # as a last resort, because it would be untrue
 _NOT_A_SOURCE = re.compile(
     r"referr|employee|friend|recruit|event|fair|campus|universit|school|agency|professor"
-    r"|family|colleague|alumni|networking"
+    r"|family|colleague|alumni|networking|veteran|military|diversity|women|conference"
+    r"|association|society"
 )
 
 
@@ -1729,6 +1774,8 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|\bpreviously (been )?(employed|associated|worked|a student)\b"  # (a university's own)
     r"|\bever (interviewed|interned|applied)\b|\bcurrently (employed|work(ing)?) (by|for|at)\b"
     r"|\b(current|previous) (employee|contractor|or previous)\b|\bcurrent contractor\b"
+    r"|\bdid you (previously|ever) work (for|at)\b"
+    r"|\bare you (currently |presently )?(an? )?employee of\b"
 )
 def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     p = c.profile

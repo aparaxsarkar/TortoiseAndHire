@@ -3,6 +3,8 @@ Everything here is made up."""
 
 from __future__ import annotations
 
+import pytest
+
 from app.applying.workday import WdField
 from app.drafting.questions import Kind
 from app.fillers import FillContext, Outcome, Question, decide
@@ -624,3 +626,64 @@ def test_a_required_assessment_step_stops_the_run_for_me_to_take_it() -> None:
     service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
     out = service.run(tab, _ctx())  # type: ignore[arg-type]
     assert out.stopped is not None and "assessment test" in out.stopped and tab.pressed == 0
+
+
+@pytest.mark.parametrize(
+    ("tree", "chosen"),
+    [
+        # the lone row of a group is taken only when it claims nothing about me
+        (
+            {"Job Board": {"Hire A Veteran": None}, "Website": {"Acme Website": None}},
+            "Acme Website",
+        ),
+        ({"Referral": {"A friend": None}, "Acme Careers": None, "Glassdoor": None}, "Acme Careers"),
+        ({"Social Media": None, "Events": {"Career Fair": None}}, "Social Media"),
+        ({"Referral": None, "Newspaper": None, "Job Board": {"Hire A Veteran": None}}, None),
+    ],
+)
+def test_a_source_list_with_none_of_my_wordings_gives_an_honest_place_or_nothing(
+    tree: dict[str, dict[str, None] | None], chosen: str | None
+) -> None:
+    from app.browser.workday_wizard import PlaywrightWorkdayWizard
+
+    class Lists(PlaywrightWorkdayWizard):
+        def __init__(self) -> None:
+            self.open: dict[str, dict[str, None] | None] = tree
+            self.chip = ""
+
+        def _to_top(self, item: WdField) -> None:
+            self.open = tree
+
+        def _offered(self, item: WdField) -> list[str]:
+            return list(self.open)
+
+        def _press_named(self, wording: str) -> str | None:
+            if wording not in self.open:
+                return None
+            inside = self.open[wording]
+            if inside is None:
+                self.chip = wording
+            else:
+                self.open = dict(inside)
+            return wording
+
+        def _selected(self, item: WdField) -> int:
+            return int(bool(self.chip))
+
+        def _unselect(self, item: WdField) -> None:
+            self.chip = ""
+
+        def _now(self, item: WdField) -> WdField | None:
+            return _wd("source", "How did you hear about us?", value=self.chip)
+
+        def _close_lists(self) -> None:
+            pass
+
+    lists = Lists()
+    item = _wd("source", "How did you hear about us?")
+    if chosen is None:
+        with pytest.raises(LookupError):
+            lists._any_place(item)
+        assert lists.chip == ""
+    else:
+        assert lists._any_place(item) == chosen

@@ -127,3 +127,16 @@ def test_only_a_clear_reset_link_for_this_employer_is_followed() -> None:
     ]
     assert reset_link(links, key) == good
     assert reset_link(links[:-1], key) is None
+
+
+def test_a_last_resort_source_is_a_place_and_never_a_claim_about_me() -> None:
+    from app.applying.workday import source_rank
+
+    assert source_rank("Acme Careers") == 0
+    assert source_rank("Acme Website") == 1 and source_rank("Workday.com") == 1
+    assert source_rank("Job Boards") == 2 and source_rank("Social Media") == 4
+    for claim in ("Hire A Veteran", "Employee Referral", "Career Fair", "Recruiter",
+                  "Campus Event", "Internship Program", "Women in Tech job board"):  # fmt: skip
+        assert source_rank(claim, in_place=True) is None, claim
+    assert source_rank("Glassdoor") is not None
+    assert source_rank("Newspaper") is None and source_rank("Dice", in_place=True) is not None

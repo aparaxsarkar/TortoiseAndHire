@@ -463,15 +463,16 @@ def fill_step(
         if item.value and verify(plan, wizard.read(item)):  # already what I would write
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
+        chosen: str | None = None
         try:
             try:
-                wizard.write(item, value)
+                chosen = wizard.write(item, value)
             except Exception as first:
                 try:
                     if isinstance(first, LookupError):
                         raise first  # (the list has no such option: the same write finds none)
                     sleep(1.0)  # a list that was still closing from the last answer: once more
-                    wizard.write(item, value)
+                    chosen = wizard.write(item, value)
                 except LookupError:
                     # a search list that has no such option: decide again knowing what it has
                     # (the answer for "how did you hear" falls back to another honest source)
@@ -483,7 +484,11 @@ def fill_step(
                     value = again.value
                     plan = PlanField(item.key, plan.label, item.element, kind, again.source, value)
                     d = again
-                    wizard.write(item, value)
+                    chosen = wizard.write(item, value)
+            if chosen is not None:  # (the page had none of my wordings and took another place)
+                plan = PlanField(
+                    item.key, plan.label, item.element, kind, "constant:how_heard-any", chosen
+                )
             got = wizard.read(item)
         except Exception as exc:
             audits.append(
