@@ -687,3 +687,12 @@ def test_a_source_list_with_none_of_my_wordings_gives_an_honest_place_or_nothing
         assert lists.chip == ""
     else:
         assert lists._any_place(item) == chosen
+
+
+def test_a_source_already_chosen_as_a_last_resort_is_not_written_over() -> None:
+    tab = _Tab([_wd("source", "How Did You Hear About Us?", "search", value="Company Website")])
+    result = fill_step(tab, _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert not tab.written and not result.problems
+    claimed = _Tab([_wd("source", "How Did You Hear About Us?", "search", value="Career Fair")])
+    fill_step(claimed, _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert claimed.written == ["source"]

@@ -418,6 +418,11 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                 time.sleep(0.6)
             self._choose(item, _DROPDOWN, value)
         elif item.control == "search":
+            # (a box holds one choice and a new one replaces it, so the count of choices does not
+            # move: what is there is taken out first, or nothing pressed can be told apart from a
+            # group - "Heidrick & Struggles" was once left chosen that way, 2026-12-16)
+            if self._selected(item):
+                self._unselect(item)
             self._open(item)
             try:
                 self._drill(item, value)

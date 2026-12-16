@@ -608,6 +608,29 @@ def _contact_language(q: Question, c: FillContext, label: str) -> Decision | Non
     return _pick_re(q, "constant:english", r"^english\b")
 
 
+@rule(r"statement applicable|sanctions? lists?")
+def _sanctions(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "I am not listed on a sanctions list ..." against "I am listed": not listed
+    if not any("sanction" in norm(o) for o in q.options):
+        return None
+    return _pick_re(q, "constant:not-sanctioned", r"\bi am not (listed|on)\b")
+
+
+@rule(r"describes your current status")
+def _student_status(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "Current Student / Recent Graduate / Other": a student until the profile's end date
+    edu = _education(c)
+    if edu is None or not edu.end_is_expected:
+        return None
+    return _pick_re(q, "profile:education.end_is_expected", r"^current student\b")
+
+
+@rule(r"credit hours?")
+def _credit_hours(q: Question, c: FillContext, label: str) -> Decision | None:
+    # a count the profile does not hold: the degree's name is no answer to it
+    return _review(q, "credit hours: mine to give")
+
+
 @rule(r"^currency( type)?$")
 def _currency(q: Question, c: FillContext, label: str) -> Decision | None:
     if not q.options:
@@ -998,6 +1021,8 @@ def _skills_text(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|\bote\b|on target earnings"
 )
 def _salary(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"outside employment|commitments? to another employer", label):
+        return _delegate(_salary, q, c, label)  # ("... for which you receive compensation")
     pay = c.profile.compensation.salary_expectation
     got = _pick(q, "profile:compensation.salary_expectation", [pay] if pay else [])
     if got is None and pay and q.options:
@@ -1373,6 +1398,8 @@ def _bachelor_year(q: Question, c: FillContext, label: str) -> Decision | None:
     r"^(?!.*\bgpa\b).*(graduat|completion date|expected (end|completion)|degree (date|completion))"
 )
 def _graduation(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"^(which|what) (school|university|college)\b", label):
+        return _delegate(_graduation, q, c, label)  # "which school did you graduate from?"
     if q.options and re.match(r"(are|is|do|have|did) you\b", label):
         # a yes / no ("... or have graduated within the past 12 months?") is not a date: the next
         # rule that names it (enrolled, ...) decides
@@ -1788,7 +1815,11 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     if got is None and q.options and not p.worked_here_before_default:
         # "I have not worked at DoorDash" / "I have not previously been employed at Affirm": the
         # options are not a Yes / No, but one of them says no (said by me, 2026-12-05)
-        got = _pick_re(q, source, r"\b(have not|haven t|never|not previously|not ever|none)\b")
+        got = _pick_re(
+            q,
+            source,
+            r"\b(have not|haven t|never|not previously|not ever|none|not to my knowledge)\b",
+        )
     return got
 
 
@@ -1811,6 +1842,10 @@ def _whatsapp_number(q: Question, c: FillContext, label: str) -> Decision | None
     r"|outside business activit|investment[^?]{0,40}(5 |five )(percent|%)|familial relationship"
     r"|(working|worked|work) on a project (with|for)"
     r"|(family|relatives?)\b[^?]{0,50}\b(health ?care|physician|clinician|medical) "
+    r"|(family|personal)\b[^?]{0,40}\brelationships? with\b[^?]*\bemployee"
+    r"|have a relationship\b[^?]{0,40}\bwith (anyone|someone)\b[^?]*\b(employed|works?)\b"
+    r"|to the best of your knowledge\b.*\bmember of your (immediate )?(family|household)"
+    r"|to the best of your knowledge are you a (current or former|former or current) employee"
 )
 def _conflict(q: Question, c: FillContext, label: str) -> Decision | None:
     # said 2026-12-15: a conflict of interest, and any relative or close friend who works at the
@@ -2138,7 +2173,7 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
             e.veteran_status,
             r"identify as one or more|am a (protected )?veteran|^yes",
             r"^(i am |am )?not a (protected )?veteran|^no\b"
-            r"|^(?!.*identify as a veteran).*not a (protected )?veteran",
+            r"|^(?!.*identify as a veteran).*not a (protected )?veteran|^non ?veteran\b",
             "veteran_status",
         )
     if "disabilit" in label:
@@ -2394,6 +2429,9 @@ def _fixed(q: Question, c: FillContext) -> Decision | None:
     return None
 
 
+_NEVER_FEDERAL = re.compile(r"^i have never been employed by the (u s|us|united states) federal")
+
+
 def _standing(q: Question, c: FillContext) -> Decision | None:
     label = q.label.lower()
     plain = norm(q.label)  # ("non compete" also finds "non-compete" and "non\u2011compete")
@@ -2417,6 +2455,12 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
                 hit = choose(q.options, [s.answer])
                 if hit:
                     return _fill(q, source, hit)
+                # "No" to federal service, where the choices are sentences: "I have never been
+                # employed by the U.S. Federal Government". (State and local is not this: a
+                # public university counts there.)
+                never = [o for o in q.options if _NEVER_FEDERAL.search(norm(o))]
+                if norm(s.answer) == "no" and len(never) == 1:
+                    return _fill(q, source, never[0])
                 return _review(q, "a standing answer matches but no option fits it")
             return _fill(q, source, s.answer)
     return None

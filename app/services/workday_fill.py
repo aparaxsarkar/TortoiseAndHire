@@ -25,7 +25,10 @@ from sqlalchemy.orm import Session
 
 from app.applying import FieldAudit, FieldKind, WorkdayWizard
 from app.applying.types import PlanField, verify
-from app.applying.workday import WdField
+from app.applying.workday import (
+    WdField,
+    source_rank,
+)
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.session import session_scope
 from app.drafting.questions import classify
@@ -460,7 +463,10 @@ def fill_step(
             d.values[0] if kind == "pick" and d.values else value,
             alternatives=d.values[1:] if kind == "pick" else (),
         )
-        if item.value and verify(plan, wizard.read(item)):  # already what I would write
+        # (a step read again must leave the last resort it chose: "Company Website" is none of
+        # the wordings, and writing over it lost it, 2026-12-16)
+        kept = item.key == "source" and source_rank(item.value.split("\n")[0]) is not None
+        if item.value and (kept or verify(plan, wizard.read(item))):  # already what I would write
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
         chosen: str | None = None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.fillers.workday_entries import SCHOOL, WORK, entry_answer, wanted
+from app.fillers.workday_entries import SCHOOL, WORK, _formal_names, entry_answer, wanted
 from app.profile.model import Profile
 from tests.unit.fillers.test_mapper import ME
 
@@ -86,7 +86,7 @@ def test_a_school_gives_its_wordings_best_first_and_the_years() -> None:
         "Example State University - Campus",
         "Other",
     )  # fmt: skip  (a school the list does not have is its "Other": last)
-    assert _one(SCHOOL, 0, "fieldOfStudy") == ("Computer Science",)
+    assert _one(SCHOOL, 0, "fieldOfStudy")[0] == "Computer Science"  # formal names after
     assert _one(SCHOOL, 0, "gradeAverage") == ("3.9",)
     assert _one(SCHOOL, 0, "firstYearAttended") == ("2025",)
     assert _one(SCHOOL, 0, "lastYearAttended") == ("2027",)
@@ -115,3 +115,11 @@ def test_a_school_searched_for_in_a_list_is_asked_for_by_name_like_a_text_box() 
     assert search_list is not None and text_box is not None
     assert search_list.candidates == text_box.candidates
     assert search_list.candidates[0] == "Example State University"
+
+
+def test_a_field_of_study_is_also_offered_by_its_formal_name() -> None:
+    assert _formal_names("Computer Science")[0] == "Computer and Information Science"
+    assert _formal_names("Electronics and Communication") == (
+        "Electrical and Electronics Engineering",
+    )
+    assert _formal_names("History") == ()

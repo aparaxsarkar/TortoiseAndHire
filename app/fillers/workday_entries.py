@@ -9,6 +9,7 @@ write (best wording first) and where the answer came from; the page code writes 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.fillers.options import year_month
@@ -94,6 +95,19 @@ def _initials(wordings: tuple[str, ...]) -> list[str]:
 
 _LEVELS = {"bachelor", "master", "associate", "doctor"}
 
+# the government's names for a field (the CIP list some employers draw their choices from)
+_FORMAL = (
+    (r"^computer science\b", ("Computer and Information Science",
+                              "Computer and Information Sciences, General")),
+    (r"\belectri|\belectronic", ("Electrical and Electronics Engineering",)),
+)  # fmt: skip
+
+
+def _formal_names(major: str) -> tuple[str, ...]:
+    return tuple(
+        name for pattern, names in _FORMAL if re.search(pattern, major.lower()) for name in names
+    )
+
 
 def _school(edu: Education, key: str, src: str) -> EntryAnswer | None:
     if key in ("schoolName", "school"):  # (a text box on some forms, a search list on others)
@@ -106,7 +120,7 @@ def _school(edu: Education, key: str, src: str) -> EntryAnswer | None:
         named = (*edu.degree_dropdown_labels, edu.degree)
         return EntryAnswer((*named, *_initials(named), *stems), src)
     if key == "fieldOfStudy":
-        return EntryAnswer((*edu.major_dropdown_labels, edu.major), src)
+        return EntryAnswer((*edu.major_dropdown_labels, edu.major, *_formal_names(edu.major)), src)
     if key == "gradeAverage":
         gpa = edu.gpa_4_scale or edu.gpa
         return EntryAnswer((str(gpa),), src) if gpa else None

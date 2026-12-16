@@ -11,6 +11,8 @@ import datetime as dt
 from dataclasses import replace
 from typing import Any
 
+import pytest
+
 from app.drafting.questions import Kind
 from app.fillers import FillContext, Outcome, Question, decide, decide_all, question_from_stored
 from app.profile.model import Profile
@@ -1995,3 +1997,52 @@ def test_a_clearance_i_do_not_hold_is_said_in_the_lists_own_words() -> None:
     options = ("I do not possess an active security clearance.", "DOD", "Other")
     asked = "If you currently possess an active security clearance, which agency sponsored it?"
     assert _fill(_q(asked, options=options))[0] == options[0]
+
+
+@pytest.mark.parametrize(
+    ("label", "options", "expected"),
+    [
+        ("Which school do you currently attend, or recently graduate from?",
+         ("Other College", "Other"), "Other"),
+        ("Will you maintain any commitments to another employer, or be engaged in any other "
+         "outside employment for which you receive compensation?", ("Yes", "No"), "No"),
+        ("Do you have any family, personal, or close relationships with a current Acme employee?",
+         ("Yes", "No"), "No"),
+        ("Do you have a relationship (dating or familial) with anyone who is employed by Acme?",
+         ("No", "Yes"), "No"),
+        ("To the best of your knowledge, is any member of your family a current Acme employee?",
+         ("Yes", "Not to my knowledge"), "Not to my knowledge"),
+        ("To the best of your knowledge, are you a current or former employee of a client?",
+         ("Yes", "Not to my knowledge"), "Not to my knowledge"),
+        ("Please select the statement applicable to you:",
+         ("I am listed on the sanctions lists", "I am not listed on a sanctions list"),
+         "I am not listed on a sanctions list"),
+        ("Which of the following best describes your current status?",
+         ("Recent Graduate (within 1 year)", "Current Student", "Other"), "Current Student"),
+        ("Are you a Protected Veteran?",
+         ("I am a Disabled Veteran", "Non Veteran", "I choose not to Self-Identify"),
+         "Non Veteran"),
+    ],
+)  # fmt: skip
+def test_questions_that_held_workday_forms(
+    label: str, options: tuple[str, ...], expected: str
+) -> None:
+    kind = Kind.ELIGIBILITY if "Veteran" in label else Kind.OTHER
+    assert _fill(_q(label, kind, options=options))[0] == expected
+
+
+def test_a_no_to_federal_service_takes_the_never_sentence_and_credit_hours_are_mine() -> None:
+    ctx = _ctx(standing_answers=[{"matches": "government employment", "answer": "No"}])
+    federal = (
+        "I have never been employed by the U.S. Federal Government.",
+        "I am currently employed by the U.S. Federal Government.",
+    )
+    asked = _q("U.S. Federal Government Employment status", options=federal)
+    assert _fill(asked, ctx)[0] == federal[0]
+    anywhere = _q(  # (a public university is a government entity: not answered for me)
+        "State Government Employment status",
+        options=("I have never been employed by a Government Entity.", "I am employed by one."),
+    )
+    assert decide(anywhere, ctx).outcome is Outcome.REVIEW
+    hours = _q("How many credit hours towards your degree will you have?", Kind.OTHER)
+    assert decide(hours, ctx).outcome is Outcome.REVIEW
