@@ -727,6 +727,19 @@ def test_a_source_already_chosen_as_a_last_resort_is_not_written_over() -> None:
     assert claimed.written == ["source"]
 
 
+def test_another_option_that_starts_with_my_words_is_not_mine_and_is_written_over() -> None:
+    options = ("I am a Protected Veteran", "I am not a Veteran",
+               "I am not a Veteran, but am a Military Spouse")  # fmt: skip
+    asked = WdField("v", "Please confirm your veteran status:", True, "dropdown", "v", options,
+                    "I am not a Veteran, but am a Military Spouse")  # fmt: skip
+    tab = _Tab([asked])
+    result = fill_step(tab, _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert (
+        tab.written == ["v"] and not result.problems
+    )  # (the kept wrong one is not "already mine")
+    assert tab.fields()[0].value == "I am not a Veteran"
+
+
 def test_further_details_after_the_sponsorship_question_are_my_status_note() -> None:
     ctx = _ctx()
     wa = ctx.profile.work_authorization.model_copy(update={"status_note": "A status note."})

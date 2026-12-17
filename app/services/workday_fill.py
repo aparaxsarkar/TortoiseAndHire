@@ -108,10 +108,17 @@ _MORE_DETAILS = re.compile(
 )
 
 
-def _holds(item: WdField, plan: PlanField, got: str) -> bool:
-    """Is what the page now shows what I meant to write? (A date may show a day I left out.)"""
+def _holds(item: WdField, plan: PlanField, got: str, options: tuple[str, ...] = ()) -> bool:
+    """Is what the page now shows what I meant to write? (A date may show a day I left out.) A
+    list's other option that starts with my words is not mine: "I am not a Veteran, but am a
+    Military Spouse" begins "I am not a Veteran" and was taken for it, kept from an earlier try."""
     if item.control == "date":
         return same_date(plan.value, got)
+    if plan.kind == "pick" and options:
+        shown = " ".join(got.split()).lower()
+        mine = {" ".join(w.split()).lower() for w in (plan.value, *plan.alternatives)}
+        if shown not in mine and any(" ".join(o.split()).lower() == shown for o in options):
+            return False
     return verify(plan, got)
 
 
@@ -548,7 +555,7 @@ def fill_step(
         # (a step read again must leave the last resort it chose: "Company Website" is none of
         # the wordings, and writing over it lost it, 2026-12-16)
         kept = item.key == "source" and source_rank(item.value.split("\n")[0]) is not None
-        if item.value and (kept or _holds(item, plan, wizard.read(item))):  # already mine
+        if item.value and (kept or _holds(item, plan, wizard.read(item), options)):  # already mine
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
         chosen: str | None = None
@@ -592,7 +599,7 @@ def fill_step(
             )
             problems.append(f"could not write: {item.label[:60]}")
             continue
-        ok = _holds(item, plan, got)
+        ok = _holds(item, plan, got, options)
         audits.append(
             FieldAudit(
                 item.key,
