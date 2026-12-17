@@ -749,11 +749,17 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         names = [n for n in (now.value if now else "").split("\n") if n]
         return any(_exact(names, w) is not None for w in wanted)
 
+    def clear(self, item: WdField) -> None:
+        self._unselect(item)
+
     def _unselect(self, item: WdField) -> None:
         chip = self._block(item).locator('[data-automation-id="DELETE_charm"]')
         for _ in range(chip.count()):
-            chip.first.click(force=True)
+            # (a script click, not the pointer: a pointer click leaves the pointer where the
+            # list opens again, and the next press chose whatever row was under it)
+            chip.first.evaluate("el => el.click()")
             time.sleep(0.5)
+        self._close_lists()
 
     def _choose(self, item: WdField, selector: str, value: str) -> None:
         options = self._page.locator(selector)

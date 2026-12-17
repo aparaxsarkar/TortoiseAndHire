@@ -311,6 +311,7 @@ def fill_entries(
                 break
             have = now
     done: set[tuple[str, str]] = set()
+    missed: list[tuple[WdField, tuple[str, ...]]] = []  # search lists with no wording found
     for _ in range(MAX_ENTRY_FIELDS):
         items = [f for f in wizard.fields() if f.group]
         todo = next((f for f in items if (f.group, f.key) not in done), None)
@@ -352,8 +353,12 @@ def fill_entries(
                 )
             )
             problems.append(f"could not write: {label}")
+            if todo.control == "search":
+                missed.append((todo, answer.candidates))
             continue
         if value is None:
+            if todo.control == "search":
+                missed.append((todo, answer.candidates))
             # an optional box with nothing to match (a field of study the list lacks) is left
             # empty and said so; a required one stops the step
             ok = not todo.required
@@ -380,7 +385,33 @@ def fill_entries(
         )
         if not ok:
             problems.append(f"did not hold: {label}")
+    _clear_strays(wizard, missed, sleep)
     return audits, problems
+
+
+STRAY_LOOKS = 4  # looks, a second apart, for a row the page chose late
+
+
+def _clear_strays(
+    wizard: WorkdayWizard,
+    missed: list[tuple[WdField, tuple[str, ...]]],
+    sleep: Callable[[float], None],
+) -> None:
+    """A search list that had none of my wordings is meant to stay empty; the page sometimes
+    chooses a row of its own a few seconds after Enter (a field of study held "Archaeology"). Look
+    again once the page has settled and take back anything that is not one of my wordings."""
+    for _ in range(STRAY_LOOKS if missed else 0):
+        sleep(ENTRY_SETTLE)
+        now = {(f.group, f.key): f for f in wizard.fields() if f.group}
+        for item, wordings in missed:
+            found = now.get((item.group, item.key))
+            if found is None or not found.value.strip():
+                continue
+            held = PlanField(item.key, item.label, found.element, "pick", "-", wordings[0])
+            if any(verify(replace(held, value=w), found.value) for w in wordings):
+                continue
+            wizard.clear(found)
+            log.warning("workday.stray_choice_cleared", field=item.key)
 
 
 SKILL_GROUPS = ("languages", "ml_ai", "backend", "data", "infra", "frontend")

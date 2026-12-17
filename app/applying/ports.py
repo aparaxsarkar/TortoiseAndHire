@@ -157,6 +157,10 @@ class WorkdayWizard(WorkdaySession, Protocol):
     def read(self, item: WdField) -> str:
         """What the control holds now."""
 
+    def clear(self, item: WdField) -> None:
+        """Take back whatever a list control holds (a row chosen late, by the page, after a
+        search that found nothing)."""
+
     def has_section(self, section: str) -> bool:
         """Does the step show this entry section at all (some employers ask for the resume
         only)?"""

@@ -376,6 +376,33 @@ def test_panels_are_added_and_every_field_is_written_from_the_profile() -> None:
     assert "Initech" not in repr(audits)  # audits carry names and sources, never values
 
 
+def test_a_row_the_page_chooses_late_in_a_list_that_had_no_wording_is_taken_back() -> None:
+    from app.services.workday_fill import fill_entries
+
+    class Late(_Panels):
+        def __init__(self) -> None:
+            super().__init__(fields_of_study=("Archaeology", "Electrical Engineering"))
+            self.cleared: list[str] = []
+
+        def write(self, item: WdField, value: str) -> None:
+            try:
+                super().write(item, value)
+            except LookupError:
+                # (the page picks a row of its own a moment after a search that found nothing)
+                self.values[(item.group, item.key)] = "Archaeology"
+                raise
+
+        def clear(self, item: WdField) -> None:
+            self.cleared.append(item.key)
+            self.values[(item.group, item.key)] = ""
+
+    tab = Late()
+    fill_entries(tab, _two_and_two(), sleep=lambda _: None)  # type: ignore[arg-type]
+    held = [v for (g, k), v in tab.values.items() if k == "fieldOfStudy"]
+    assert "Archaeology" not in held
+    assert tab.cleared  # (and the choice that was mine stays)
+
+
 def test_a_panel_already_there_is_written_over_not_added_to() -> None:
     from app.services.workday_fill import fill_entries
 
