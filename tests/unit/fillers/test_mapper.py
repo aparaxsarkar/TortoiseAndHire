@@ -2046,3 +2046,25 @@ def test_a_no_to_federal_service_takes_the_never_sentence_and_credit_hours_are_m
     assert decide(anywhere, ctx).outcome is Outcome.REVIEW
     hours = _q("How many credit hours towards your degree will you have?", Kind.OTHER)
     assert decide(hours, ctx).outcome is Outcome.REVIEW
+
+
+@pytest.mark.parametrize(
+    ("label", "options", "expected"),
+    [
+        ("Do you have a relationship (dating or familial) with anyone who is employed by Acme? "
+         "If yes, please identify the person with whom you have this relationship",
+         ("No", "Yes"), "No"),
+        ("If relocation is required, are you willing to relocate at your own cost?",
+         ("Yes", "No", "I will not need to relocate for this opportunity."), "Yes"),
+        ("Do you currently have a noncompete that may impact this job application?",
+         ("Yes", "No"), "No"),
+        ("Do you have any ownership interest, board position, or other role with a supplier?",
+         ("Yes", "No"), "No"),
+        ("Have you previously been considered for a role with Acme (contractor, internship)?",
+         ("Yes", "No"), "No"),
+    ],
+)  # fmt: skip
+def test_more_questions_that_held_workday_forms(
+    label: str, options: tuple[str, ...], expected: str
+) -> None:
+    assert _fill(_q(label, options=options))[0] == expected

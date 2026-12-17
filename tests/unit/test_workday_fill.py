@@ -3,6 +3,8 @@ Everything here is made up."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from app.applying.workday import WdField
@@ -696,3 +698,19 @@ def test_a_source_already_chosen_as_a_last_resort_is_not_written_over() -> None:
     claimed = _Tab([_wd("source", "How Did You Hear About Us?", "search", value="Career Fair")])
     fill_step(claimed, _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
     assert claimed.written == ["source"]
+
+
+def test_further_details_after_the_sponsorship_question_are_my_status_note() -> None:
+    ctx = _ctx()
+    wa = ctx.profile.work_authorization.model_copy(update={"status_note": "A status note."})
+    ctx = replace(ctx, profile=ctx.profile.model_copy(update={"work_authorization": wa}))
+    sponsor = WdField(
+        "a", "Will you require sponsorship for an employment visa?", True, "dropdown", "a",
+        ("Yes", "No"), "",
+    )  # fmt: skip
+    details = WdField("b", "Please provide us with further details.", True, "textarea", "b", (), "")
+    tab = _Tab([sponsor, details])
+    result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert tab.fields()[1].value == "A status note." and not result.problems
+    alone = _Tab([details])  # details about I don't know what: mine
+    assert fill_step(alone, ctx, sleep=lambda _: None, wait=0).problems  # type: ignore[arg-type]

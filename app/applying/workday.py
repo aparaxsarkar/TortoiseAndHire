@@ -180,7 +180,8 @@ _PLACES = tuple(
         r"web ?site|\.com\b",
         r"job ?(board|site|search)",
         r"internet|online",
-        r"social (media|network)|search engine|google|glassdoor|indeed|ziprecruiter|\bother\b",
+        r"social (media|network)|search engine|google|glassdoor|indeed|ziprecruiter|\bother\b"
+        r"|\bmedia\b",
     )
 )
 

@@ -17,7 +17,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import structlog
 from sqlalchemy import select
@@ -98,6 +98,11 @@ class WorkdayRun:
     steps: list[str] = field(default_factory=list)  # the steps filled, in order
     stopped: str | None = None  # why it stopped, if it did
     status: AttemptStatus = AttemptStatus.NEEDS_REVIEW
+
+
+_MORE_DETAILS = re.compile(
+    r"please (provide|give)( us( with)?)? (further|more|additional) (details|information)\.?", re.I
+)
 
 
 def _base(name: str) -> str:
@@ -404,9 +409,11 @@ def fill_step(
         audits += made
         problems += trouble
         items = _drawn(wizard, sleep, wait)  # (panels were added: the step has more questions)
+    asked = ""  # the question before this one: "further details" are about it
     for item in items:
         if item.group:  # an entry's field: written above
             continue
+        before, asked = asked, item.label
         if item.control == "other":
             if item.required:
                 problems.append(f"a control I can't write: {item.label[:60]}")
@@ -430,7 +437,13 @@ def fill_step(
                 options = wizard.options(item)
             except Exception:  # a list that wouldn't open: the answer is judged without it
                 options = ()
-        q = _question(item, options)
+        if item.control == "textarea" and _MORE_DETAILS.fullmatch(item.label.strip(" *")):
+            if "sponsor" in before.lower():  # (else it is "details" about I don't know what)
+                q = _question(replace(item, label=f"{before} {item.label}"), options)
+            else:
+                q = _question(item, options)
+        else:
+            q = _question(item, options)
         d = decide(q, ctx)
         kind = _kind(item)
         if d.outcome is Outcome.REVIEW:

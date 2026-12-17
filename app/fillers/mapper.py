@@ -595,7 +595,9 @@ def _met_them_before(q: Question, c: FillContext, label: str) -> Decision | None
 @rule(r"\bif\b[^?]{0,30}\byes\b[^?]{0,90}(family member|relative|relationship)")
 def _relatives_named(q: Question, c: FillContext, label: str) -> Decision | None:
     # the follow-up of a question whose answer is always no (relatives at the company)
-    return None if q.options else _fill(q, "constant:no-conflict-of-interest", "N/A")
+    if q.options:  # (the Yes / No question itself, with "if yes, identify ..." after it)
+        return _delegate(_relatives_named, q, c, label)
+    return _fill(q, "constant:no-conflict-of-interest", "N/A")
 
 
 @rule(
@@ -964,7 +966,10 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
 @rule(r"relocat")
 def _relocate(q: Question, c: FillContext, label: str) -> Decision | None:
     willing = c.profile.logistics.willing_to_relocate
-    spelled = any(re.search(r"relocat", norm(o)) for o in q.options)
+    # (a plain "Yes" beside "I will not need to relocate" is still a yes / no)
+    spelled = any(re.search(r"relocat", norm(o)) for o in q.options) and not any(
+        norm(o) == "yes" for o in q.options
+    )
     got = None if spelled else _yn(q, "profile:logistics.willing_to_relocate", willing)
     if got is None and q.options and willing:
         # "Yes - I'm in the Bay Area" / "No - but can relocate within 1-2 months" / "will not":
@@ -1196,6 +1201,8 @@ def _full_time_by_year_end(q: Question, c: FillContext, label: str) -> Decision 
     r"|(maintain|continue)[^?]{0,30}commitments? (to|with) (an|any )?other employer"
     r"|engaged in any (other )?outside employment"
     r"|restrictive (clauses?|covenants?)[^?]{0,90}(employer|limit)"
+    r"|currently (have|subject to|bound by) (a |an |any )?non ?compete"
+    r"|ownership interest[^?]{0,80}(board position|supplier|vendor|does business)"
 )
 def _conflicts(q: Question, c: FillContext, label: str) -> Decision | None:
     # conflict-of-interest and disclosure questions (an employer's auditor, federal service,
@@ -1800,6 +1807,7 @@ def _referral(q: Question, c: FillContext, label: str) -> Decision | None:
     r"|\b(interviewed|interned|employed|worked|applied)\b[^?]*\b(before|previously)\b"
     r"|\bpreviously (been )?(employed|associated|worked|a student)\b"  # (a university's own)
     r"|\bever (interviewed|interned|applied)\b|\bcurrently (employed|work(ing)?) (by|for|at)\b"
+    r"|\bpreviously (been )?considered\b"
     r"|\b(current|previous) (employee|contractor|or previous)\b|\bcurrent contractor\b"
     r"|\bdid you (previously|ever) work (for|at)\b"
     r"|\bare you (currently |presently )?(an? )?employee of\b"

@@ -43,7 +43,7 @@ _SCROLL_LIST = """dir => {
 # where a posting is seen, best group first. A group is a whole name like these: a name that only
 # has such a word inside ("104 Job Bank") is a site in a list, not a group to go down into
 _GROUPS = (
-    r"social( network| media)?( sites?)?",
+    r"social( network| media)?( sites?)?|media( sources?)?",
     r"(online )?job (boards?|sites?)|job search( sites?)?",
     r"internet( posting| sources?)?|online( sources?)?|web ?sites?",
 )
