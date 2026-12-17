@@ -1365,7 +1365,7 @@ def _education(c: FillContext) -> Any:
 
 @rule(
     r"level of education|education level|highest (level|education)|highest (completed )?degree"
-    r"|(what|which) degree|degree (are you|do you|you are)"
+    r"|(what|which) degree|degree (are you|do you|you are)|current degree program"
 )
 def _degree(q: Question, c: FillContext, label: str) -> Decision | None:
     edu = _education(c)

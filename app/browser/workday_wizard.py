@@ -15,6 +15,7 @@ import time
 
 from playwright.sync_api import Locator
 
+from app.applying.dates import date_parts
 from app.applying.workday import ENTRY_TITLES, WdField, source_rank
 from app.browser.playwright_browser import pick_option
 from app.browser.workday import PlaywrightWorkdaySession
@@ -211,9 +212,14 @@ def _date_digits(value: str, sections: int) -> str:
     """What is typed into a date box that moves on by itself: MMDDYYYY for three sections,
     MMYYYY for two, YYYY for one. A date the profile keeps as "2027-05-24" (or "2027-05") is
     turned round; one already written with slashes ("05/24/2027") is typed as it is."""
-    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})(?:-(\d{1,2}))?\s*", value):
-        year, month, day = m.group(1), m.group(2).zfill(2), (m.group(3) or "1").zfill(2)
-        return {3: month + day + year, 2: month + year}.get(sections, year)
+    if (parts := date_parts(value)) is not None:
+        year, month, day = parts
+        if month is None:
+            return str(year)
+        return {
+            3: f"{month:02d}{day or 1:02d}{year}",
+            2: f"{month:02d}{year}",
+        }.get(sections, str(year))
     return value.replace("/", "")
 
 

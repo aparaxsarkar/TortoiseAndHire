@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.applying import FieldAudit, FieldKind, WorkdayWizard
+from app.applying.dates import date_parts, same_date
 from app.applying.types import PlanField, verify
 from app.applying.workday import (
     WdField,
@@ -105,6 +106,13 @@ _MORE_DETAILS = re.compile(
 )
 
 
+def _holds(item: WdField, plan: PlanField, got: str) -> bool:
+    """Is what the page now shows what I meant to write? (A date may show a day I left out.)"""
+    if item.control == "date":
+        return same_date(plan.value, got)
+    return verify(plan, got)
+
+
 def _base(name: str) -> str:
     """A step's name without a part count ("Application Questions 1 of 2"), lower case."""
     return re.sub(r"\s+\d+\s+of\s+\d+$", "", name.strip(), flags=re.I).lower()
@@ -141,11 +149,11 @@ def _question(item: WdField, options: tuple[str, ...]):  # type: ignore[no-untyp
 def _page_date(value: str) -> str:
     """A date as the page shows it: "2027-05-24" is "05/24/2027", "2027-05" is "05/2027". A date
     already written with slashes is left as it is."""
-    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*", value):
-        return f"{int(m.group(2)):02d}/{int(m.group(3)):02d}/{m.group(1)}"
-    if m := re.fullmatch(r"\s*(\d{4})-(\d{1,2})\s*", value):
-        return f"{int(m.group(2)):02d}/{m.group(1)}"
-    return value
+    parts = date_parts(value)
+    if parts is None or parts[1] is None:  # (nothing, or a bare year: as it is)
+        return value
+    year, month, day = parts
+    return f"{month:02d}/{day:02d}/{year}" if day else f"{month:02d}/{year}"
 
 
 def _drawn(wizard: WorkdayWizard, sleep: Callable[[float], None], wait: float) -> list[WdField]:
@@ -210,11 +218,33 @@ def _write_entry_field(
 CLEAR_PASSES = 5  # times a "duplicate" complaint is answered before the step counts as refused
 
 
-def _press_past_duplicates(wizard: WorkdayWizard, out: WorkdayRun) -> bool:
+def _retype_websites(wizard: WorkdayWizard, profile: Profile) -> int:
+    """Write each website panel's link again, one at a time: the page sometimes calls two links
+    duplicates that are not (it had not taken the second one in when Save was pressed). How many
+    panels were written."""
+    written = 0
+    panels: list[str] = []
+    for item in wizard.fields():
+        if not item.group.startswith(WEBSITE + "-") or item.key != "url":
+            continue
+        if item.group not in panels:
+            panels.append(item.group)
+        answer = entry_answer(WEBSITE, panels.index(item.group), "url", profile)
+        if answer is not None:
+            wizard.write(item, answer.candidates[0])
+            written += 1
+    return written
+
+
+def _press_past_duplicates(wizard: WorkdayWizard, out: WorkdayRun, profile: Profile) -> bool:
     """Press Save and Continue, taking away what the page calls a duplicate until it moves on.
     A website panel that had to go is put on the record: its fields were written and verified,
     and the form no longer holds them. A form left with no website at all is not `filled`."""
     moved = wizard.next()
+    said = "duplicate website" in " ".join(wizard.errors()).lower()
+    if not moved and said and _retype_websites(wizard, profile):  # (before a panel is taken away)
+        log.info("workday.websites_retyped")
+        moved = wizard.next()
     before = after = 0
     for attempt in range(CLEAR_PASSES):
         if moved:
@@ -479,7 +509,7 @@ def fill_step(
         # (a step read again must leave the last resort it chose: "Company Website" is none of
         # the wordings, and writing over it lost it, 2026-12-16)
         kept = item.key == "source" and source_rank(item.value.split("\n")[0]) is not None
-        if item.value and (kept or verify(plan, wizard.read(item))):  # already what I would write
+        if item.value and (kept or _holds(item, plan, wizard.read(item))):  # already mine
             audits.append(FieldAudit(item.key, plan.label, plan.kind, d.source, False, True))
             continue
         chosen: str | None = None
@@ -523,7 +553,7 @@ def fill_step(
             )
             problems.append(f"could not write: {item.label[:60]}")
             continue
-        ok = verify(plan, got)
+        ok = _holds(item, plan, got)
         audits.append(
             FieldAudit(
                 item.key,
@@ -602,7 +632,7 @@ class WorkdayFillService:
             if result.problems:
                 out.stopped = f"{result.name}: " + "; ".join(result.problems[:4])
                 return out
-            moved = _press_past_duplicates(wizard, out)
+            moved = _press_past_duplicates(wizard, out, ctx.profile)
             for _ in range(FOLLOW_PASSES):
                 if moved:
                     break

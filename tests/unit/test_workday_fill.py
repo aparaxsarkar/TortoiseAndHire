@@ -714,3 +714,45 @@ def test_further_details_after_the_sponsorship_question_are_my_status_note() -> 
     assert tab.fields()[1].value == "A status note." and not result.problems
     alone = _Tab([details])  # details about I don't know what: mine
     assert fill_step(alone, ctx, sleep=lambda _: None, wait=0).problems  # type: ignore[arg-type]
+
+
+def test_two_links_the_page_calls_duplicates_are_written_again_before_one_is_taken_away() -> None:
+    from app.services.workday_fill import WorkdayFillService
+
+    class Wizard(_Tab):
+        def __init__(self) -> None:
+            links = [
+                WdField(
+                    "url", "URL", False, "text", f"webAddress-{n}--url", (), "", f"webAddress-{n}"
+                )
+                for n in (1, 2)
+            ]
+            super().__init__([_wd("city", "City"), *links])
+            self.retyped: list[str] = []
+            self.cleared = 0
+
+        def write(self, item: WdField, value: str) -> None:
+            super().write(item, value)
+            if item.key == "url":
+                self.retyped.append(item.group)
+
+        def errors(self) -> list[str]:
+            return [] if self.retyped else ["Error-URL You can't add duplicate website URLs."]
+
+        def clear_duplicates(self, errors: list[str]) -> bool:
+            self.cleared += 1
+            return True
+
+        def next(self) -> bool:
+            self.pressed += 1
+            ok = bool(self.retyped)
+            self.name = "Review" if ok else self.name
+            return ok
+
+    tab = Wizard()
+    ctx = _ctx()
+    assert ctx.profile.links.github or ctx.profile.links.portfolio
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    out = service.run(tab, ctx)  # type: ignore[arg-type]
+    assert tab.cleared == 0 and tab.pressed >= 2  # (written again, pressed again, nothing deleted)
+    assert not [a for a in out.audits if a.key == "webAddress.removed"]

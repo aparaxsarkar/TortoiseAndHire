@@ -2082,3 +2082,11 @@ def test_an_agreement_that_would_limit_me_in_the_role_is_no() -> None:
         options=("Yes", "No"),
     )
     assert _fill(asked)[0] == "No"
+
+
+def test_the_current_degree_program_is_the_degree_i_am_working_on() -> None:
+    asked = _q(
+        "What is your Current Degree Program?",
+        options=("Associates", "Bachelors", "Masters", "Ph.D."),
+    )
+    assert _fill(asked)[0] == "Bachelors"  # (the fixture's degree is a Bachelor of Science)
