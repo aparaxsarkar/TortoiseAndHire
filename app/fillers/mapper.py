@@ -2098,7 +2098,8 @@ def _military_status(q: Question, c: FillContext, label: str) -> Decision | None
     return _pick_re(
         q,
         "profile:eeo.veteran_status",
-        r"never served|not (a )?(protected )?veteran|^i am not\b|^no\b",
+        r"never served|^(?!.*\bidentify as a veteran).*not (a )?(protected )?veteran"
+        r"|^i am not\b|^no\b",
     )
 
 

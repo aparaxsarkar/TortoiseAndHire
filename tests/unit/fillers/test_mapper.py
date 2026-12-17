@@ -1644,6 +1644,13 @@ def test_state_military_status_and_the_work_authorization_choices() -> None:
     assert _fill(q)[0] == auth[2]
 
 
+def test_military_status_is_never_the_veteran_who_is_not_a_protected_one() -> None:
+    status = ("I identify as a Veteran, just not a Protected Veteran",
+              "I identify as one or more of the classifications of protected veteran",
+              "I am not a Veteran", "I do not wish to answer")  # fmt: skip
+    assert _fill(_q("Please select your Military Status.", options=status))[0] == status[2]
+
+
 def test_ever_served_in_the_armed_forces_is_no() -> None:
     label = "Have you ever served or are you currently serving in the United States Armed Forces?"
     assert _fill(_q(label, options=("Yes", "No")))[0] == "No"

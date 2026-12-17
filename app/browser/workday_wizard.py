@@ -501,6 +501,21 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
         return self._block(item).locator('[data-automation-id="selectedItem"]').count()
 
     def _drill(self, item: WdField, value: str) -> None:
+        """`_drill_in`, and when nothing wanted was found, nothing is left chosen: a row pressed
+        while looking (a list's first rows are tried as groups) can register after the check
+        that takes it back, and a field of study then held "Archaeology" for a computer
+        scientist."""
+        before = self._selected(item)
+        try:
+            self._drill_in(item, value)
+        except LookupError:
+            wanted = [v for v in value.split("\n") if v.strip()]
+            time.sleep(LIST_WAIT)
+            if self._selected(item) > before and not self._holds(item, wanted):
+                self._unselect(item)
+            raise
+
+    def _drill_in(self, item: WdField, value: str) -> None:
         """Choose one of the wanted wordings (one to a line, best first) from a search list.
 
         A list may be a tree ("Social Network" > "Linkedin"), very long, or empty until something
