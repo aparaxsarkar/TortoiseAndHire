@@ -2068,3 +2068,8 @@ def test_more_questions_that_held_workday_forms(
     label: str, options: tuple[str, ...], expected: str
 ) -> None:
     assert _fill(_q(label, options=options))[0] == expected
+
+
+def test_a_permanent_address_box_gets_my_address() -> None:
+    asked = _q('If you answered "Yes" to question 1, please provide your permanent address.')
+    assert _fill(asked)[0] == "1 Test Way, Testville, NJ 07000"

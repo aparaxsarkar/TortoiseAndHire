@@ -1986,9 +1986,12 @@ def _scholar(q: Question, c: FillContext, label: str) -> Decision | None:
     return _link(q, "profile:links.google_scholar", c.profile.links.google_scholar)
 
 
-@rule(r"street address|mailing address|home address|^address")
+@rule(
+    r"street address|mailing address|home address|^address"
+    r"|(provide|enter|list) (your )?permanent (home |mailing )?address"
+)
 def _street(q: Question, c: FillContext, label: str) -> Decision | None:
-    a = c.profile.personal.address
+    a = c.profile.personal.address  # (my permanent address is this one: said 2026-12-16)
     state = a.state[0] if a.state else None
     if not (a.street and a.city and state and a.postal_code):
         return None
