@@ -123,3 +123,8 @@ def test_a_field_of_study_is_also_offered_by_its_formal_name() -> None:
         "Electrical and Electronics Engineering",
     )
     assert _formal_names("History") == ()
+
+
+def test_computer_science_may_be_a_lists_combined_computer_science_or_engineering_row() -> None:
+    assert "Computer Science or Computer Engineering" in _formal_names("Computer Science")
+    assert "Computer Science or Computer Engineering" not in _formal_names("History")

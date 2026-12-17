@@ -98,7 +98,8 @@ _LEVELS = {"bachelor", "master", "associate", "doctor"}
 # the government's names for a field (the CIP list some employers draw their choices from)
 _FORMAL = (
     (r"^computer science\b", ("Computer and Information Science",
-                              "Computer and Information Sciences, General")),
+                              "Computer and Information Sciences, General",
+                              "Computer Science or Computer Engineering")),
     (r"\belectri|\belectronic", ("Electrical and Electronics Engineering",)),
 )  # fmt: skip
 
