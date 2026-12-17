@@ -1651,6 +1651,28 @@ def test_military_status_is_never_the_veteran_who_is_not_a_protected_one() -> No
     assert _fill(_q("Please select your Military Status.", options=status))[0] == status[2]
 
 
+def test_a_veteran_status_option_with_a_qualifier_is_never_the_answer() -> None:
+    options = ("I identify as a Veteran, just not a Protected Veteran",
+               "I am not a Veteran, but am a Military Spouse",
+               "I am a Protected Veteran", "I am not a Veteran",
+               "I choose not to disclose")  # fmt: skip
+    q = _q("Please confirm your veteran status:", Kind.ELIGIBILITY, options=options)
+    assert _fill(q)[0] == "I am not a Veteran"
+    plain = ("Yes, I am a veteran", "No, I am not a protected veteran")
+    assert _fill(_q("Veteran status", Kind.ELIGIBILITY, options=plain))[0] == plain[1]
+
+
+def test_are_you_a_us_person_is_no_when_a_long_definition_comes_first() -> None:
+    asked = _q(
+        "A U.S. Person is a lawful permanent resident as defined in 8 U.S.C. 1101(a)(20). "
+        "NOTE: Having an employment authorization document (EAD) to work in the United States "
+        "(for example, an H1-B visa) does NOT qualify you as a U.S. Person in most cases. "
+        "Are you a U.S. Person?",
+        options=("Yes", "No"),
+    )
+    assert _fill(asked)[0] == "No"
+
+
 def test_ever_served_in_the_armed_forces_is_no() -> None:
     label = "Have you ever served or are you currently serving in the United States Armed Forces?"
     assert _fill(_q(label, options=("Yes", "No")))[0] == "No"

@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # Submit even where auto-submit is earned (3.9b); after that many I have submitted myself,
     # they go like any other. 0 = no check.
     letter_forms_to_check: int = Field(default=10, ge=0, le=1000)
+    # Workday free-text questions ("why are you interested in this role?") drafted while the form
+    # is filled, from the chosen resume and my notes (3.8). Off: such a question stops the form
+    # for me, as before. Costs a drafting call and a fact-check call per question.
+    workday_draft: bool = False
 
     @property
     def is_production(self) -> bool:

@@ -373,6 +373,34 @@ class DraftService:
         log.info("drafting.done", **report.as_dict())
         return report
 
+    def draft_one(self, job_id: uuid.UUID, question: FormQuestion, *, ats: str) -> DraftRow | None:
+        """Draft one question of a posting whose form is not stored (Workday's is read from the
+        page): the same resume, notes, fact-check and revision as any drafted answer, stored with
+        the others. None when it cannot be drafted - no packet, the judge has not chosen a
+        resume yet, the resume may not be sent, or it is not a question a model drafts."""
+        if self._client is None:
+            raise RuntimeError("DraftService.draft_one needs an LLMClient")
+        with self._session_factory() as session:
+            work = DraftRepository(session).work_for(job_id)
+        if work is None or (self._use_judge and work.judge_status not in _JUDGED):
+            return None
+        key = (work.judged_resume if self._use_judge else None) or work.resume_key
+        resume = self._resumes.get(key)
+        if resume is None or not resume.safe:
+            return None
+        classified = in_its_box(classify(question), ats)
+        if not classified.drafted_by_default:
+            return None
+        job = _Job(work, key, resume, [classified])
+        report = DraftReport()
+        try:
+            rows = self._draft(job, report)
+        except SpendCapReached as exc:
+            log.warning("drafting.spend_cap", reason=str(exc)[:200])
+            return None
+        self._store(job, rows, report)
+        return rows[0]
+
     def _call(self, request: Any, job: _Job, report: DraftReport) -> LLMResponse:
         assert self._client is not None
         response = self._client.complete(request, job_id=job.work.job_id)

@@ -269,6 +269,58 @@ class DraftRepository:
             for row in rows
         ]
 
+    def work_for(self, job_id: uuid.UUID) -> DraftWork | None:
+        """One posting's drafting facts without a stored form (Workday's form is read from the
+        page while it is filled, so there is none): None when it has no packet."""
+        row = self.session.execute(
+            select(
+                Company.name,
+                Job.title,
+                Job.description_text,
+                ApplicationPacket.resume_key,
+                ApplicationPacket.judged_resume,
+                ApplicationPacket.judge_status,
+                Job.location_city,
+                Job.location_region,
+                Job.location_raw,
+                Job.employment_type,
+                Job.company_id,
+            )
+            .join(Company, Company.id == Job.company_id)
+            .join(ApplicationPacket, ApplicationPacket.job_id == Job.id)
+            .where(Job.id == job_id)
+        ).first()
+        if row is None:
+            return None
+        return DraftWork(
+            job_id=job_id,
+            company=row[0],
+            title=row[1],
+            description=row[2],
+            resume_key=row[3],
+            judged_resume=row[4],
+            judge_status=row[5],
+            questions=[],
+            drafted={},
+            ats="workday",
+            location=_where(row[6], row[7], row[8]),
+            employment_type=row[9] or "",
+            company_id=row[10],
+        )
+
+    def stored_answer(self, job_id: uuid.UUID, key: str) -> tuple[str | None, str | None]:
+        """(the answer to write - mine when I edited or approved it, else a drafted one that
+        passed the fact-check - and the stored draft's status) for one question."""
+        row = self.session.execute(
+            select(AnswerDraft.final_answer, AnswerDraft.answer, AnswerDraft.status).where(
+                AnswerDraft.job_id == job_id, AnswerDraft.question_key == key
+            )
+        ).first()
+        if row is None:
+            return None, None
+        mine, answer, status = row
+        return (mine or (answer if status == "ok" else None)), status
+
     def usable_answers(self) -> dict[uuid.UUID, dict[str, str]]:
         """job -> question key -> the answer to write: mine when I edited or approved it, else
         the drafted one when it passed the fact-check (`ok`). Anything else is not usable."""

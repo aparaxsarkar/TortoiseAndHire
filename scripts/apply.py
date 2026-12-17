@@ -273,9 +273,10 @@ def run_workday_account(
         result = service.ensure(tab, url)
         outcome = None
         if fill and result.status is Status.READY:
+            from app.services.workday_drafting import build_drafter
             from app.services.workday_fill import WorkdayFillService
 
-            filler = WorkdayFillService(loaded)
+            filler = WorkdayFillService(loaded, drafter=build_drafter(loaded, settings))
             outcome = filler.run(tab, filler.context(job_id))  # type: ignore[arg-type]
             filler.record(job_id, url, outcome)
     print(

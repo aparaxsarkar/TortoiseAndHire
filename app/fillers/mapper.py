@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -100,6 +101,7 @@ class FillContext:
     today: dt.date = field(default_factory=dt.date.today)  # for a "date" beside a signature
     form_keys: frozenset[str] = frozenset()  # every question's key on this form (what it has)
     transcript_path: str = ""  # the transcript file, when the profile has one
+    job_id: uuid.UUID | None = None  # which posting this is (a free-text answer is drafted for it)
 
     @property
     def internship(self) -> bool:
@@ -429,7 +431,7 @@ _GENERAL_SPONSORSHIP = re.compile(
 
 @rule(r"sponsor|\bvisa|h ?1b|work permit|\bpetition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
-    if re.search(r"^are you an? u s person\b", label):
+    if re.search(r"\bare you an? u s person\b", label):
         # ("... NOTE: an H1-B visa does not make you a U.S. Person": the note is not the question;
         # the answer is no, always - said 2026-12-16)
         return _us_person(q, c, label)
@@ -2087,6 +2089,19 @@ def _ever_served(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:eeo.veteran_status", False)
 
 
+# An option that says plainly "I am not a veteran" - the whole option, nothing added: "not a
+# veteran, but a military spouse" and "a veteran, just not a protected one" are other answers.
+_NOT_A_VETERAN = (
+    r"^(?!.*\b(spouse|but|just|however|except|dependent)\b)(?:"
+    r"(?:i am |am |i m )?(?:not|no longer) (?:a )?(?:protected )?veterans?"
+    r"(?: or have any military affiliation| or protected veteran)?"
+    r"|(?:i am )?(?:a )?non ?veterans?"
+    r"|i (?:have )?never served(?: in the (?:us |u s )?(?:military|armed forces))?"
+    r"|no|no (?:i|we) (?:am|do|have) not[a-z ]*"
+    r")$"
+)
+
+
 @rule(
     r"^(what is )?(your )?(current )?military (status|service)\b"
     r"|\b(your|current) military (status|service)\b"
@@ -2098,8 +2113,7 @@ def _military_status(q: Question, c: FillContext, label: str) -> Decision | None
     return _pick_re(
         q,
         "profile:eeo.veteran_status",
-        r"never served|^(?!.*\bidentify as a veteran).*not (a )?(protected )?veteran"
-        r"|^i am not\b|^no\b",
+        _NOT_A_VETERAN,
     )
 
 
@@ -2202,8 +2216,7 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
         return tri(
             e.veteran_status,
             r"identify as one or more|am a (protected )?veteran|^yes",
-            r"^(i am |am )?not a (protected )?veteran|^no\b"
-            r"|^(?!.*identify as a veteran).*not a (protected )?veteran|^non ?veteran\b",
+            _NOT_A_VETERAN,
             "veteran_status",
         )
     if "disabilit" in label:

@@ -118,6 +118,7 @@ def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: P
     from app.db.session import session_scope
     from app.keystore import Keychain
     from app.services.workday_accounts import WorkdayAccountService
+    from app.services.workday_drafting import build_drafter
     from app.services.workday_fill import WorkdayFillService
     from app.services.workday_liveness import WorkdayLiveness
     from app.services.workday_schedule import WorkdayScheduledService
@@ -141,7 +142,7 @@ def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: P
         url=url,
         live=WorkdayLiveness(),
         accounts=accounts,
-        filler=WorkdayFillService(loaded),
+        filler=WorkdayFillService(loaded, drafter=build_drafter(loaded, get_settings())),
         new_tab=browser.workday_wizard,
     )
 

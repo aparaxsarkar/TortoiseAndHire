@@ -687,3 +687,54 @@ def test_a_form_an_older_reader_read_is_read_again_once(
         select(SourcePosting.source_job_id).where(SourcePosting.job_id == job)
     )
     assert not asked & set(stored)
+
+
+WORKDAY_WHY = FormQuestion(
+    key="q-9a",
+    label="In a few sentences, please share why you are interested in this role:",
+    required=True,
+    field_types=("textarea",),
+)
+
+
+def test_a_workday_question_is_drafted_checked_stored_and_not_drafted_twice(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.services.workday_drafting import WorkdayDrafter
+
+    job = _seed(db_session)
+    provider = _model()
+    service = _service(session_factory, provider)
+    drafter = WorkdayDrafter(service, session_factory=session_factory)
+
+    assert drafter(job, WORKDAY_WHY) == "I built a Python service."
+    stored = _drafts(db_session, job)["q-9a"]
+    assert (stored.status, stored.kind, stored.required) == ("ok", "essay", True)
+    assert [r.purpose for r in provider.sent][-2:] == [Purpose.DRAFT, Purpose.FACTCHECK]
+
+    sent = len(provider.sent)
+    assert drafter(job, WORKDAY_WHY) == "I built a Python service."
+    assert len(provider.sent) == sent  # a stored answer is used again: no second spend
+
+
+def test_a_workday_answer_that_did_not_pass_the_check_is_not_written(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    from app.services.workday_drafting import WorkdayDrafter
+
+    job = _seed(db_session)
+    provider = _model(quote="Won a national robotics prize")  # not in the resume
+    drafter = WorkdayDrafter(_service(session_factory, provider), session_factory=session_factory)
+    assert drafter(job, WORKDAY_WHY) is None
+    assert _drafts(db_session, job)["q-9a"].status == "review"  # stored, for me to read
+    sent = len(provider.sent)
+    assert drafter(job, WORKDAY_WHY) is None
+    assert len(provider.sent) == sent  # not drafted again
+
+
+def test_a_workday_question_is_not_drafted_when_the_judge_has_not_chosen(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session, judge=None)
+    service = _service(session_factory, _model(), use_judge=True)
+    assert service.draft_one(job, WORKDAY_WHY, ats="workday") is None

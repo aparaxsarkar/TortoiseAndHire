@@ -32,11 +32,12 @@ from app.applying.workday import (
 )
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.session import session_scope
-from app.drafting.questions import classify
+from app.drafting.questions import DRAFTED, classify
 from app.fillers import (
     SCHOOL,
     WEBSITE,
     WORK,
+    Decision,
     FillContext,
     Outcome,
     decide,
@@ -51,6 +52,7 @@ from app.profile import LoadedProfile
 from app.profile.model import Profile
 from app.resume_choice.policy import USE_JUDGE
 from app.schemas.forms import FormQuestion
+from app.services.workday_drafting import Drafter
 
 log = structlog.get_logger(__name__)
 
@@ -457,8 +459,10 @@ def fill_step(
     *,
     sleep: Callable[[float], None] = time.sleep,
     wait: float = PAGE_WAIT,
+    draft: Callable[[WdField], str | None] | None = None,
 ) -> StepResult:
-    """Fill every question of the current step and say whether it can go on."""
+    """Fill every question of the current step and say whether it can go on. `draft` writes an
+    answer for a free-text question nothing else answers (off unless the caller gives one)."""
     items = _drawn(wizard, sleep, wait)
     name = wizard.step()
     if not items:
@@ -507,6 +511,10 @@ def fill_step(
             q = _question(item, options)
         d = decide(q, ctx)
         kind = _kind(item)
+        if d.outcome is Outcome.REVIEW and draft is not None and q.kind in DRAFTED:
+            text = draft(item)  # (a question about me or the role: written from my resume)
+            if text:
+                d = Decision(q.key, Outcome.FILL, "drafted", (text,))
         if d.outcome is Outcome.REVIEW:
             problems.append(f"needs an answer: {item.label[:60]}")
             audits.append(
@@ -609,10 +617,35 @@ class WorkdayFillService:
         *,
         session_factory: SessionFactory = session_scope,
         sleep: Callable[[float], None] = time.sleep,
+        drafter: Drafter | None = None,
     ) -> None:
         self._loaded = loaded
         self._session_factory = session_factory
         self._sleep = sleep
+        self._drafter = drafter  # None: a free-text question stops the form for me
+
+    def _draft_for(self, ctx: FillContext) -> Callable[[WdField], str | None] | None:
+        drafter, job_id = self._drafter, ctx.job_id
+        if drafter is None or job_id is None:
+            return None
+
+        def draft(item: WdField) -> str | None:
+            question = FormQuestion.model_validate(
+                {
+                    "key": item.key,
+                    "label": item.label,
+                    "required": item.required,
+                    "field_types": list(_FIELD_TYPES.get(item.control, ("input_text",))),
+                    "options": [],
+                }
+            )
+            try:
+                return drafter(job_id, question)
+            except Exception as exc:  # (a failed call leaves the question for me, as before)
+                log.warning("workday.draft_failed", error=type(exc).__name__)
+                return None
+
+        return draft
 
     def context(self, job_id: uuid.UUID) -> FillContext:
         with self._session_factory() as session:
@@ -632,12 +665,13 @@ class WorkdayFillService:
         resume = str(self._loaded.resume_path(key))
         return FillContext(
             self._loaded.profile, company, title, resume, {}, "workday", location or "",
-            employment or "",
+            employment or "", job_id=job_id,
         )  # fmt: skip
 
     def run(self, wizard: WorkdayWizard, ctx: FillContext) -> WorkdayRun:
         """Fill the steps from where the tab is, stopping at the first thing not clean."""
         out = WorkdayRun()
+        draft = self._draft_for(ctx)
         for _ in range(MAX_STEPS):
             _drawn(wizard, self._sleep, PAGE_WAIT)
             name = wizard.step()
@@ -657,7 +691,7 @@ class WorkdayFillService:
             if _base(name) not in KNOWN_STEPS:
                 out.stopped = f"step not built yet: {name or 'unknown'}"
                 return out
-            result = fill_step(wizard, ctx, sleep=self._sleep)
+            result = fill_step(wizard, ctx, sleep=self._sleep, draft=draft)
             out.audits.extend(result.audits)
             out.steps.append(result.name)
             if result.problems:
@@ -669,7 +703,7 @@ class WorkdayFillService:
                     break
                 # an answer may have made the page ask more (a second question about the year):
                 # read it again, answer what is new, and press once more
-                again = fill_step(wizard, ctx, sleep=self._sleep, wait=FOLLOW_WAIT)
+                again = fill_step(wizard, ctx, sleep=self._sleep, wait=FOLLOW_WAIT, draft=draft)
                 seen = {a.key for a in out.audits}
                 out.audits.extend(a for a in again.audits if a.key not in seen)
                 if again.problems:

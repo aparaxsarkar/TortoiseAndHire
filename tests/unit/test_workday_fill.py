@@ -743,6 +743,42 @@ def test_further_details_after_the_sponsorship_question_are_my_status_note() -> 
     assert fill_step(alone, ctx, sleep=lambda _: None, wait=0).problems  # type: ignore[arg-type]
 
 
+def test_a_free_text_question_nothing_answers_is_drafted_only_when_a_drafter_is_given() -> None:
+    why = WdField(
+        "q", "In a few sentences, please share why you are interested in this role:", True,
+        "textarea", "q", (), "",
+    )  # fmt: skip
+    asked: list[str] = []
+
+    def draft(item: WdField) -> str | None:
+        asked.append(item.key)
+        return "A drafted answer."
+
+    off = _Tab([why])
+    assert fill_step(off, _ctx(), sleep=lambda _: None, wait=0).problems  # type: ignore[arg-type]
+    assert asked == []  # (nothing is drafted unless asked for)
+
+    on = _Tab([why])
+    result = fill_step(on, _ctx(), sleep=lambda _: None, wait=0, draft=draft)  # type: ignore[arg-type]
+    assert not result.problems and asked == ["q"]
+    assert on.fields()[0].value == "A drafted answer."
+    assert [a.source for a in result.audits] == ["drafted"]
+
+    refused = _Tab([why])
+    none = fill_step(refused, _ctx(), sleep=lambda _: None, wait=0, draft=lambda _: None)  # type: ignore[arg-type]
+    assert none.problems  # (a drafter with nothing usable leaves it for me)
+
+
+def test_a_list_question_is_never_drafted() -> None:
+    picked = WdField(
+        "p", "Which of these describes you best?", True, "dropdown", "p", ("A", "B"), ""
+    )
+    called: list[str] = []
+    tab = _Tab([picked])
+    fill_step(tab, _ctx(), sleep=lambda _: None, wait=0, draft=lambda i: called.append(i.key))  # type: ignore[arg-type,func-returns-value]
+    assert called == []
+
+
 def test_two_links_the_page_calls_duplicates_are_written_again_before_one_is_taken_away() -> None:
     from app.services.workday_fill import WorkdayFillService
 
