@@ -2090,3 +2090,15 @@ def test_the_current_degree_program_is_the_degree_i_am_working_on() -> None:
         options=("Associates", "Bachelors", "Masters", "Ph.D."),
     )
     assert _fill(asked)[0] == "Bachelors"  # (the fixture's degree is a Bachelor of Science)
+
+
+def test_please_select_your_military_status_is_not_a_veteran() -> None:
+    asked = _q(
+        "Please select your Military Status.",
+        options=(
+            "I identify as one or more of the classifications of Protected Veterans",
+            "I am not a Veteran or have any Military affiliation",
+            "I am active duty military",
+        ),
+    )
+    assert _fill(asked)[0] == "I am not a Veteran or have any Military affiliation"

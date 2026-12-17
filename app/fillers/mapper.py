@@ -527,7 +527,7 @@ _US_PERSON_OPTION = re.compile(
 
 
 @rule(
-    r"u s person|itar|export (control|licen|law|regulation|administration|compliance)"
+    r"u s person|\bitar\b|export (control|licen|law|regulation|administration|compliance)"
     r"|deemed export"
 )
 def _us_person(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -2074,7 +2074,10 @@ def _serving(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:eeo.veteran_status", False)
 
 
-@rule(r"^(what is )?(your )?(current )?military (status|service)\b")
+@rule(
+    r"^(what is )?(your )?(current )?military (status|service)\b"
+    r"|\b(your|current) military (status|service)\b"
+)
 def _military_status(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "What is your military status?": from the profile's veteran answer - not a veteran."""
     if c.profile.eeo.veteran_status is not False:
