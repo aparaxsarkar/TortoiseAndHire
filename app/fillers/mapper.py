@@ -1202,6 +1202,8 @@ def _full_time_by_year_end(q: Question, c: FillContext, label: str) -> Decision 
     r"|engaged in any (other )?outside employment"
     r"|restrictive (clauses?|covenants?)[^?]{0,90}(employer|limit)"
     r"|currently (have|subject to|bound by) (a |an |any )?non ?compete"
+    r"|agreement[^?]{0,40}(current or former|former or current|previous|prior) employer"
+    r"[^?]{0,40}(prevent|limit|restrict)"
     r"|ownership interest[^?]{0,80}(board position|supplier|vendor|does business)"
 )
 def _conflicts(q: Question, c: FillContext, label: str) -> Decision | None:

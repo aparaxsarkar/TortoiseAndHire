@@ -2073,3 +2073,12 @@ def test_more_questions_that_held_workday_forms(
 def test_a_permanent_address_box_gets_my_address() -> None:
     asked = _q('If you answered "Yes" to question 1, please provide your permanent address.')
     assert _fill(asked)[0] == "1 Test Way, Testville, NJ 07000"
+
+
+def test_an_agreement_that_would_limit_me_in_the_role_is_no() -> None:
+    asked = _q(
+        "Do you have an agreement in place with a current or former employer that would "
+        "prevent or limit your ability to do this role at Acme?",
+        options=("Yes", "No"),
+    )
+    assert _fill(asked)[0] == "No"

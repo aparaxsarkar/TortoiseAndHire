@@ -410,7 +410,20 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             for i in range(boxes.count()):
                 boxes.nth(i).set_checked(i in chosen, force=True)
         elif item.control == "checkbox":
-            self._control(item).set_checked(value.lower() == "true", force=True)
+            want = value.lower() == "true"
+            box = self._control(item)
+            try:
+                box.set_checked(want, force=True)
+            except Exception:
+                # (a tick the page ignores when it is clicked by script - Conagra's terms - answers
+                # a pointer that moves onto it and presses, as a hand would, 2026-12-16)
+                if box.is_checked() != want:
+                    box.scroll_into_view_if_needed()
+                    box.hover()
+                    time.sleep(0.3)
+                    self._page.mouse.down()
+                    self._page.mouse.up()
+                    time.sleep(0.6)
         elif item.control == "dropdown":
             self._open(item)
             if len(self._offered(item)) > SHORT_LIST:
