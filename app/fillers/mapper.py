@@ -2078,6 +2078,15 @@ def _serving(q: Question, c: FillContext, label: str) -> Decision | None:
     return _yn(q, "profile:eeo.veteran_status", False)
 
 
+@rule(r"\b(ever )?served or (are you )?currently serving\b|\bhave you (ever )?served in the\b")
+def _ever_served(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "Have you ever served or are you currently serving in the United States Armed Forces?":
+    no - I have never served (said 2026-12-15)."""
+    if c.profile.eeo.veteran_status is not False:
+        return None
+    return _yn(q, "profile:eeo.veteran_status", False)
+
+
 @rule(
     r"^(what is )?(your )?(current )?military (status|service)\b"
     r"|\b(your|current) military (status|service)\b"

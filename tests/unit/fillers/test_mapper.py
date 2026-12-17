@@ -1644,6 +1644,11 @@ def test_state_military_status_and_the_work_authorization_choices() -> None:
     assert _fill(q)[0] == auth[2]
 
 
+def test_ever_served_in_the_armed_forces_is_no() -> None:
+    label = "Have you ever served or are you currently serving in the United States Armed Forces?"
+    assert _fill(_q(label, options=("Yes", "No")))[0] == "No"
+
+
 def test_contractors_outside_activities_whatsapp_and_a_typed_word() -> None:
     mine = ("Yes - I am a current contractor or contingent worker",
             "No - I am not a current contractor or contingent worker")  # fmt: skip
