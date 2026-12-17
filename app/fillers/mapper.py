@@ -429,6 +429,10 @@ _GENERAL_SPONSORSHIP = re.compile(
 
 @rule(r"sponsor|\bvisa|h ?1b|work permit|\bpetition|immigration")
 def _sponsorship(q: Question, c: FillContext, label: str) -> Decision | None:
+    if re.search(r"^are you an? u s person\b", label):
+        # ("... NOTE: an H1-B visa does not make you a U.S. Person": the note is not the question;
+        # the answer is no, always - said 2026-12-16)
+        return _us_person(q, c, label)
     if re.search(r"(become|became) a permanent resident (in|of) (any )?other country", label):
         # "Since obtaining your most recent citizenship, did you afterwards become a permanent
         # resident in any other country?" - only if the profile names a country beyond my own

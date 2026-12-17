@@ -2102,3 +2102,12 @@ def test_please_select_your_military_status_is_not_a_veteran() -> None:
         ),
     )
     assert _fill(asked)[0] == "I am not a Veteran or have any Military affiliation"
+
+
+def test_are_you_a_us_person_is_no_even_when_its_note_names_a_visa() -> None:
+    asked = _q(
+        "Are you a U.S. Person? NOTE: Having an employment authorization document (EAD) to work "
+        "in the United States (for example, an H1-B visa) does NOT qualify you as a U.S. Person.",
+        options=("Yes", "No"),
+    )
+    assert _fill(asked)[0] == "No"
