@@ -1839,6 +1839,18 @@ def _previous(q: Question, c: FillContext, label: str) -> Decision | None:
     return got
 
 
+@rule(
+    r"^(what is |what s |please (enter|provide|give) )?(your |the best )?(best )?"
+    r"(mobile |cell |contact |phone )?(phone|telephone|mobile|cell)( number)?$"
+)
+def _phone_number_box(q: Question, c: FillContext, label: str) -> Decision | None:
+    # "What is your phone number?" as a question of its own (Workday's extra questions)
+    who = c.profile.personal
+    if q.options or not who.phone:
+        return None
+    return _fill(q, "profile:personal.phone", who.phone)
+
+
 @rule(r"^(phone|mobile|cell)[^?]{0,20}whatsapp|whatsapp (phone |mobile )?(number|no)\b")
 def _whatsapp_number(q: Question, c: FillContext, label: str) -> Decision | None:
     # a box for the number itself (a yes/no about being texted is the consent rule's)

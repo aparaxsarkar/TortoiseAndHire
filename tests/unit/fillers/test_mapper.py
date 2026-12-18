@@ -1689,6 +1689,7 @@ def test_contractors_outside_activities_whatsapp_and_a_typed_word() -> None:
            options=YN)  # fmt: skip
     assert _fill(q)[0] == "No"
     assert _fill(_q("Phone / Whatsapp", Kind.PROFILE))[0] == "555 010 7777"
+    assert _fill(_q("What is your phone number?", Kind.PROFILE))[0] == "555 010 7777"
     q = _q("To prove you are a real person, please type Real below", Kind.HUMAN_CHECK)
     assert _fill(q) == ("Real", "rule:typed-word")
     # a real challenge is still never mine
