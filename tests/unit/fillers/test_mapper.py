@@ -1690,6 +1690,22 @@ def test_ever_served_in_the_armed_forces_is_no() -> None:
     assert _fill(_q(label, options=("Yes", "No")))[0] == "No"
 
 
+def test_ever_served_over_a_list_of_veteran_classifications_is_the_not_a_veteran_one() -> None:
+    options = (
+        "I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERANS LISTED ABOVE",
+        "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN",
+        "I AM NOT A VETERAN",
+        "I DO NOT WISH TO SELF-IDENTIFY",
+    )
+    assert _fill(_q("Have you ever served in the military?", options=options))[0] == options[2]
+
+
+def test_a_status_list_with_f1_but_no_opt_or_cpt_gets_the_f1_row() -> None:
+    options = ("E-3", "H-4", "F-1", "H-1B", "L-1", "O-1", "TN", "Not in the U.S.", "Other")
+    q = _q("What is your current immigration status in the United States?", options=options)
+    assert _fill(q)[0] == "F-1"
+
+
 def test_contractors_outside_activities_whatsapp_and_a_typed_word() -> None:
     mine = ("Yes - I am a current contractor or contingent worker",
             "No - I am not a current contractor or contingent worker")  # fmt: skip

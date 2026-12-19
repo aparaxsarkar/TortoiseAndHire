@@ -169,7 +169,19 @@ _FIELDS = """() => [...document.querySelectorAll('[data-automation-id^="formFiel
     return {key: 'attachments', label: raw.replace(/\\*/g, '').trim(), required: raw.includes('*'),
             control: 'file', element: '', options: [], value: names,
             group: ''};
-  }))"""
+  })).concat([...document.querySelectorAll('[data-automation-id$="-FileUpload"]')]
+    .filter(box => box.getAttribute('data-automation-id') !== 'attachments-FileUpload')
+    .map(box => {
+      const id = box.getAttribute('data-automation-id');
+      const wrap = box.closest('[data-automation-id^="formField"]') || box.parentElement;
+      const raw = (wrap.innerText || '').split('\\n').map(t => t.trim()).find(Boolean) || 'Upload';
+      const items = wrap.querySelectorAll('[data-automation-id^="file-upload-item"]');
+      const names = [...items].map(e => e.innerText.trim().split('\\n')[0].trim()).join('\\n');
+      const short = id.replace('-FileUpload', '').slice(-8);
+      return {key: 'upload-' + short, label: raw.replace(/\\*/g, '').trim(),
+              required: raw.includes('*'), control: 'file', element: id, options: [],
+              value: names, group: ''};
+    }))"""
 
 
 # a chip that is a second copy of one in the same list: its "x" is pressed (the name, or null)
@@ -450,8 +462,9 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
                     raise
                 return self._any_place(item)
         elif item.control == "file":
+            inside = f'[data-automation-id="{item.element}"] ' if item.element else ""
             self._page.locator(
-                '[data-automation-id="file-upload-input-ref"]'
+                inside + '[data-automation-id="file-upload-input-ref"]'
             ).first.set_input_files(value)
             time.sleep(UPLOAD_WAIT)  # (Workday reads the file and fills sections from it)
         else:

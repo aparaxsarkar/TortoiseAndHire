@@ -372,8 +372,12 @@ def choose_degree(options: Sequence[str], wanted: Iterable[str]) -> str | None:
                 return option
     for wording in wordings:  # "Master's Degree" is "Masters Degree or Equivalent", not "Masters
         need = _degree_words(wording)  # of Business Administration or Equivalent"
-        if need:
-            hits = [o for o in options if _degree_words(o) == need]
+        if need:  # (a code in brackets after the name is not part of it: "Master of Science (MS)")
+            hits = [
+                o
+                for o in options
+                if _degree_words(o) == need or _degree_words(re.sub(r"\([^)]*\)", " ", o)) == need
+            ]
             if len(hits) == 1:
                 return hits[0]
     for wording in wordings:

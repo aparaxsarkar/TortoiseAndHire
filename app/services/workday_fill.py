@@ -84,6 +84,7 @@ _FIELD_TYPES = {
     "checkbox": ("multi_value_single_select",),
     "checks": ("multi_value_multi_select",),
     "date": ("input_text",),
+    "file": ("input_file",),
 }
 
 
@@ -673,6 +674,7 @@ class WorkdayFillService:
         return FillContext(
             self._loaded.profile, company, title, resume, {}, "workday", location or "",
             employment or "", job_id=job_id,
+            transcript_path=str(self._loaded.document_path("transcript") or ""),
         )  # fmt: skip
 
     def run(self, wizard: WorkdayWizard, ctx: FillContext) -> WorkdayRun:

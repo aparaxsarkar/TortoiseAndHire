@@ -361,8 +361,12 @@ def _attestation(q: Question, c: FillContext, label: str) -> Decision | None:
 )
 def _current_status(q: Question, c: FillContext, label: str) -> Decision | None:
     # "Identify Your Current Status" over a list of visa types: CPT for an internship or a
-    # part-time job, OPT for a full-time one, never STEM OPT (said 2026-12-07: my status)
-    return _visa_status_option(q, c)
+    # part-time job, OPT for a full-time one, never STEM OPT (said 2026-12-07: my status).
+    # A list with no OPT / CPT but an F-1 (USAA: E-3, H-1B, F-1 ...): F-1 - my visa
+    got = _visa_status_option(q, c)
+    if got is None and len(q.options) > 1:
+        got = _pick_re(q, "profile:work_authorization.status", r"^f ?1\b(?!.*stem)")
+    return got
 
 
 @rule(r"\b(may|can|could) (we|i|the company) contact (your|my) (current|present) employer")
@@ -2118,7 +2122,10 @@ def _ever_served(q: Question, c: FillContext, label: str) -> Decision | None:
     no - I have never served (said 2026-12-15)."""
     if c.profile.eeo.veteran_status is not False:
         return None
-    return _yn(q, "profile:eeo.veteran_status", False)
+    got = _yn(q, "profile:eeo.veteran_status", False)
+    if got is None and q.options:  # a list of veteran classifications: "I am not a veteran"
+        got = _pick_re(q, "profile:eeo.veteran_status", _NOT_A_VETERAN)
+    return got
 
 
 # An option that says plainly "I am not a veteran" - the whole option, nothing added: "not a

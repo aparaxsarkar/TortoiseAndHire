@@ -584,6 +584,23 @@ def test_a_degree_matches_across_possessives_dotted_codes_and_an_or_equivalent_t
     assert choose_degree(codes, bt) == "B.S." and choose_degree(codes, ms) == "M.S."
 
 
+def test_a_degree_with_its_code_in_brackets_is_still_the_degree() -> None:
+    from app.fillers.options import choose_degree
+
+    ms = ("Master of Science", "Master's Degree", "M.S.", "MS")
+    bt = ("Bachelor of Technology", "B.Tech", "Bachelor of Science", "Bachelor's Degree")
+    healthcare = (
+        "Bachelor's Degree (BA / BS)",
+        "Master's Degree (MA / MS)",
+        "Master of Technology",
+    )
+    assert choose_degree(healthcare, ms) == "Master's Degree (MA / MS)"
+    csi = ("Bachelor of Computer Science (BCompSc)", "Bachelor of Science (BS)",
+           "Master of Arts (MA)", "Master of Science (MS)")  # fmt: skip
+    assert choose_degree(csi, bt) == "Bachelor of Science (BS)"  # (not the Computer Science one)
+    assert choose_degree(csi, ms) == "Master of Science (MS)"
+
+
 def test_a_step_the_page_refuses_over_a_duplicate_is_cleared_and_pressed_again() -> None:
     """The account already held the links / skills from an earlier application (PNC): the page
     says "duplicate", a panel goes, and Save and Continue is pressed until the page takes it; the
@@ -780,6 +797,20 @@ def test_a_free_text_question_nothing_answers_is_drafted_only_when_a_drafter_is_
     refused = _Tab([why])
     none = fill_step(refused, _ctx(), sleep=lambda _: None, wait=0, draft=lambda _: None)  # type: ignore[arg-type]
     assert none.problems  # (a drafter with nothing usable leaves it for me)
+
+
+def test_a_transcript_upload_box_on_a_questions_page_is_given_the_transcript() -> None:
+    box = WdField(
+        "upload-1", "Upload your most recent unofficial college transcript.", True,
+        "file", "abc-FileUpload", (), "",
+    )  # fmt: skip
+    tab = _Tab([box])
+    ctx = replace(_ctx(), transcript_path="/private/transcript/Transcript.pdf")
+    result = fill_step(tab, ctx, sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert tab.written == ["upload-1"] and not result.problems
+    # no transcript on file: the box is left for me, not skipped in silence
+    none = fill_step(_Tab([box]), _ctx(), sleep=lambda _: None, wait=0)  # type: ignore[arg-type]
+    assert none.problems
 
 
 def test_a_list_question_is_never_drafted() -> None:
