@@ -74,6 +74,10 @@ class Browser(Protocol):
     def tabs(self) -> list[tuple[str, FormPage]]:
         """The open tabs that `mark` named, as (name, tab)."""
 
+    def untagged_tabs(self) -> list[FormPage]:
+        """Open Workday tabs that `mark` never named, or no longer carries a name: the page
+        reloads after Submit and forgets it (CCC, 2026-12-18)."""
+
 
 class Mailbox(Protocol):
     """The mail the worker may read: only the ATS's own sender (3.6, ADR-0014). Raises

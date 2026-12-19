@@ -558,3 +558,64 @@ def test_only_workday_attempts_are_matched_to_receipts(
     attempt = _filled(service, job, "lever")
     assert service.collect_confirmations() == []
     assert _row(db_session, attempt).status == "filled"
+
+
+# --- a Workday tab that forgot its name after Submit ------------------------------------------
+
+HOST = "https://acme.wd1.myworkdayjobs.com/en-US/ext"
+DONE = f"{HOST}/jobTasks/completed/application"
+
+
+def _workday_waiting(
+    db_session: Session,
+    session_factory: SessionFactory,
+    tmp_path: Path,
+    job: uuid.UUID,
+    number: str,
+) -> uuid.UUID:
+    filler = _service(session_factory, tmp_path, FakeBrowser(FakePage()))
+    attempt = _filled(filler, job, "workday")
+    # (the form was filled from a local copy; the attempt records the posting's own address)
+    _row(db_session, attempt).url = f"{HOST}/job/Remote/Research-Intern_{number}"
+    db_session.flush()
+    return attempt
+
+
+def _after_submit(
+    session_factory: SessionFactory, tmp_path: Path, text: str
+) -> tuple[ApplyService, FakePage]:
+    tab = FakePage(untagged=True, url=DONE, text=text)
+    return _service(session_factory, tmp_path, FakeBrowser(pages=[tab])), tab
+
+
+def test_an_untagged_workday_confirmation_tab_is_matched_to_its_job_by_the_requisition(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    mine = _job(db_session, fit=90, age_days=0, title="Research Intern")
+    other = _job(
+        db_session, fit=90, age_days=0, title="Data Analyst"
+    )  # waiting at the same employer
+    waiting = _workday_waiting(db_session, session_factory, tmp_path, mine, "R-0015098")
+    other_waiting = _workday_waiting(db_session, session_factory, tmp_path, other, "R-0099999")
+    service, tab = _after_submit(
+        session_factory,
+        tmp_path,
+        "My Applications Job Title Job Req Status Intern R-0015098 In Process",
+    )
+    [done] = service.collect_confirmations()
+    assert done.attempt_id == waiting and done.verdict == "clean" and tab.closed
+    assert _row(db_session, waiting).status == "submitted"
+    assert _row(db_session, other_waiting).status == "filled"  # another job: not touched
+    assert (tmp_path / done.screenshot).exists()
+
+
+def test_an_untagged_confirmation_tab_that_lists_no_waiting_job_is_left_alone(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    job = _job(db_session, fit=90, age_days=0, title="Research Intern")
+    waiting = _workday_waiting(db_session, session_factory, tmp_path, job, "R-0015098")
+    service, tab = _after_submit(
+        session_factory, tmp_path, "My Applications Job Title Job Req Status Designer R-0000001"
+    )
+    assert service.collect_confirmations() == []
+    assert not tab.closed and _row(db_session, waiting).status == "filled"

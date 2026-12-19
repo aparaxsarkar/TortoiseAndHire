@@ -33,6 +33,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -52,7 +53,7 @@ from app.applying import (
     PlanField,
     can_move,
 )
-from app.applying.mail import receipt_for
+from app.applying.mail import page_names_job, receipt_for
 from app.applying.posting import GONE
 from app.applying.submission import (
     SubmitPolicy,
@@ -371,7 +372,54 @@ class ApplyService:
             found.append(Confirmed(attempt_id, label, verdict, relative))
             with contextlib.suppress(Exception):
                 page.close()
-        return [*found, *self._collect_receipts()]
+        return [*found, *self._collect_untagged(browser), *self._collect_receipts()]
+
+    def _collect_untagged(self, browser: Browser) -> list[Confirmed]:
+        """A Workday tab that lost its name when the page reloaded after Submit, now on the
+        confirmation page: its job is the one waiting at the same employer whose requisition
+        number or title the page lists. No job, or two, is left alone - never guessed."""
+        try:
+            pages = browser.untagged_tabs()
+        except Exception:
+            return []
+        found: list[Confirmed] = []
+        since = self._clock() - dt.timedelta(days=RECEIPT_DAYS)
+        for page in pages:
+            try:
+                signals = page.signals()
+                if not detect_confirmation(signals):
+                    continue
+            except Exception:  # a tab that went away between looks
+                continue
+            host = urlparse(signals.url).netloc.lower()
+            with self._session_factory() as session:
+                waiting = ApplyAttemptRepository(session).waiting_for("workday", since)
+            matches = [
+                w
+                for w in waiting
+                if urlparse(w[4]).netloc.lower() == host
+                and page_names_job(signals.text, w[3], w[4])
+            ]
+            if len({w[1] for w in matches}) != 1:
+                continue
+            attempt_id, job_id = matches[0][0], matches[0][1]  # (the job's newest attempt)
+            with self._session_factory() as session:
+                already = ApplyAttemptRepository(session).last_submitted(job_id)
+                label = ReviewRepository(session).job_label(job_id)
+            if already is not None or label is None:
+                continue
+            try:
+                shot = self._private_dir / SCREENSHOT_DIR / str(attempt_id) / "03-confirmation.png"
+                page.screenshot(shot)
+            except Exception:
+                continue
+            relative = str(shot.relative_to(self._private_dir))
+            verdict = self.record_submission(attempt_id, shot=relative, proven=True)
+            found.append(Confirmed(attempt_id, label, verdict, relative))
+            log.info("apply.untagged_confirmation", attempt_id=str(attempt_id), verdict=verdict)
+            with contextlib.suppress(Exception):
+                page.close()
+        return found
 
     def _collect_receipts(self) -> list[Confirmed]:
         """A Workday form I submitted whose tab is gone (or never showed the confirmation): the

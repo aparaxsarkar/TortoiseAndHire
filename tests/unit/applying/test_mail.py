@@ -214,3 +214,12 @@ def test_the_employer_workday_is_not_named_by_every_workday_sender() -> None:
     assert receipt_for(said, "Data Scientist Intern", "Acme", "hr@workday.acme.com")
     assert not receipt_for(said, "Data Scientist Intern", "Workday", "hr@workday.acme.com")
     assert not receipt_for(said, "Data Scientist Intern", "Workday", "acme@myworkday.com")
+
+
+def test_a_page_listing_applications_names_a_job_by_requisition_or_title() -> None:
+    from app.applying.mail import page_names_job
+
+    url = "https://acme.wd1.myworkdayjobs.com/ext/job/Remote/Research-Intern_R-0015098"
+    assert page_names_job("Active (1) Intern R-0015098 In Process", "Research Intern", url)
+    assert page_names_job("Active Research Intern In Process", "Research Intern", url.split("_")[0])
+    assert not page_names_job("Active Designer R-0000001 In Process", "Research Intern", url)

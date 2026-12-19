@@ -779,6 +779,18 @@ class PlaywrightBrowser:
                     found.append((name, PlaywrightFormPage(page, self._port)))
         return found
 
+    def untagged_tabs(self) -> list[FormPage]:
+        found: list[FormPage] = []
+        for context in self._browser.contexts:
+            for page in context.pages:
+                try:
+                    name = str(page.evaluate("window.name"))
+                except Exception:  # a tab that is gone or still loading
+                    continue
+                if "myworkdayjobs.com" in page.url and not name.startswith(TAG_PREFIX):
+                    found.append(PlaywrightFormPage(page, self._port))
+        return found
+
     def close(self) -> None:
         """Detach; Chrome itself keeps running."""
         self._browser.close()

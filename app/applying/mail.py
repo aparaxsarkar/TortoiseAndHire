@@ -145,6 +145,17 @@ def receipt_for(subject: str, title: str, company: str, sender: str = "", url: s
     return from_company and not leftover  # (nothing in the subject but the receipt's own words)
 
 
+def page_names_job(text: str, title: str, url: str) -> bool:
+    """Does this page - the candidate's "My Applications" list - show the job: its requisition
+    number, or most of its title? (An untagged confirmation tab is matched to its job by this.)"""
+    lowered = text.lower()
+    number = _requisition(url)
+    if number and re.search(rf"(?<![a-z0-9]){re.escape(number)}(?![a-z0-9])", lowered):
+        return True
+    words = _tokens(title)
+    return bool(words) and len(words & _tokens(text)) >= math.ceil(len(words) * 0.8)
+
+
 # the code comes straight after a colon ("... on your application:" then the code); anything
 # else with eight letters - "resubmit" - is not it
 _AFTER_COLON = re.compile(r":\s*([A-Za-z0-9]+)\b")

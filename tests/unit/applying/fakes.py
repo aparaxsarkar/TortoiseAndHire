@@ -22,7 +22,11 @@ class FakePage:
         confirms: bool = False,
         code_step: bool = False,
         text: str | None = None,
+        url: str | None = None,
+        untagged: bool = False,
     ) -> None:
+        self.url = url or "https://boards.example/job"
+        self.untagged = untagged  # a Workday tab that forgot its name after Submit
         self.page_text = text  # what the page says instead of a form ("Job not found")
         self.values: dict[str, str] = {}
         self.missing = missing or set()  # selectors that aren't on the page: fill raises
@@ -84,7 +88,7 @@ class FakePage:
             text = "Enter the 8-character code to confirm you're a human"
         elif self.submitted and self.confirms:
             text = "Thank you for applying. We have received your application."
-        return PageSignals("https://boards.example/job", "Apply", text, frames)
+        return PageSignals(self.url, "Apply", text, frames)
 
     def code_boxes(self) -> int:
         shown = self.submitted > 0 and self.code_length > 0 and not self.code_entered
@@ -146,6 +150,11 @@ class FakeBrowser:
         if self.broken:
             raise ConnectionError("Chrome isn't running")
         return [(p.tag, p) for p in self.pages if p.tag and not p.closed]  # (a closed tab is gone)
+
+    def untagged_tabs(self) -> list[FakePage]:
+        if self.broken:
+            raise ConnectionError("Chrome isn't running")
+        return [p for p in self.pages if p.untagged and not p.closed]
 
     def new_page(self) -> FakePage:
         if self.broken:
