@@ -1250,6 +1250,17 @@ def _type_of_work(q: Question, c: FillContext, label: str) -> Decision | None:
     return _fill(q, "rule:type-of-work", *wanted) if wanted else None
 
 
+@rule(r"^(employment|job) type( desired)?$|^(desired|preferred) (employment|job) type$")
+def _employment_type_desired(q: Question, c: FillContext, label: str) -> Decision | None:
+    # one list: a role that starts before the May graduation (a spring or winter internship) is
+    # part time beside classes; anything later - an internship too - is full time (said 2026-12-18)
+    beside_classes = bool(
+        re.search(r"spring|winter|part[ -]?time|co-?op", f"{c.title} {c.employment_type}", re.I)
+    )
+    word = r"^part time$" if beside_classes else r"^full time$"
+    return _pick_re(q, "rule:employment-type", word)
+
+
 @rule(
     r"best time (to|for us to) (contact|reach|call)|(preferred|good) time to (contact|reach|call)"
 )

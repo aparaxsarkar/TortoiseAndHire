@@ -2158,3 +2158,19 @@ def test_are_you_a_us_person_is_no_even_when_its_note_names_a_visa() -> None:
         options=("Yes", "No"),
     )
     assert _fill(asked)[0] == "No"
+
+
+def test_employment_type_desired_is_part_time_before_graduation_and_full_time_after() -> None:
+    options = ("Full-time", "Part-time", "Full-time temporary", "Part-time temporary",
+               "Internship or Coop")  # fmt: skip
+
+    def pick(title: str) -> str:
+        q = _q("Employment Type Desired", options=options)
+        return _fill(q, replace(_ctx(), title=title))[0]
+
+    assert pick("Java Software Engineer") == "Full-time"
+    assert (
+        pick("Software Engineer Intern - Summer 2027") == "Full-time"
+    )  # (an internship after May)
+    assert pick("Data Science Internship Spring 2027") == "Part-time"
+    assert pick("Winter Co-op, Platform") == "Part-time"
