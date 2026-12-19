@@ -2266,7 +2266,11 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
             "disability_status",
         )
     if re.search(r"hispanic|\blatin[oax]", label):
-        return tri(e.hispanic_latino, r"^yes", r"^no\b", "hispanic_latino")
+        got = tri(e.hispanic_latino, r"^yes", r"^no\b", "hispanic_latino")
+        # ("select the ethnicity you identify with ... (not Hispanic or Latino)" over a list of
+        # categories is the race question, not the yes / no one)
+        if got is not None or not re.search(r"\brace\b|ethnic", label):
+            return got
     if re.search(r"lgbt|sexual orientation|orientation", label):
         if e.sexual_orientation:
             return _pick(q, src + "sexual_orientation", list(e.sexual_orientation))

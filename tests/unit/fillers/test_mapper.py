@@ -2190,3 +2190,18 @@ def test_employment_type_desired_is_part_time_before_graduation_and_full_time_af
     )  # (an internship after May)
     assert pick("Data Science Internship Spring 2027") == "Part-time"
     assert pick("Winter Co-op, Platform") == "Part-time"
+
+
+def test_an_ethnicity_list_whose_question_mentions_hispanic_is_the_race_question() -> None:
+    options = (
+        "American Indian or Alaska Native (Not Hispanic or Latino) (United States of America)",
+        "Asian (Not Hispanic or Latino) (United States of America)",
+        "Hispanic or Latino (United States of America)",
+        "Two or More Races (Not Hispanic or Latino) (United States of America)",
+    )
+    label = ("EEO Voluntary Self-Disclosure: You may only select one ethnicity category. Please "
+             "select the ethnicity you identify with, however, if you identify with multiple "
+             '(not Hispanic or Latino), you may select "Two or More Races".')  # fmt: skip
+    q = _q(label, Kind.ELIGIBILITY, options=options)
+    got = decide(q, _ctx())
+    assert got.outcome is Outcome.FILL and got.source.endswith("race_ethnicity")
