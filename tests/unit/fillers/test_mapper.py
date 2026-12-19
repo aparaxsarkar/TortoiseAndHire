@@ -876,14 +876,26 @@ def _petition_ctx(answer: bool | None) -> FillContext:
 
 
 def test_a_question_about_starting_an_immigration_case_is_answered_from_its_own_fact() -> None:
-    # what I need is the employer behind my OPT / CPT, not an H-1B petition
-    q = _q(PETITION, Kind.ELIGIBILITY, options=YN)
-    assert _fill(q, _petition_ctx(False))[0] == "No"
-    assert _fill(q, _petition_ctx(True))[0] == "Yes"
+    # asked about now alone: what I need is the employer behind my OPT / CPT, not a petition
+    now = _q(
+        "Will you now require Acme to commence (“sponsor”) an immigration case in order to "
+        "employ you (for example, H-1B or other employment-based immigration cases)?",
+        Kind.ELIGIBILITY,
+        options=YN,
+    )
+    assert _fill(now, _petition_ctx(False))[0] == "No"
+    assert _fill(now, _petition_ctx(True))[0] == "Yes"
     # no stored answer: never inferred from the general one - it goes to review
-    assert decide(q, _petition_ctx(None)).outcome is Outcome.REVIEW
+    assert decide(now, _petition_ctx(None)).outcome is Outcome.REVIEW
     petition = _q("Will you require us to file a petition for you?", options=YN)
     assert _fill(petition, _petition_ctx(False))[0] == "No"
+
+
+def test_an_immigration_case_asked_about_now_or_in_the_future_is_yes() -> None:
+    q = _q(PETITION, Kind.ELIGIBILITY, options=YN)
+    assert _fill(q, _petition_ctx(False))[0] == "Yes"  # (said 2026-12-18)
+    future = _q("Will you in the future need us to file an H-1B petition?", options=YN)
+    assert _fill(future, _petition_ctx(False))[0] == "Yes"
 
 
 def test_the_general_sponsorship_questions_keep_the_general_answer() -> None:
