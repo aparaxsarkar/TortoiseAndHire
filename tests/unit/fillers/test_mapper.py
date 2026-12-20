@@ -1621,6 +1621,49 @@ def test_an_office_question_with_a_disability_only_in_its_exception_is_the_offic
     assert own.source == "profile:eeo.disability_status"
 
 
+def test_authorized_and_not_authorized_are_the_answers_when_the_list_has_no_yes_or_no() -> None:
+    q = _q("Are you legally authorized to work in the United States?",
+           options=("Authorized", "Not Authorized"))  # fmt: skip
+    assert _fill(q) == ("Authorized", "profile:work_authorization.authorized_us")
+
+
+def test_a_list_of_countries_with_a_no_option_is_answered_by_my_own_citizenship() -> None:
+    options = ("No, I am not a citizen of the countries below.", "Afghanistan", "Belarus", "Cuba",
+               "North Korea", "Sudan or South Sudan")  # fmt: skip
+    q = _q("Are you a Citizen of any of the countries below?", options=options)
+    assert _fill(q)[0] == "No, I am not a citizen of the countries below."
+    mine = _q("Are you a Citizen of any of the countries below?",
+              options=(*options, "Testland"))  # fmt: skip
+    assert _fill(mine)[0] == "Testland"  # (listed: say so)
+
+
+def test_how_soon_could_you_join_is_the_open_ended_choice_for_a_start_months_away() -> None:
+    q = _q("If offered, how soon could you join Acme?",
+           options=("Immediate", "15 days", "30 days", "60 days", "60+ days"))  # fmt: skip
+    got = decide(q, replace(_ctx(), today=dt.date(2026, 12, 20)))
+    assert (got.outcome, got.value) == (Outcome.FILL, "60+ days")
+
+
+def test_a_location_preference_ticks_the_offices_never_remote_only_or_not_open() -> None:
+    options = ("Austin", "Charlotte", "Santa Monica", "Remote only", "Not open to relocation")
+    label = "If this opportunity is available in multiple locations, please indicate your location"
+    q = _q(f"{label} preference.", options=options, types=("multi_value_multi_select",))
+    assert list(decide(q, _ctx()).values) == ["Santa Monica", "Austin", "Charlotte"]
+
+
+def test_the_state_of_a_remote_posting_is_not_applicable_for_an_office_job() -> None:
+    options = ("Remote - Texas", "Remote - California", "NA \u2013 Did not Select Remote",
+               "In-Territory - Sales only")  # fmt: skip
+    q = _q(
+        "If this opportunity is listed as 'Remote' or 'In-Territory Eligible,' please "
+        "confirm the US state where you will be working.",
+        options=options,
+    )
+    assert _fill(q) == ("NA \u2013 Did not Select Remote", "rule:not-remote")
+    remote = replace(_ctx(), location="Remote")
+    assert decide(q, remote).outcome is not Outcome.FILL  # (the state is mine to say)
+
+
 def test_travel_full_time_and_returning_to_a_degree() -> None:
     assert _fill(_q("Are you open to travel?", options=YN))[0] == "Yes"
     q = _q("Will you be able to work full-time during the listed dates of the program?",

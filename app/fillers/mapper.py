@@ -697,9 +697,29 @@ def _status_category(q: Question, c: FillContext, label: str) -> Decision | None
     return _fill(q, "profile:work_authorization.us_citizen", others)
 
 
+def _countries_listed(q: Question, wa: Any) -> Decision | None:
+    """ "Are you a citizen of any of the countries below?" over "No, I am not a citizen of the
+    countries below" and a list of countries: my own country when it is listed, else the No."""
+    none = next(
+        (o for o in q.options if re.match(r"(no|none)\b", norm(o)) and "citizen" in norm(o)), None
+    )
+    countries = [o for o in q.options if o != none]
+    if none is None or len(countries) < 2 or any("citizen" in norm(o) for o in countries):
+        return None
+    if len(q.options) >= 3 and all(len(norm(o).split()) <= 6 for o in countries):
+        mine = norm(wa.citizenship or "")
+        if not mine:
+            return None
+        listed = next((o for o in countries if mine in norm(o) or norm(o) in mine), None)
+        return _fill(q, "profile:work_authorization.citizenship", listed or none)
+    return None
+
+
 @rule(r"citizen|permanent resident|green card|\blpr\b|national of")
 def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
     wa = c.profile.work_authorization
+    if (got := _countries_listed(q, wa)) is not None:
+        return got
     if len(q.options) >= 3 and any("citizen" in norm(o) for o in q.options):
         # "Citizenship Status": (a) U.S. citizen, (b) permanent resident, ... (f) Other (please
         # explain) - the profile says which of the first two I am, else it is "Other"
@@ -754,6 +774,13 @@ def _authorized(q: Question, c: FillContext, label: str) -> Decision | None:
         if wa.authorized_us and wa.require_sponsorship_now_or_future is False:
             return _pick_re(q, "profile:work_authorization.authorized_us", r"for any employer")
         return None
+    if q.options and wa.authorized_us is not None and yes_no(q.options, True) is None:
+        # "Authorized" / "Not Authorized" (no yes or no in the list): the profile's own fact
+        return _pick_re(
+            q,
+            "profile:work_authorization.authorized_us",
+            r"^authori[sz]ed\b" if wa.authorized_us else r"^not authori[sz]ed\b",
+        )
     return _yn(q, "profile:work_authorization.authorized_us", wa.authorized_us)
 
 
@@ -824,7 +851,9 @@ def _offices(q: Question) -> Decision | None:
     if said:
         cap = int(said.group(1)) if said.group(1).isdigit() else _NUMBERS[said.group(1)]
 
-    ordered = sorted(q.options, key=_office_rank)  # (stable: the form's own order within a rank)
+    # ("Not open to relocation" and "Remote only" are not offices: never ticked beside them)
+    places = [o for o in q.options if not re.match(r"(not open|remote only|none)\b", norm(o))]
+    ordered = sorted(places or q.options, key=_office_rank)  # (stable within a rank)
     chosen = ordered[:cap] if cap else ordered
     return _fill(q, "rule:every-office", *chosen)
 
@@ -941,7 +970,7 @@ def _resides_in_place(q: Question, c: FillContext, label: str) -> Decision | Non
     r"|preferred (office |work )?location|(which|what) (of our )?(offices?|locations?)\b"
     r"|office (you )?(would )?(prefer|work)|work location"
     r"|locations? (are )?you('re| are) (applying|interested)|applying (to|for) .*locations?"
-    r"|^office locations?$|^(your )?(preferred )?office$"
+    r"|^office locations?$|^(your )?(preferred )?office$|\blocation preference\b"
 )
 def _posting_location(q: Question, c: FillContext, label: str) -> Decision | None:
     """ "Where in the US will you be working from?" / "Preferred office location": where the
@@ -980,6 +1009,19 @@ def _posting_location(q: Question, c: FillContext, label: str) -> Decision | Non
         best = _best_office(q.options)
         return _fill(q, "rule:office-order", best) if best else None
     return _fill(q, "posting:location", hit)
+
+
+@rule(
+    r"listed as ['\u2019]?remote|in territory eligible"
+    r"|confirm the (us|u s) state where you will be working"
+)
+def _remote_state(q: Question, c: FillContext, label: str) -> Decision | None:
+    """ "If this opportunity is listed as 'Remote' ... confirm the US state where you will be
+    working": a posting with an office is not remote - the option that says so ("NA - Did not
+    Select Remote"). A remote posting is left for me (the state is my own)."""
+    if re.search(r"\bremote\b", norm(c.location)):
+        return None
+    return _pick_re(q, "rule:not-remote", r"^n/?a\b|did not select remote|not remote")
 
 
 @rule(r"relocat")
@@ -1335,6 +1377,7 @@ def _reasons_for_leaving(q: Question, c: FillContext, label: str) -> Decision | 
 
 @rule(
     r"start date|when (can|could|would) you (start|begin|join)|available to start|earliest"
+    r"|how soon (can|could|would|will) you (start|begin|join)"
     r"|notice period|start working|date available|when are you available|availability"
 )
 def _start(q: Question, c: FillContext, label: str) -> Decision | None:

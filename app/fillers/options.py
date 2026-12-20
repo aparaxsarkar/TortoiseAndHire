@@ -236,7 +236,7 @@ def _within_days(option: str) -> float | None:
     if re.search(r"\b(immediate|immediately|asap|right away|now)\b", low):
         return 0
     amounts = re.findall(
-        r"(\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")\s*(day|week|month|year)s?\b", low
+        r"(\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")\+?\s*(day|week|month|year)s?\b", low
     )
     if not amounts:
         return None
