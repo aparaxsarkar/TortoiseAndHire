@@ -2258,7 +2258,9 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
             _NOT_A_VETERAN,
             "veteran_status",
         )
-    if "disabilit" in label:
+    # ("... unless you require an accommodation for a disability" is the office question: the
+    # word sits in its exception, so only the part before it says what is being asked)
+    if "disabilit" in re.split(r"\b(?:unless|except|barring|absent)\b", label)[0]:
         return tri(
             e.disability_status,
             r"^yes|i have a disability",

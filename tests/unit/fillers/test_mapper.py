@@ -1607,6 +1607,20 @@ def test_the_office_i_would_rather_work_from_follows_my_order_and_avoids_remote(
     assert got[-1].startswith("N/A")  # (remote only where it is a multi-choice, and last)
 
 
+def test_an_office_question_with_a_disability_only_in_its_exception_is_the_office_one() -> None:
+    q = _q(
+        "Are you willing to work at least four days in the office per week, unless you require "
+        "an accommodation for a disability?",
+        Kind.ELIGIBILITY,
+        options=YN,
+    )
+    d = decide(q, _ctx())
+    assert (d.outcome, d.value, d.source) == (Outcome.FILL, "Yes", "profile:logistics.onsite_ok")
+    mine = ("Yes, I have a disability", "No, I do not", "I do not wish to answer")
+    own = decide(_q("Do you have a disability?", Kind.ELIGIBILITY, options=mine), _ctx())
+    assert own.source == "profile:eeo.disability_status"
+
+
 def test_travel_full_time_and_returning_to_a_degree() -> None:
     assert _fill(_q("Are you open to travel?", options=YN))[0] == "Yes"
     q = _q("Will you be able to work full-time during the listed dates of the program?",
