@@ -81,9 +81,11 @@ class Settings(BaseSettings):
     # they go like any other. 0 = no check.
     letter_forms_to_check: int = Field(default=10, ge=0, le=1000)
     # Workday free-text questions ("why are you interested in this role?") drafted while the form
-    # is filled, from the chosen resume and my notes (3.8). Off: such a question stops the form
-    # for me, as before. Costs a drafting call and a fact-check call per question.
-    workday_draft: bool = False
+    # is filled, from the chosen resume and my notes (3.8). On by default since 2026-12-20, behind
+    # two gates in code: not before 20 clean Workday submissions, and only for a form where free
+    # text is all that is left open. Off: such a question stops the form for me, as before. Costs
+    # a drafting call and a fact-check call per question.
+    workday_draft: bool = True
 
     @property
     def is_production(self) -> bool:

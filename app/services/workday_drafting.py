@@ -13,8 +13,10 @@ from contextlib import AbstractContextManager
 
 from sqlalchemy.orm import Session
 
+from app.applying.submission import CLEAN_RUNS_NEEDED
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.repositories.drafts import DraftRepository
 from app.db.session import session_scope
 from app.drafting.answers import AnswerStatus
@@ -58,12 +60,27 @@ class WorkdayDrafter:
         return answer if answer and status == AnswerStatus.OK.value else None
 
 
+def drafting_earned(
+    session_factory: SessionFactory = session_scope, needed: int = CLEAN_RUNS_NEEDED
+) -> tuple[bool, int]:
+    """(is drafting on Workday forms earned, clean Workday submissions so far): said 2026-12-20 -
+    not before 20 Workday forms have gone through with no edit from me, because a Workday tab
+    that times out is money spent on a form nobody submits."""
+    with session_factory() as session:
+        clean = ApplyAttemptRepository(session).clean_runs().get(WORKDAY, 0)
+    return clean >= needed, clean
+
+
 def build_drafter(
     loaded: LoadedProfile, settings: Settings
 ) -> WorkdayDrafter | None:  # pragma: no cover - the API key, the notes file
     """The drafter, when `workday_draft` is on in the settings; None otherwise (or when there is
     no key for the pipeline's own Anthropic account: the forms then stop for me as before)."""
     if not settings.workday_draft:
+        return None
+    earned, clean = drafting_earned()
+    if not earned:
+        log.info("workday.drafter_waiting", clean=clean, needed=CLEAN_RUNS_NEEDED)
         return None
     try:
         client = build_llm_client(settings)

@@ -638,3 +638,5 @@ No paging, no external uptime check, no log aggregator, no APM, on either
 instance. It's a personal tool with a portfolio demo attached: the signals are
 the two workflow badges, `GET /metrics`, and each instance's own
 `ingestion_runs` table. Add more when it hurts, not before.
+
+**Workday free-text drafting (2026-12-20):** on by default, but it spends nothing until 20 Workday forms have been submitted clean, and then only on a step whose free-text questions are the only thing left open (the log says `workday.drafter_waiting` while it is not earned). `TORTOISEANDHIRE_WORKDAY_DRAFT=false` switches it off. A drafted answer that declines or talks about its writer ("I cannot name one ... so I will not pretend") is never used: it waits for me.

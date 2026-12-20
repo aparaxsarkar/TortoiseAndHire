@@ -799,6 +799,58 @@ def test_a_free_text_question_nothing_answers_is_drafted_only_when_a_drafter_is_
     assert none.problems  # (a drafter with nothing usable leaves it for me)
 
 
+def test_free_text_is_drafted_only_when_it_is_all_that_is_left_open() -> None:
+    from app.services.workday_fill import WorkdayFillService
+
+    why = WdField(
+        "q", "In a few sentences, please share why you are interested in this role:", True,
+        "textarea", "q", (), "",
+    )  # fmt: skip
+    other = WdField(
+        "o", "Which of these describes you best?", True, "dropdown", "o", ("A", "B"), ""
+    )
+    spent: list[str] = []
+
+    def draft(item: WdField) -> str | None:
+        spent.append(item.key)
+        return "A drafted answer."
+
+    service = WorkdayFillService(loaded=None, sleep=lambda _: None)  # type: ignore[arg-type]
+    alone = _Tab([why])
+    result = service._step(alone, _ctx(), draft, 0)  # type: ignore[arg-type]
+    assert not result.problems and spent == ["q"]  # (free text was all that was left: drafted)
+
+    spent.clear()
+    blocked = _Tab([why, other])
+    result = service._step(blocked, _ctx(), draft, 0)  # type: ignore[arg-type]
+    assert result.problems and spent == []  # (something else would stop the form: no money spent)
+
+
+def test_drafting_workday_free_text_is_earned_by_twenty_clean_submissions() -> None:
+    from contextlib import contextmanager
+
+    from app.services import workday_drafting as wd
+
+    class Repo:
+        def __init__(self, session: object) -> None:
+            pass
+
+        def clean_runs(self) -> dict[str, int]:
+            return {"workday": 19, "greenhouse": 40}
+
+    @contextmanager
+    def session():  # type: ignore[no-untyped-def]
+        yield object()
+
+    original = wd.ApplyAttemptRepository
+    wd.ApplyAttemptRepository = Repo  # type: ignore[misc,assignment]
+    try:
+        assert wd.drafting_earned(session) == (False, 19)  # (another ATS's runs do not count)
+        assert wd.drafting_earned(session, needed=19) == (True, 19)
+    finally:
+        wd.ApplyAttemptRepository = original  # type: ignore[misc]
+
+
 def test_a_transcript_upload_box_on_a_questions_page_is_given_the_transcript() -> None:
     box = WdField(
         "upload-1", "Upload your most recent unofficial college transcript.", True,

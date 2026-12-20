@@ -93,6 +93,7 @@ class StepResult:
     name: str
     audits: tuple[FieldAudit, ...] = ()
     problems: tuple[str, ...] = ()  # why the step can't go on: kinds and labels, no values
+    essays: tuple[str, ...] = ()  # the keys of free-text questions left open, to be drafted
     moved: bool = False
 
 
@@ -477,6 +478,7 @@ def fill_step(
         return StepResult(name, (), (f"nothing drawn on the step: {name or 'unknown'}",))
     audits: list[FieldAudit] = []
     problems: list[str] = []
+    essays: list[str] = []
     if name.lower() == "my experience":
         made, trouble = fill_entries(wizard, ctx.profile, sleep=sleep)
         audits += made
@@ -524,6 +526,8 @@ def fill_step(
             if text:
                 d = Decision(q.key, Outcome.FILL, "drafted", (text,))
         if d.outcome is Outcome.REVIEW:
+            if q.kind in DRAFTED:
+                essays.append(item.key)
             problems.append(f"needs an answer: {item.label[:60]}")
             audits.append(
                 FieldAudit(
@@ -615,7 +619,13 @@ def fill_step(
         )
         if not ok:
             problems.append(f"did not hold: {item.label[:60]}")
-    return StepResult(name, tuple(audits), tuple(problems))
+    return StepResult(name, tuple(audits), tuple(problems), tuple(essays))
+
+
+def only_essays_left(result: StepResult) -> bool:
+    """Are free-text questions the only thing keeping the step from going on? Then (and only
+    then) drafting them is worth paying for: a form with anything else open stops anyway."""
+    return bool(result.essays) and len(result.problems) == len(result.essays)
 
 
 class WorkdayFillService:
@@ -677,6 +687,21 @@ class WorkdayFillService:
             transcript_path=str(self._loaded.document_path("transcript") or ""),
         )  # fmt: skip
 
+    def _step(
+        self,
+        wizard: WorkdayWizard,
+        ctx: FillContext,
+        draft: Callable[[WdField], str | None] | None,
+        wait: float = PAGE_WAIT,
+    ) -> StepResult:
+        """The step filled without any drafting first; the free-text questions are drafted (a
+        second pass that finds the rest already answered) only when they are all that is left -
+        said 2026-12-20: no tokens on a form that something else would stop anyway."""
+        result = fill_step(wizard, ctx, sleep=self._sleep, wait=wait)
+        if draft is not None and only_essays_left(result):
+            return fill_step(wizard, ctx, sleep=self._sleep, wait=FOLLOW_WAIT, draft=draft)
+        return result
+
     def run(self, wizard: WorkdayWizard, ctx: FillContext) -> WorkdayRun:
         """Fill the steps from where the tab is, stopping at the first thing not clean."""
         out = WorkdayRun()
@@ -700,7 +725,7 @@ class WorkdayFillService:
             if _base(name) not in KNOWN_STEPS:
                 out.stopped = f"step not built yet: {name or 'unknown'}"
                 return out
-            result = fill_step(wizard, ctx, sleep=self._sleep, draft=draft)
+            result = self._step(wizard, ctx, draft)
             out.audits.extend(result.audits)
             out.steps.append(result.name)
             if result.problems:
@@ -712,7 +737,7 @@ class WorkdayFillService:
                     break
                 # an answer may have made the page ask more (a second question about the year):
                 # read it again, answer what is new, and press once more
-                again = fill_step(wizard, ctx, sleep=self._sleep, wait=FOLLOW_WAIT, draft=draft)
+                again = self._step(wizard, ctx, draft, FOLLOW_WAIT)
                 seen = {a.key for a in out.audits}
                 out.audits.extend(a for a in again.audits if a.key not in seen)
                 if again.problems:
