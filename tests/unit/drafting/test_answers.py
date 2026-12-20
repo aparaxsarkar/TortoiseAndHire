@@ -17,11 +17,13 @@ from app.drafting.answers import (
     DraftAnswerError,
     DraftedAnswer,
     Posting,
+    about_the_writer,
     check_request,
     draft_request,
     ground,
     parse_check,
     parse_draft,
+    parse_verdicts,
     revise_request,
     with_name,
 )
@@ -351,7 +353,7 @@ def test_the_voice_is_matter_of_fact_not_deferential() -> None:
     assert "Straightforward and matter-of-fact" in text
     assert "never by praising the company or being modest on your own behalf" in text
     assert "what they know that I do not" in text  # named as the thing not to write
-    assert DRAFT_VERSION.startswith("2026-12-08")  # a prompt change is a new version
+    assert DRAFT_VERSION >= "2026-12-08"  # a prompt change is a new version
 
 
 def test_an_open_question_gets_strengths_and_a_shortcoming_only_when_named() -> None:
@@ -378,3 +380,79 @@ def test_a_statement_of_interest_or_of_what_i_have_not_done_needs_no_source() ->
     assert _ground("I built Kubernetes operators.", fact).unsupported == (
         "Built Kubernetes operators at Initech",
     )
+
+
+# --- an answer that declines or talks about its writer (2026-12-20) ---------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I cannot name one recent publication with confidence, so I will not pretend to.",
+        "I can't honestly cite a specific paper here.",
+        "I am unable to point to a single advance.",
+        "As an AI, I do not have favorites.",
+        "To be honest, I have not followed the recent publications in this area.",
+        "I do not have a favorite recent paper to share.",
+        "I will not pretend to know the answer.",
+        "[insert your answer here]",
+        "N/A",
+    ],
+)
+def test_an_answer_that_declines_or_talks_about_its_writer_is_caught(answer: str) -> None:
+    assert about_the_writer(answer)
+    result = _ground(answer, [])
+    assert result.status is AnswerStatus.REVIEW
+    assert any("declines or talks about its writer" in p for p in result.problems)
+    assert result.revisable == ()  # (nothing to remove from a refusal: a person answers it)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I cannot wait to work on the retrieval team at Acme.",
+        "At Initech I built a Python service that cut report time by 40% for 3 teams.",
+        "I have not used Cowork, but I have built agents with the Claude API.",
+        "I trained a large language model on 12,000 images of Acme parts.",
+        "I cannot claim experience with Jira, but I have tracked issues in GitHub.",
+    ],
+)
+def test_an_ordinary_answer_is_not_taken_for_a_refusal(answer: str) -> None:
+    assert about_the_writer(answer) is None
+
+
+def test_the_checker_can_refuse_to_send_an_answer_that_no_pattern_caught() -> None:
+    text = json.dumps(
+        {
+            "answers": {
+                "Q1": {"claims": [], "sendable": True, "reason": ""},
+                "Q2": {"claims": [], "sendable": False, "reason": "it dodges the question"},
+                "Q3": {"claims": []},
+            }
+        }
+    )
+    assert parse_verdicts(text, ["Q1", "Q2", "Q3"]) == {
+        "Q1": "",
+        "Q2": "it dodges the question",
+        "Q3": "the checker would not send it",  # (silence is not approval)
+    }
+    result = ground(
+        "I like machines.",
+        WHY,
+        [],
+        resume=RESUME,
+        posting=POSTING.excerpt,
+        rejected="it dodges the question",
+    )
+    assert result.status is AnswerStatus.REVIEW
+    assert result.revisable == ()
+
+
+def test_the_drafter_and_the_checker_are_told_about_refusals() -> None:
+    assert "return an empty string" in DRAFT_INSTRUCTIONS
+    assert "I will not pretend" in DRAFT_INSTRUCTIONS
+    assert '"sendable"' in CHECK_INSTRUCTIONS
+    req = check_request(POSTING, {"Q1": WHY}, {"Q1": "x"}, RESUME)
+    assert req.json_schema is not None
+    entry = req.json_schema["properties"]["answers"]["properties"]["Q1"]
+    assert {"sendable", "reason"} <= set(entry["required"])

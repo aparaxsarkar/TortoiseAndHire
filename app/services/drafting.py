@@ -59,6 +59,7 @@ from app.drafting.answers import (
     ground,
     parse_check,
     parse_draft,
+    parse_verdicts,
     revise_request,
 )
 from app.drafting.questions import (
@@ -420,7 +421,9 @@ class DraftService:
         base: dict[str, Any] = {"model": call.request.model}
 
         def grounded_all(
-            texts: Mapping[str, str], claims: Mapping[str, list[Claim]]
+            texts: Mapping[str, str],
+            claims: Mapping[str, list[Claim]],
+            rejected: Mapping[str, str],
         ) -> dict[str, Grounded]:
             return {
                 qid: ground(
@@ -430,19 +433,20 @@ class DraftService:
                     resume=job.resume.text,
                     posting=posting.excerpt,
                     notes=self._notes,
+                    rejected=rejected.get(qid, ""),
                 )
                 for qid in texts
             }
 
         note: str | None = None
         try:
-            claims = self._check(posting, call.ids, drafts, job, report)
+            claims, rejected = self._check(posting, call.ids, drafts, job, report)
         except (ProviderError, DraftAnswerError) as exc:
-            claims, note = {}, f"fact-check failed: {str(exc)[:300]}"
+            claims, rejected, note = {}, {}, f"fact-check failed: {str(exc)[:300]}"
         except SpendCapReached as exc:
-            claims, note = {}, "not fact-checked: the spend cap was reached"
+            claims, rejected, note = {}, {}, "not fact-checked: the spend cap was reached"
             report.stopped = str(exc)
-        results = grounded_all(drafts, claims)
+        results = grounded_all(drafts, claims, rejected)
         first_round = {qid: list(g.unsupported) for qid, g in results.items()}
 
         flagged = {qid: g.revisable for qid, g in results.items() if g.revisable}
@@ -467,8 +471,8 @@ class DraftService:
                 )
                 new = {revision.ids[n]: text for n, text in texts.items()}
                 questions = {q: call.ids[q] for q in new}
-                rechecked = self._check(posting, questions, new, job, report)
-                results |= grounded_all(new, rechecked)
+                rechecked, re_rejected = self._check(posting, questions, new, job, report)
+                results |= grounded_all(new, rechecked, re_rejected)
                 drafts |= new
                 revised = set(new)
             except (ProviderError, DraftAnswerError) as exc:
@@ -507,9 +511,12 @@ class DraftService:
         drafts: Mapping[str, str],
         job: _Job,
         report: DraftReport,
-    ) -> dict[str, list[Claim]]:
+    ) -> tuple[dict[str, list[Claim]], dict[str, str]]:
+        """(each answer's claims, why the checker would not send an answer - if it would not)."""
         request = check_request(posting, questions, drafts, job.resume.text, self._notes)
-        return parse_check(self._ok(self._call(request, job, report)), list(questions))
+        text = self._ok(self._call(request, job, report))
+        ids = list(questions)
+        return parse_check(text, ids), parse_verdicts(text, ids)
 
     def _row(
         self,

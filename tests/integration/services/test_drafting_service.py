@@ -160,7 +160,9 @@ def _model(
             body = {"answers": {q: {"answer": texts[q]} for q in ids}}
         else:
             claim = {"claim": "built a Python service", "source": "resume", "quote": quote}
-            body = {"answers": {q: {"claims": [claim]} for q in ids}}
+            body = {
+                "answers": {q: {"claims": [claim], "sendable": True, "reason": ""} for q in ids}
+            }
         text = (
             check_text if check_text is not None and request.purpose is Purpose.FACTCHECK else None
         )
@@ -330,6 +332,32 @@ def test_the_plan_prices_without_calling(
         DraftService(RESUMES, session_factory=session_factory).fetch_forms(limit=1)
 
 
+def test_a_refusal_is_stored_for_review_never_as_ok(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    refusal = "I cannot name one recent publication with confidence, so I will not pretend to."
+    service = _service(session_factory, _model(draft=lambda ids: dict.fromkeys(ids, refusal)))
+    service.fetch_forms(limit=10_000)
+    service.run(limit=10_000)
+    why = _drafts(db_session, job)["q_why"]
+    assert why.status == "review" and why.answer == refusal
+    assert any("talks about its writer" in p for p in why.details["problems"])
+
+
+def test_an_answer_the_checker_would_not_send_is_stored_for_review(
+    db_session: Session, session_factory: SessionFactory
+) -> None:
+    job = _seed(db_session)
+    verdict = {"claims": [], "sendable": False, "reason": "it dodges the question"}
+    service = _service(session_factory, _model(check_text=json.dumps({"answers": {"Q1": verdict}})))
+    service.fetch_forms(limit=10_000)
+    service.run(limit=10_000)
+    why = _drafts(db_session, job)["q_why"]
+    assert why.status == "review"
+    assert any("the checker would not send it" in p for p in why.details["problems"])
+
+
 def test_failed_drafts_stop_the_run_and_wait_for_a_retry(
     db_session: Session, session_factory: SessionFactory
 ) -> None:
@@ -443,7 +471,9 @@ def _fixed_on_revision(*, revise: ProviderResult | None = None) -> FakeProvider:
         if request.purpose is Purpose.FACTCHECK and "I led 12 engineers." in request.prompt:
             ids = request.json_schema["properties"]["answers"]["required"]  # type: ignore[index]
             claim = {"claim": "led engineers", "source": "none", "quote": ""}
-            body = {"answers": {q: {"claims": [claim]} for q in ids}}
+            body = {
+                "answers": {q: {"claims": [claim], "sendable": True, "reason": ""} for q in ids}
+            }
             return ProviderResult(Outcome.OK, text=json.dumps(body), model=request.model)
         return grounded.answer(request)
 
