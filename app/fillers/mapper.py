@@ -715,6 +715,20 @@ def _countries_listed(q: Question, wa: Any) -> Decision | None:
     return None
 
 
+def _citizen_or_none(q: Question, c: FillContext) -> Decision | None:
+    """Two options: "I am a U.S. citizen, lawful permanent resident ..." and "I am none of the
+    above" - chosen by the profile's own fact, whatever the question above them says."""
+    yes = [o for o in q.options if re.match(r"(i am )?an? (u s |us )?citizen\b", norm(o))]
+    no = [o for o in q.options if re.match(r"(i am )?none of the above\b", norm(o))]
+    if len(q.options) != 2 or len(yes) != 1 or len(no) != 1:
+        return None
+    wa = c.profile.work_authorization
+    mine = wa.us_citizen_or_lpr if wa.us_citizen_or_lpr is not None else wa.us_citizen
+    if mine is None:
+        return None
+    return _fill(q, "profile:work_authorization.us_citizen_or_lpr", yes[0] if mine else no[0])
+
+
 @rule(r"citizen|permanent resident|green card|\blpr\b|national of")
 def _citizenship(q: Question, c: FillContext, label: str) -> Decision | None:
     wa = c.profile.work_authorization
@@ -2784,6 +2798,10 @@ def _decide(q: Question, c: FillContext) -> Decision:
         got = _eeo(q, c, label)
         if got is not None:
             return got
+    if q.options and (got := _citizen_or_none(q, c)) is not None:
+        return (
+            got  # (a question whose own words say nothing - "Please select one of the following")
+        )
     for pattern, fn in _RULES:
         if pattern.search(label):
             got = fn(q, c, label)

@@ -1664,6 +1664,13 @@ def test_the_state_of_a_remote_posting_is_not_applicable_for_an_office_job() -> 
     assert decide(q, remote).outcome is not Outcome.FILL  # (the state is mine to say)
 
 
+def test_a_two_option_citizen_or_none_list_is_answered_whatever_its_question_says() -> None:
+    options = ("I am a U.S. Citizen, lawful permanent resident or conditional lawful permanent "
+               "resident, Refugee or Asylee", "I am none of the above")  # fmt: skip
+    q = _q("Please select one of the following:", options=options)
+    assert _fill(q) == ("I am none of the above", "profile:work_authorization.us_citizen_or_lpr")
+
+
 def test_travel_full_time_and_returning_to_a_degree() -> None:
     assert _fill(_q("Are you open to travel?", options=YN))[0] == "Yes"
     q = _q("Will you be able to work full-time during the listed dates of the program?",
