@@ -1671,6 +1671,16 @@ def test_a_two_option_citizen_or_none_list_is_answered_whatever_its_question_say
     assert _fill(q) == ("I am none of the above", "profile:work_authorization.us_citizen_or_lpr")
 
 
+def test_a_standing_answer_for_one_employer_is_used_only_on_its_forms() -> None:
+    mine = {"matches": "open to relocation", "answer": "Fixture City", "company": "Acme"}
+    ctx = _ctx(standing_answers=[mine])  # (the test company is "Acme")
+    cities = _q("Are you open to relocation?", options=("No", "Fixture City", "Elsewhere"))
+    assert _fill(cities, ctx) == ("Fixture City", "standing:0")
+    other = replace(ctx, company="Globex")
+    plain = decide(_q("Are you open to relocation?", options=YN), other)
+    assert plain.source != "standing:0"  # (the employer's own list is not Globex's Yes / No)
+
+
 def test_travel_full_time_and_returning_to_a_degree() -> None:
     assert _fill(_q("Are you open to travel?", options=YN))[0] == "Yes"
     q = _q("Will you be able to work full-time during the listed dates of the program?",

@@ -264,6 +264,9 @@ class StandingAnswer(_Section):
     # what to pick when the question is a list of options and `answer` (a sentence) can't be
     # one of them ("Sometimes, not regularly" -> "Yes")
     choice: Text | None = _optional()
+    # only for this employer's forms (a part of its name, any case): "Are you open to relocation?"
+    # is a list of Twitch's cities there and a plain Yes / No on every other form
+    company: Text | None = _optional()
 
 
 class Profile(_Section):

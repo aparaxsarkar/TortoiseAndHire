@@ -2581,6 +2581,8 @@ def _standing(q: Question, c: FillContext) -> Decision | None:
     label = q.label.lower()
     plain = norm(q.label)  # ("non compete" also finds "non-compete" and "non\u2011compete")
     for i, s in enumerate(c.profile.standing_answers):
+        if s.company and norm(s.company) not in norm(c.company):
+            continue  # (an answer for one employer's form only)
         if s.matches.lower() in label or norm(s.matches) in plain:
             source = f"standing:{i}"
             if q.options and s.choice:
