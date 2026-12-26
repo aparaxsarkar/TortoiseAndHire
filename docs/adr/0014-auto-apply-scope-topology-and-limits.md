@@ -324,3 +324,11 @@ What changes in what may be sent where, and what may be claimed:
   overwritten.
 - The AI spend is bounded by the client's own daily and monthly caps (§ AI use); the research uses
   the cheap model, the writing and checking the mid one.
+
+## Addendum — 2026-12-26: more open forms, and none left open for ever (3.7)
+
+- The unattended run now stops filling at **50** filled forms waiting for me, not 30 (the tabs do
+  not strain the laptop). The count is the tabs open in the dedicated Chrome.
+- A form left open **over 24 hours** (six runs back) is closed at the start of the next run and
+  its attempt cleared to be tried again: a few days away must not fill every place and stop the
+  worker. The confirmations are collected first, so a form I did submit is recorded, not retried.

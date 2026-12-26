@@ -444,7 +444,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
      retried; every other waiting tab (filled, or needing you) older than that is closed and its
      attempt marked "not submitted: reset by me", so the job is tried again later and no failure
      is counted against it. The summary says how many were closed;
-  4. then stops filling if 30 filled forms already wait for your Submit (each is a tab);
+  4. then stops filling if 50 filled forms already wait for your Submit (each is a tab);
   5. fills the **20 best-ranked forms across all ATSs** (ranked by fit x freshness, forms still
      waiting on an answer are skipped) - **20 a run, six runs a day: 120 at most**. The day's
      budget is split, so an early run can't use it up on weaker forms before better postings
@@ -460,7 +460,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   and spends nothing - use it after any change to prove launchd can still read the private folder
   and reach everything. Logs: `~/Library/Logs/TortoiseAndHire/apply-*.log` (counts and job
   labels only). Discovery has its own agent (every 4 h), so a posting is considered by the first
-  apply run after it was found. `scripts.scheduled_apply --per-run 20 --max-open 30 --stale-hours 24` are the
+  apply run after it was found. `scripts.scheduled_apply --per-run 20 --max-open 50 --stale-hours 24` are the
   numbers; "chosen hours" and these are my defaults - change them by installing again.
   *Why the private folder moved:* macOS blocks scheduled jobs from `~/Documents` (3.7); it now
   lives at `~/.local/share/TortoiseAndHire-private` (still outside the repo and any cloud sync), and

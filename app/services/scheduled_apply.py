@@ -29,7 +29,7 @@ ATSES: tuple[str, ...] = ("lever", "greenhouse", "ashby")
 @dataclass(frozen=True)
 class SchedulePolicy:
     per_run: int = 20  # forms a run handles, across all ATSs (6 runs a day: 120)
-    max_open: int = 30  # filled forms waiting for my Submit, at most (then the run only collects)
+    max_open: int = 50  # filled forms waiting for my Submit, at most (then the run only collects)
     workday_per_run: int = 5  # Workday jobs a run takes, after the others (3.8d); 0: none
     open_hours: float = 48.0  # ... counted over the last two days: an older tab is a forgotten one
     stale_hours: float = 24.0  # a form open longer is closed at the start of a run (6 runs back)

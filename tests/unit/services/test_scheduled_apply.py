@@ -115,15 +115,15 @@ def test_the_summary_says_what_happened_in_one_notification() -> None:
 def test_too_many_forms_already_waiting_means_only_collecting_not_filling_more() -> None:
     auto = _Auto(["filled"])
     notifier = FakeNotifier()
-    out = _service(auto, _Apply(captured=2, open_forms=30), notifier).run()
+    out = _service(auto, _Apply(captured=2, open_forms=50), notifier).run()
     assert auto.calls == [] and out.filled == 0
-    assert out.skipped and "30 filled forms are waiting" in out.skipped
+    assert out.skipped and "50 filled forms are waiting" in out.skipped
     assert notifier.sent and "2 of your" in notifier.sent[0][1]
 
 
 def test_the_open_limit_trims_a_runs_budget_to_the_room_left() -> None:
     auto = _Auto(["filled"] * 20)
-    out = _service(auto, _Apply(open_forms=25)).run()  # room: 30 - 25
+    out = _service(auto, _Apply(open_forms=45)).run()  # room: 50 - 45
     assert [limit for _, limit, _ in auto.calls] == [5] and out.filled == 5
 
 
@@ -326,18 +326,18 @@ def test_what_i_submitted_by_hand_is_recorded_at_the_end_of_the_run_not_the_star
 
 def test_forms_left_open_over_a_day_are_closed_before_the_room_is_counted() -> None:
     auto = _Auto(["filled"] * 20)
-    apply = _Apply(open_forms=30)  # the whole limit, all of it forgotten forms
-    apply.stale_closed = 30
+    apply = _Apply(open_forms=50)  # the whole limit, all of it forgotten forms
+    apply.stale_closed = 50
     notifier = FakeNotifier()
     out = _service(auto, apply, notifier).run()
     assert apply.stale_calls == [24.0]  # a day: six runs back at one every 4 hours
-    assert out.closed_stale == 30 and out.skipped is None
+    assert out.closed_stale == 50 and out.skipped is None
     assert [limit for _, limit, _ in auto.calls] == [20] and out.filled == 20
-    assert "30 form(s) open too long" in notifier.sent[0][1]
+    assert "50 form(s) open too long" in notifier.sent[0][1]
 
 
 def test_a_run_that_only_closed_old_forms_still_says_so() -> None:
-    apply = _Apply(open_forms=30)
+    apply = _Apply(open_forms=50)
     apply.stale_closed = 3
     out = _service(_Auto([]), apply).run()
     assert out.closed_stale == 3 and not out.quiet
