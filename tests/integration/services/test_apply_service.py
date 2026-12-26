@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.applying import AttemptStatus, FieldKind, HumanCheckPolicy, PlanField
 from app.applying.submission import SubmitPolicy
+from app.db.repositories.workday_queue import CLEARED
 from app.models import Application, ApplyAttempt
 from app.services.apply import ApplyError, ApplyJob, ApplyService
 from tests.integration.conftest import SessionFactory
@@ -619,3 +620,66 @@ def test_an_untagged_confirmation_tab_that_lists_no_waiting_job_is_left_alone(
     )
     assert service.collect_confirmations() == []
     assert not tab.closed and _row(db_session, waiting).status == "filled"
+
+
+def _aged(db_session: Session, attempt: uuid.UUID, hours: float) -> None:
+    _row(db_session, attempt).started_at = NOW - dt.timedelta(hours=hours)
+    db_session.commit()
+
+
+def test_a_form_open_over_a_day_is_closed_and_marked_to_be_tried_again(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 3, db_session)
+    ids = [r.id for r in service.run_batch([
+        ApplyJob(_job(db_session, fit=90, age_days=0), "lever", "u", PLAN, "sde") for _ in range(3)
+    ])]  # fmt: skip
+    _aged(db_session, ids[0], 25)  # forgotten
+    _aged(db_session, ids[1], 23)  # still fresh
+    assert service.close_stale(24) == 1
+    assert pages[0].closed and not pages[1].closed and not pages[2].closed
+    db_session.expire_all()
+    stale = _row(db_session, ids[0])
+    assert stale.status == "failed" and stale.error is not None
+    assert stale.error.startswith(CLEARED)  # a retry, not a failure counted against the job
+    assert _row(db_session, ids[1]).status == "filled"
+    assert service.open_forms(48) == 2
+
+
+def test_a_form_i_submitted_is_recorded_not_closed_to_be_retried(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, pages = _open_tabs(session_factory, tmp_path, 2, db_session)
+    ids = [r.id for r in service.run_batch([
+        ApplyJob(_job(db_session, fit=90, age_days=0), "lever", "u", PLAN, "sde") for _ in range(2)
+    ])]  # fmt: skip
+    for i in ids:
+        _aged(db_session, i, 30)
+    pages[0].submitted, pages[0].confirms = 1, True  # I pressed Submit on the first, days ago
+    assert service.close_stale(24) == 1  # only the second is a forgotten form
+    db_session.expire_all()
+    assert _row(db_session, ids[0]).status == "submitted"  # never marked to be retried
+    assert _row(db_session, ids[1]).status == "failed"
+
+
+def test_the_forms_that_need_me_are_closed_too_and_zero_turns_the_rule_off(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    pages = [FakePage(mangled={"#email": "x"})]  # a field that will not verify: needs me
+    browser = FakeBrowser(pages=pages)
+    service = ApplyService(
+        lambda: browser, private_dir=tmp_path, session_factory=session_factory,
+        clock=lambda: NOW, leave_open=True,
+    )  # fmt: skip
+    [attempt] = [
+        r.id for r in service.run_batch(
+            [ApplyJob(_job(db_session, fit=90, age_days=0), "lever", "u", PLAN, "sde")]
+        )
+    ]  # fmt: skip
+    assert _row(db_session, attempt).status == "needs_review"
+    _aged(db_session, attempt, 48)
+    assert service.close_stale(0) == 0 and not pages[0].closed  # off
+    assert service.close_stale(24) == 1 and pages[0].closed
+    db_session.expire_all()
+    assert _row(db_session, attempt).status == "failed"
+    assert service.close_stale(24) == 0  # nothing left to close

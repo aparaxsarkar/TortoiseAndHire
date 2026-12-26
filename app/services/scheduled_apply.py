@@ -32,6 +32,7 @@ class SchedulePolicy:
     max_open: int = 30  # filled forms waiting for my Submit, at most (then the run only collects)
     workday_per_run: int = 5  # Workday jobs a run takes, after the others (3.8d); 0: none
     open_hours: float = 48.0  # ... counted over the last two days: an older tab is a forgotten one
+    stale_hours: float = 24.0  # a form open longer is closed at the start of a run (6 runs back)
 
 
 # a preparation step: its name, and what it did (None: nothing worth saying)
@@ -58,6 +59,7 @@ class _WorkdayLike(Protocol):
 @dataclass
 class Outcome:
     captured: int = 0  # confirmation pages found: forms I submitted
+    closed_stale: int = 0  # forms left open past the limit: closed, to be tried again
     open_forms: int = 0  # filled forms waiting for me (before this run, then plus its own)
     filled: int = 0
     submitted: int = 0  # auto-submitted (only ever for an ATS that earned it)
@@ -74,6 +76,7 @@ class Outcome:
         return (
             not (
                 self.captured
+                or self.closed_stale
                 or self.filled
                 or self.submitted
                 or self.needs_review
@@ -90,6 +93,8 @@ class Outcome:
 
     def summary(self) -> str:
         parts: list[str] = []
+        if self.closed_stale:
+            parts.append(f"{self.closed_stale} form(s) open too long - closed, to be tried again")
         if self.filled:
             parts.append(f"{self.filled} form(s) filled - press Submit")
         if self.submitted:
@@ -135,6 +140,8 @@ class _Apply(Protocol):
 
     def open_forms(self, within_hours: float) -> int: ...
 
+    def close_stale(self, older_than_hours: float) -> int: ...
+
 
 class ScheduledApplyService:
     def __init__(
@@ -167,6 +174,11 @@ class ScheduledApplyService:
                     out.notes.append(note)
             except Exception as exc:  # one step failing doesn't stop the run
                 out.problems.append(f"{name}: {type(exc).__name__}")
+        if browser_ok and self._policy.per_run > 0:  # (a `--check` run touches no tab)
+            try:  # first, so the forms I never got to do not take the places of new ones
+                out.closed_stale = self._apply.close_stale(self._policy.stale_hours)
+            except Exception as exc:  # the places stay taken, the run still goes on
+                out.problems.append(f"closing old forms: {type(exc).__name__}")
         out.open_forms = self._apply.open_forms(self._policy.open_hours)
         if not browser_ok or self._policy.per_run <= 0:  # (0: collect only, `--check`)
             return self._finish(out, notify)

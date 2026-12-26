@@ -167,6 +167,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
     policy = SchedulePolicy(
         per_run=0 if args.check else args.per_run,
         max_open=args.max_open,
+        stale_hours=args.stale_hours,
         workday_per_run=args.workday_per_run,
     )
     with PlaywrightBrowser.connect(launcher.endpoint) as browser:
@@ -206,6 +207,12 @@ def main() -> None:  # pragma: no cover - argument plumbing
     parser.add_argument("--check", action="store_true", help="fill nothing: test the setup")
     parser.add_argument("--per-run", type=int, default=SchedulePolicy().per_run)
     parser.add_argument("--max-open", type=int, default=SchedulePolicy().max_open)
+    parser.add_argument(
+        "--stale-hours",
+        type=float,
+        default=SchedulePolicy().stale_hours,
+        help="close forms left open longer than this, to be tried again (0: never)",
+    )
     parser.add_argument(
         "--workday-per-run",
         type=int,

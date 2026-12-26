@@ -61,6 +61,9 @@ class _Apply:
         self.captured = captured
         self._open = open_forms
         self.broken_browser = False
+        self.stale_calls: list[float] = []
+        self.stale_closed = 0
+        self.stale_frees = 0  # the places that closing the old forms gives back
 
     def check_browser(self) -> None:
         if self.broken_browser:
@@ -71,7 +74,13 @@ class _Apply:
         return [object()] * self.captured
 
     def open_forms(self, within_hours: float) -> int:
-        return self._open
+        return self._open - self.stale_frees
+
+    def close_stale(self, older_than_hours: float) -> int:
+        self.stale_calls.append(older_than_hours)
+        self.check_browser()
+        self.stale_frees = self.stale_closed
+        return self.stale_closed
 
 
 def _service(
@@ -313,3 +322,40 @@ def test_what_i_submitted_by_hand_is_recorded_at_the_end_of_the_run_not_the_star
 
     out = _service(Auto(["filled"]), Apply(captured=1)).run()
     assert order == ["fill", "collect"] and out.captured == 1
+
+
+def test_forms_left_open_over_a_day_are_closed_before_the_room_is_counted() -> None:
+    auto = _Auto(["filled"] * 20)
+    apply = _Apply(open_forms=30)  # the whole limit, all of it forgotten forms
+    apply.stale_closed = 30
+    notifier = FakeNotifier()
+    out = _service(auto, apply, notifier).run()
+    assert apply.stale_calls == [24.0]  # a day: six runs back at one every 4 hours
+    assert out.closed_stale == 30 and out.skipped is None
+    assert [limit for _, limit, _ in auto.calls] == [20] and out.filled == 20
+    assert "30 form(s) open too long" in notifier.sent[0][1]
+
+
+def test_a_run_that_only_closed_old_forms_still_says_so() -> None:
+    apply = _Apply(open_forms=30)
+    apply.stale_closed = 3
+    out = _service(_Auto([]), apply).run()
+    assert out.closed_stale == 3 and not out.quiet
+
+
+def test_a_check_run_and_a_zero_limit_close_nothing() -> None:
+    apply = _Apply()
+    _service(_Auto([]), apply, per_run=0).run(notify=False)
+    assert apply.stale_calls == []  # `--check` touches no tab
+    _service(_Auto([]), apply, stale_hours=0).run(notify=False)
+    assert apply.stale_calls == [0]  # the service is told 0, which turns the rule off
+
+
+def test_closing_old_forms_failing_does_not_stop_the_run() -> None:
+    class _Broken(_Apply):
+        def close_stale(self, older_than_hours: float) -> int:
+            raise RuntimeError("tab gone")
+
+    auto = _Auto(["filled"])
+    out = _service(auto, _Broken()).run()
+    assert out.filled == 1 and "closing old forms: RuntimeError" in out.problems

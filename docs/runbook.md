@@ -438,14 +438,20 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
      20 postings a run at most. The spend stops at the AI client's own caps ($5 a day, $50 a
      month, `make llm-spend`), not at a number in the schedule; no API key -> drafting is
      skipped and the summary says so. You never need to run `make draft` yourself again;
-  3. stops filling if 30 filled forms already wait for your Submit (last 48 h; each is a tab);
-  4. fills the **20 best-ranked forms across all ATSs** (ranked by fit x freshness, forms still
+  3. **closes the forms left open over 24 hours** (six runs back; `--stale-hours 24`, 0 turns it
+     off): a form I never got to must not hold a place, or a few days away would stop the
+     worker. First the confirmations are collected, so a form you did submit is recorded, never
+     retried; every other waiting tab (filled, or needing you) older than that is closed and its
+     attempt marked "not submitted: reset by me", so the job is tried again later and no failure
+     is counted against it. The summary says how many were closed;
+  4. then stops filling if 30 filled forms already wait for your Submit (each is a tab);
+  5. fills the **20 best-ranked forms across all ATSs** (ranked by fit x freshness, forms still
      waiting on an answer are skipped) - **20 a run, six runs a day: 120 at most**. The day's
      budget is split, so an early run can't use it up on weaker forms before better postings
      are found later in the day (a run that finds fewer than 20 doesn't pass the rest on).
      There is no limit per company. Submit is pressed only for an ATS that has earned
      auto-submit (20 clean runs); every other form is filled and left open for you;
-  5. sends **one notification** ("20 form(s) filled - press Submit; drafted 6 posting(s)
+  6. sends **one notification** ("20 form(s) filled - press Submit; drafted 6 posting(s)
      ($0.41); ..."), none when nothing happened.
   The browser is started in the background (no focus stolen) and left running; a human check
   waits 10 minutes, then the job goes to review with its tab left open. A failing step (drafting,
@@ -454,7 +460,7 @@ never point the demo's `TORTOISEANDHIRE_SOURCES_CONFIG_PATH` at
   and spends nothing - use it after any change to prove launchd can still read the private folder
   and reach everything. Logs: `~/Library/Logs/TortoiseAndHire/apply-*.log` (counts and job
   labels only). Discovery has its own agent (every 4 h), so a posting is considered by the first
-  apply run after it was found. `scripts.scheduled_apply --per-run 20 --max-open 30` are the
+  apply run after it was found. `scripts.scheduled_apply --per-run 20 --max-open 30 --stale-hours 24` are the
   numbers; "chosen hours" and these are my defaults - change them by installing again.
   *Why the private folder moved:* macOS blocks scheduled jobs from `~/Documents` (3.7); it now
   lives at `~/.local/share/TortoiseAndHire-private` (still outside the repo and any cloud sync), and

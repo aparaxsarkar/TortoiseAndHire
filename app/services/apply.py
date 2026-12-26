@@ -67,7 +67,9 @@ from app.core.logging import get_logger
 from app.db.repositories.apply_attempts import ApplyAttemptRepository
 from app.db.repositories.jobs import JobRepository
 from app.db.repositories.review import ReviewRepository
+from app.db.repositories.workday_queue import CLEARED
 from app.db.session import session_scope
+from app.models import ApplyAttempt
 from app.models.enums import AttemptStatus as DbStatus
 from app.models.enums import UpdatedVia
 from app.schemas.applications import ApplicationPatch
@@ -585,6 +587,58 @@ class ApplyService:
         than recording a failed attempt for every job)."""
         self._browser().tabs()
 
+    def close_stale(self, older_than_hours: float) -> int:
+        """Close the forms left open longer than `older_than_hours` (24: six runs back) and
+        mark their attempts to be tried again - a form I never got to must not hold a place
+        for ever, or a few days away would stop the whole worker (said 2026-12-26). Only a tab
+        whose attempt is still filled or needs me is closed, and only after the confirmations
+        are collected, so a form I did submit is recorded as submitted, never retried (a
+        duplicate). Returns how many tabs were closed; 0 or less turns the rule off."""
+        if older_than_hours <= 0:
+            return 0
+        browser = self._browser()
+        cutoff = self._clock() - dt.timedelta(hours=older_than_hours)
+        if not self._stale(browser, cutoff):
+            return 0  # (nothing is old: no need to look at the mail either)
+        self.collect_confirmations()
+        closed = 0
+        for tag, page in browser.tabs():
+            try:
+                attempt_id = uuid.UUID(tag.split(":", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            with self._session_factory() as session:
+                repo = ApplyAttemptRepository(session)
+                attempt = repo.get(attempt_id)
+                if attempt is None or not _waiting_and_older(attempt, cutoff):
+                    continue
+                repo.save(
+                    attempt_id,
+                    status=DbStatus.FAILED,
+                    fields=attempt.fields,
+                    screenshots=attempt.screenshots,
+                    error=f"{CLEARED}: open for over {older_than_hours:g} hours, closed to be "
+                    f"tried again ({(attempt.error or '')[:900]})",
+                    finished_at=self._clock(),
+                )
+            with contextlib.suppress(Exception):
+                page.close()
+            closed += 1
+        return closed
+
+    def _stale(self, browser: Browser, cutoff: dt.datetime) -> bool:
+        """Is any open form tab older than the cutoff (and still waiting on me)?"""
+        for tag, _ in browser.tabs():
+            try:
+                attempt_id = uuid.UUID(tag.split(":", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            with self._session_factory() as session:
+                attempt = ApplyAttemptRepository(session).get(attempt_id)
+                if attempt is not None and _waiting_and_older(attempt, cutoff):
+                    return True
+        return False
+
     def open_forms(self, within_hours: float) -> int:
         """Forms waiting for my Submit: the tabs open in the dedicated Chrome whose attempt is
         filled or needs me (a tab I closed is not waiting, whatever the database says - on
@@ -606,6 +660,13 @@ class ApplyService:
             repo = ApplyAttemptRepository(session)
             waiting = (DbStatus.FILLED.value, DbStatus.NEEDS_REVIEW.value)
             return sum(1 for i in ids if (a := repo.get(i)) is not None and a.status in waiting)
+
+
+def _waiting_and_older(attempt: ApplyAttempt, cutoff: dt.datetime) -> bool:
+    """A form still waiting on me (filled, or stopped on a question) that was started before
+    the cutoff."""
+    waiting = (DbStatus.FILLED.value, DbStatus.NEEDS_REVIEW.value)
+    return attempt.status in waiting and attempt.started_at < cutoff
 
 
 def _start_of_day(now: dt.datetime, timezone: str | None = None) -> dt.datetime:
