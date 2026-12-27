@@ -29,7 +29,7 @@ from enum import StrEnum
 
 from app.schemas.forms import FormQuestion
 
-CLASSIFIER_VERSION = "2026-12-16.a"
+CLASSIFIER_VERSION = "2026-12-27.a"
 
 
 class Kind(StrEnum):
@@ -78,6 +78,8 @@ _ELIGIBILITY = re.compile(
     r"|lawsuit|business activit|conflict of interest|relatives?\b|related to any|family member"
     r"|government (?:official|employee)|debarred|essential functions|accommodation|disabilit"
     r"|veteran|gender|\brace\b|ethnic|hispanic|latin[oax]|sexual orientation|transgender"
+    # (a survey's own wording: "Which categories describe you?", "... (LGB) community?")
+    r"|categories describe you|\blgbt?q?\b|lesbian|bisexual"
     r"|legally|eligib|age 18|18 years|over the age|drug test|do business with",
     _I,
 )

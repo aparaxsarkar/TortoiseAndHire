@@ -72,6 +72,12 @@ def _q(
         # Eligibility, legal and demographic: verbatim from the profile or review.
         ("Are you legally authorized to work in the United States?", SELECT, Kind.ELIGIBILITY),
         ("Will you now or in the future require visa sponsorship?", AREA, Kind.ELIGIBILITY),
+        ("Which categories describe you? Select all that apply to you:", SELECT, Kind.ELIGIBILITY),
+        (
+            "Do you consider yourself a member of the Lesbian, Gay or Bisexual (LGB) community?",
+            SELECT,
+            Kind.ELIGIBILITY,
+        ),
         (
             "If working in the US, will you now, or in the future, require sponsorship?",
             TEXT,

@@ -2330,15 +2330,18 @@ def _eeo(q: Question, c: FillContext, label: str) -> Decision | None:
         # categories is the race question, not the yes / no one)
         if got is not None or not re.search(r"\brace\b|ethnic", label):
             return got
-    if re.search(r"lgbt|sexual orientation|orientation", label):
-        if e.sexual_orientation:
+    if re.search(r"lgbt|\blgb\b|lesbian|bisexual|sexual orientation|orientation", label):
+        # ("Do you consider yourself a member of the LGB community?" is a yes / no question,
+        # not the list of orientations: the profile's yes / no answers it)
+        yes_no = any(re.match(r"(yes|no)\b", norm(o)) for o in q.options)
+        if e.sexual_orientation and not (yes_no and e.lgbtq is not None):
             return _pick(q, src + "sexual_orientation", list(e.sexual_orientation))
         return tri(e.lgbtq, r"^yes", r"^no\b", "lgbtq")
     if re.search(r"transgender|trans experience|gender (identity )?(is )?different from", label):
         return tri(e.transgender, r"^yes", r"^no\b", "transgender")
     if re.search(r"gender|\bsex\b", label):
         return _pick(q, src + "gender", gender_words(e.gender))
-    if re.search(r"\brace\b|ethnic", label):
+    if re.search(r"\brace\b|ethnic|categories describe you", label):
         wanted = [*e.race_dropdown_labels, *([e.race_ethnicity] if e.race_ethnicity else [])]
         got = _pick(q, src + "race_ethnicity", wanted)
         if q.multi and e.race_ethnicity and "asian" in norm(e.race_ethnicity):

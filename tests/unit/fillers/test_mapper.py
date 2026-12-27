@@ -1386,6 +1386,30 @@ def test_seniority_ote_and_up_to_two_ethnicities() -> None:
     assert set(decide(q, _ctx()).values) == {"South Asian", "Asian"}
 
 
+def test_a_survey_that_asks_which_categories_describe_you_is_the_race_question() -> None:
+    groups = ("American Indian or Alaska Native", "Black/of African origin",
+              "East Asian (For example - Chinese, Korean, Japanese)",
+              "South Asian (For example, Bangladeshi, Bhutanese, Indian)",
+              "Southeast Asian (For example, Filipino, Indonesian, Vietnamese)",
+              "Non-Hispanic White or Caucasian", "I don't wish to answer")  # fmt: skip
+    q = _q("Which categories describe you? Select all that apply to you:", Kind.ELIGIBILITY,
+           options=groups, types=("multi_value_multi_select",))  # fmt: skip
+    assert decide(q, _ctx()).values == (
+        "South Asian (For example, Bangladeshi, Bhutanese, Indian)",
+    )
+
+
+def test_a_member_of_the_lgb_community_is_the_yes_no_answer_not_the_orientation_list() -> None:
+    q = _q("Do you consider yourself a member of the Lesbian, Gay or Bisexual (LGB) community?",
+           Kind.ELIGIBILITY, options=("Yes", "No", "I don't wish to answer"))  # fmt: skip
+    eeo = {"gender": "Female", "lgbtq": False, "sexual_orientation": ["Heterosexual"]}
+    assert _fill(q, _ctx(eeo=eeo))[0] == "No"
+    # ... and the orientation list is still answered from the orientation
+    orient = _q("What is your sexual orientation?", Kind.ELIGIBILITY,
+                options=("Heterosexual", "Gay or Lesbian", "Bisexual"))  # fmt: skip
+    assert _fill(orient, _ctx(eeo=eeo))[0] == "Heterosexual"
+
+
 def test_an_identity_verification_request_is_agreed_even_when_optional() -> None:
     q = _q("Provectus uses Veriff to confirm candidate identity. Do you agree to complete a quick "
            "ID verification if you move forward?", options=YN, required=False)  # fmt: skip
