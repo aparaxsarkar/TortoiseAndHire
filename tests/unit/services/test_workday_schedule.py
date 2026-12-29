@@ -37,6 +37,7 @@ class _Account:
 class _Run:
     status: FillStatus = FillStatus.FILLED
     stopped: str | None = None
+    drafted: bool = False
 
 
 class _Live:
@@ -76,6 +77,23 @@ class _Filler:
         return uuid.uuid5(uuid.NAMESPACE_URL, str(job_id))
 
 
+class _Submitter:
+    """Says no for a form with a drafted answer (as the real one does), else presses."""
+
+    def __init__(self, refuse: str | None = None, fail: str | None = None) -> None:
+        self.refuse, self.fail = refuse, fail
+        self.pressed: list[uuid.UUID] = []
+        self.chosen: list[int] = []
+
+    def refusal(self, run: Any, *, chosen: int = 0) -> str | None:
+        self.chosen.append(chosen)
+        return "drafted" if run.drafted else self.refuse
+
+    def press(self, tab: Any, attempt_id: uuid.UUID) -> str | None:
+        self.pressed.append(attempt_id)
+        return self.fail
+
+
 def _service(
     *,
     live: _Live | None = None,
@@ -83,6 +101,7 @@ def _service(
     filler: _Filler | None = None,
     clock: Any = None,
     budget: dt.timedelta = dt.timedelta(minutes=30),
+    submitter: _Submitter | None = None,
 ) -> tuple[WorkdayScheduledService, list[_Tab], list[tuple[uuid.UUID, str]]]:
     tabs: list[_Tab] = []
     failures: list[tuple[uuid.UUID, str]] = []
@@ -98,6 +117,7 @@ def _service(
         accounts=accounts or _Accounts(),
         filler=filler or _Filler(),
         new_tab=new_tab,
+        submitter=submitter,
         budget=budget,
         **({"clock": clock} if clock else {}),
     )
@@ -180,3 +200,43 @@ def test_the_fill_services_own_status_enum_counts_as_filled_too() -> None:
     svc, _, _ = _service(filler=filler)
     out = svc.run(1)
     assert (out.filled, out.stopped) == (1, 0)
+
+
+def test_a_completely_filled_form_is_submitted_and_its_tab_closed_when_the_worker_may() -> None:
+    submitter = _Submitter()
+    svc, tabs, _ = _service(submitter=submitter)
+    out = svc.run(2)
+    assert (out.submitted, out.filled, out.open_tabs) == (2, 0, 0)
+    assert all(t.closed for t in tabs) and len(submitter.pressed) == 2
+    assert submitter.chosen == [0, 1]  # (the first one sent counts toward the cap for the second)
+    assert out.note() == "workday: 2 tried (2 submitted)"
+
+
+def test_a_form_with_a_drafted_answer_is_filled_and_left_open_for_me_to_read() -> None:
+    filler = _Filler({str(JOBS[0]): _Run(drafted=True)})
+    submitter = _Submitter()
+    svc, tabs, _ = _service(filler=filler, submitter=submitter)
+    out = svc.run(2)
+    assert (out.submitted, out.filled, out.held_drafted) == (1, 1, 1)
+    assert not tabs[0].closed and tabs[0].marked and tabs[1].closed
+    assert submitter.pressed == [uuid.uuid5(uuid.NAMESPACE_URL, str(JOBS[1]))]
+    assert out.note() == (
+        "workday: 2 tried (1 submitted, 1 filled - press Submit, 1 of them hold a drafted answer "
+        "to read first)"
+    )
+
+
+def test_a_refused_form_is_left_open_filled_as_before() -> None:
+    submitter = _Submitter(refuse="today's cap of 120 applications is reached")
+    svc, tabs, _ = _service(submitter=submitter)
+    out = svc.run(1)
+    assert (out.submitted, out.filled, out.held_drafted, out.open_tabs) == (0, 1, 0, 1)
+    assert not tabs[0].closed and submitter.pressed == []
+
+
+def test_a_submit_with_no_confirmation_leaves_the_tab_open_as_one_that_needs_me() -> None:
+    submitter = _Submitter(fail="no confirmation page after Submit")
+    svc, tabs, _ = _service(submitter=submitter)
+    out = svc.run(1)
+    assert (out.submitted, out.filled, out.stopped, out.open_tabs) == (0, 0, 1, 1)
+    assert not tabs[0].closed and tabs[0].marked and out.reasons == {"no confirmation": 1}

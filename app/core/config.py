@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     # text is all that is left open. Off: such a question stops the form for me, as before. Costs
     # a drafting call and a fact-check call per question.
     workday_draft: bool = True
+    # Workday auto-submit (3.8e): press Submit on a form that reached Review with every field
+    # verified, once Workday has its 20 clean runs and inside the day's cap. A form that holds a
+    # free-text answer written by the AI is left for me to read first (said 2026-12-29: "for a
+    # while, till I think it works well"): set `workday_submit_drafted` to send those too.
+    workday_submit: bool = True
+    workday_submit_drafted: bool = False
 
     @property
     def is_production(self) -> bool:

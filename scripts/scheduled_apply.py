@@ -111,8 +111,10 @@ def preparation(loaded: LoadedProfile, settings: Settings) -> list[Step]:  # pra
     return [prepare_step(prepare), draft_step(draft), cover_step(letters)]
 
 
-def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: Path):  # type: ignore[no-untyped-def]  # pragma: no cover - the browser, the Keychain, the DB
-    """Workday's share of a run (3.8d): its best-ranked jobs, filled and left for my Submit."""
+def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: Path, apply):  # type: ignore[no-untyped-def]  # pragma: no cover - the browser, the Keychain, the DB
+    """Workday's share of a run (3.8d): its best-ranked jobs, filled - and, now that Workday has
+    earned auto-submit (3.8e), submitted when completely filled (a drafted free-text answer is
+    still left for me to read, unless `workday_submit_drafted` is on)."""
     from app.db.repositories.drafts import DraftRepository
     from app.db.repositories.workday_queue import WorkdayQueueRepository
     from app.db.session import session_scope
@@ -122,6 +124,7 @@ def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: P
     from app.services.workday_fill import WorkdayFillService
     from app.services.workday_liveness import WorkdayLiveness
     from app.services.workday_schedule import WorkdayScheduledService
+    from app.services.workday_submit import WorkdaySubmitter
 
     def candidates(limit: int) -> list[uuid.UUID]:
         with session_scope() as session:
@@ -131,6 +134,7 @@ def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: P
         with session_scope() as session:
             return DraftRepository(session).canonical_url(job_id, "workday")
 
+    settings = get_settings()
     accounts = WorkdayAccountService(
         Keychain(),
         email=loaded.profile.personal.email,
@@ -144,6 +148,11 @@ def workday_runner(loaded: LoadedProfile, browser: PlaywrightBrowser, private: P
         accounts=accounts,
         filler=WorkdayFillService(loaded, drafter=build_drafter(loaded, get_settings())),
         new_tab=browser.workday_wizard,
+        submitter=(
+            WorkdaySubmitter(apply, private_dir=private, drafted_ok=settings.workday_submit_drafted)
+            if settings.workday_submit
+            else None
+        ),
     )
 
 
@@ -193,7 +202,7 @@ def run(args: argparse.Namespace) -> int:  # pragma: no cover - the browser, the
         workday = (
             None
             if args.check
-            else workday_runner(loaded, browser, Path(settings.private_dir).expanduser())
+            else workday_runner(loaded, browser, Path(settings.private_dir).expanduser(), apply)
         )
         service = ScheduledApplyService(auto, apply, policy, notifier, steps, workday)
         outcome = service.run(notify=not args.check)

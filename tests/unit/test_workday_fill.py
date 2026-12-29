@@ -915,3 +915,57 @@ def test_two_links_the_page_calls_duplicates_are_written_again_before_one_is_tak
     out = service.run(tab, ctx)  # type: ignore[arg-type]
     assert tab.cleared == 0 and tab.pressed >= 2  # (written again, pressed again, nothing deleted)
     assert not [a for a in out.audits if a.key == "webAddress.removed"]
+
+
+def test_a_run_is_drafted_when_an_answer_the_ai_wrote_went_into_the_form() -> None:
+    from app.applying.types import FieldAudit
+    from app.services.workday_fill import WorkdayRun
+
+    def audit(source: str) -> FieldAudit:
+        return FieldAudit("k", "Why us?", "textarea", source, True, True)
+
+    assert WorkdayRun(audits=[audit("profile:x"), audit("drafted")]).drafted
+    assert not WorkdayRun(audits=[audit("profile:x"), audit("standing:3")]).drafted
+    assert not WorkdayRun().drafted
+
+
+def test_the_wizard_presses_the_footer_button_only_when_it_says_submit() -> None:
+    from app.browser.workday_wizard import PlaywrightWorkdayWizard
+
+    class _Button:
+        def __init__(self, text: str) -> None:
+            self.first = self
+            self.text = text
+
+        def inner_text(self) -> str:
+            return self.text
+
+    class Footer(PlaywrightWorkdayWizard):
+        def __init__(self, text: str, step: str = "Review") -> None:
+            self.button = _Button(text)
+            self.pressed: list[str] = []
+            self.on = step
+
+        def step(self) -> str:
+            return self.on
+
+        def _aid(self, name: str):  # type: ignore[no-untyped-def]
+            return self.button
+
+        def _press(self, name: str) -> None:
+            self.pressed.append(name)
+
+        def _close_lists(self) -> None:
+            pass
+
+    review = Footer("  Submit ")
+    assert review.submit_label() == "Submit"
+    review.submit()
+    assert review.pressed == ["pageFooterNextButton"]
+    step = Footer("Save and Continue", "Application Questions")
+    with pytest.raises(LookupError):
+        step.submit()  # (a step's button is `next`, never a submission)
+    elsewhere = Footer("Submit", "Application Questions")  # (even a button that says so)
+    with pytest.raises(LookupError):
+        elsewhere.submit()
+    assert step.pressed == [] and elsewhere.pressed == []

@@ -135,7 +135,8 @@ class WorkdaySession(Protocol):
 
 class WorkdayWizard(WorkdaySession, Protocol):
     """The signed-in application wizard (3.8c): read a step's questions, write answers, go on.
-    It never presses Submit: the last step it knows is Review."""
+    The last step it fills is Review; `submit` presses Submit there, and is called only for an
+    ATS that has earned auto-submit (3.8e)."""
 
     def step(self) -> str:
         """The current step's name ("My Information")."""
@@ -186,6 +187,15 @@ class WorkdayWizard(WorkdaySession, Protocol):
 
     def next(self) -> bool:
         """Press "Save and Continue"; True when the page moved to another step."""
+
+    def submit_label(self) -> str:
+        """What the footer's button says now: "Submit" on the Review step."""
+
+    def submit(self) -> None:
+        """Press Submit on the Review step. Raises when the footer button is not Submit."""
+
+    def signals(self) -> PageSignals:
+        """The page's address, title and start of text, to tell a confirmation page."""
 
 
 class Notifier(Protocol):

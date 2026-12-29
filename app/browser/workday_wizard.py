@@ -5,7 +5,9 @@ every question is a `formField-<key>` block with one control inside - a text box
 button that opens a list (`aria-haspopup=listbox`, the options are `li[role=option]`), a search
 box that opens a list of `promptOption`s (`data-uxi-widget-type=selectinput`), a tick box. The
 footer's "Save and Continue" (`pageFooterNextButton`) sits under the same kind of overlay as the
-sign-in buttons and is pressed the same way. Nothing here presses Submit.
+sign-in buttons and is pressed the same way. The same footer button says "Submit" on the Review
+step: `submit` presses it only then, and only when the caller (an ATS that has earned auto-submit)
+asks.
 """
 
 from __future__ import annotations
@@ -15,9 +17,10 @@ import time
 
 from playwright.sync_api import Locator
 
+from app.applying.challenge import PageSignals
 from app.applying.dates import date_parts
 from app.applying.workday import ENTRY_TITLES, WdField, source_rank
-from app.browser.playwright_browser import pick_option
+from app.browser.playwright_browser import _VISIBLE_TEXT, TEXT_CHARS, pick_option
 from app.browser.workday import PlaywrightWorkdaySession
 
 # (only the open list's options: closed ones from earlier answers stay in the page, hidden)
@@ -861,3 +864,26 @@ class PlaywrightWorkdayWizard(PlaywrightWorkdaySession):
             if self.step() != before or self.errors():
                 break
         return self.step() != before
+
+    # -- Submit (3.8e) ---------------------------------------------------------------------
+
+    def submit_label(self) -> str:
+        """What the footer's button says now ("Save and Continue" on a step, "Submit" on Review)."""
+        try:
+            return " ".join(self._aid("pageFooterNextButton").first.inner_text().split())
+        except Exception:
+            return ""
+
+    def submit(self) -> None:
+        """Press the footer's button - but only on the Review step and only when it says Submit
+        (never "Save and Continue": pressing that is `next`)."""
+        if "review" not in self.step().lower() or self.submit_label().lower() != "submit":
+            raise LookupError("not on the Review step with a Submit button")
+        self._close_lists()
+        self._press("pageFooterNextButton")
+
+    def signals(self) -> PageSignals:
+        """The address, the title and the start of the visible text: what tells a confirmation
+        page from the form. Only looks."""
+        text = self._page.evaluate(_VISIBLE_TEXT, TEXT_CHARS)
+        return PageSignals(self._page.url, self._page.title(), str(text))

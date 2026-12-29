@@ -250,6 +250,7 @@ class _WdDone:
     filled: int = 0
     text: str | None = None
     stopped_open: int = 0
+    submitted: int = 0
 
     @property
     def open_tabs(self) -> int:
@@ -279,6 +280,17 @@ def test_workday_goes_after_the_others_and_its_filled_forms_count_for_my_submit(
     ).run()
     assert wd.limits == [5] and out.filled == 3 and out.open_forms == 8  # (4 + 1 + 2 + 1 stopped)
     assert "workday: 4 tried (2 filled - press Submit)" in out.summary()
+
+
+def test_the_forms_workday_submitted_are_counted_in_the_runs_submissions_and_take_no_place() -> (
+    None
+):
+    wd = _Wd(_WdDone(1, "workday: 3 tried (2 submitted, 1 filled - press Submit)", submitted=2))
+    out = ScheduledApplyService(
+        _Auto([]), _Apply(open_forms=4), SchedulePolicy(), None, (), wd
+    ).run()
+    assert out.submitted == 2 and out.filled == 1 and out.open_forms == 5  # (4 + 1: none for 2)
+    assert "2 submitted" in out.summary()
 
 
 def test_workday_is_limited_by_the_room_left_for_forms_waiting_on_me() -> None:

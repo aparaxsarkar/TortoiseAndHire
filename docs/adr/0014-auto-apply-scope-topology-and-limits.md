@@ -332,3 +332,15 @@ What changes in what may be sent where, and what may be claimed:
 - A form left open **over 24 hours** (six runs back) is closed at the start of the next run and
   its attempt cleared to be tried again: a few days away must not fill every place and stop the
   worker. The confirmations are collected first, so a form I did submit is recorded, not retried.
+
+## Addendum — 2026-12-29: Workday auto-submit (3.8e)
+
+- Workday has earned auto-submit like the other ATSs (20 clean runs of its own), and forms were
+  timing out on the Review page before I reached them. The worker now presses Submit on a
+  Workday form that reached Review completely filled, inside the same daily cap, and waits for
+  the confirmation page; a page that confirms nothing is not a submission.
+- A form that holds a **free-text answer written by the AI** is not sent: it is left open for me
+  to read, "for a while, till I think it works well". One setting (`workday_submit_drafted`)
+  lifts that when I say so; another (`workday_submit`) goes back to fill-and-stop.
+- Nothing else changes: no CAPTCHA solving, a check pauses the job for me, work-authorization and
+  demographic answers still come only from the profile.

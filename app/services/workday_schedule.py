@@ -2,13 +2,15 @@
 
 For each job, best first: ask the posting's own address whether it is still there (a closed one
 is closed in the database), get signed in at that employer (an account is made and verified from
-Workday's email when there is none), then fill the wizard as far as it goes - **fill-and-stop:
-Submit is never pressed** (it has no clean runs of its own yet). A form that reaches Review is
-left open, tagged with its attempt so the next run's confirmation pass finds it once I have
-pressed Submit; one that stopped on a question is recorded (the step and the question's words,
-never a value) and its tab left open and tagged too - I can answer it, check it and press Submit
-(said 2026-12-15) - and a human check is left open for me. A job that raises, or
-whose account could not be settled, is a failed attempt - retried next time, at most twice.
+Workday's email when there is none), then fill the wizard as far as it goes. **Fill-and-stop
+by default**: a form that reaches Review is left open, tagged with its attempt so the next run's
+confirmation pass finds it once I have pressed Submit. Once Workday has earned auto-submit
+(3.8e, 2026-12-29) a completely filled form is submitted by the worker instead, and its tab is
+closed when the confirmation page came; a form that holds a free-text answer the AI wrote stays
+for me to read first. One that stopped on a question is recorded (the step and the question's
+words, never a value) and its tab left open and tagged too - I can answer it, check it and press
+Submit (said 2026-12-15) - and a human check is left open for me. A job that raises, or whose
+account could not be settled, is a failed attempt - retried next time, at most twice.
 
 Stops early when Workday is down for maintenance or the run's wall-clock budget is spent.
 """
@@ -43,6 +45,8 @@ SessionFactory = Callable[[], AbstractContextManager[Session]]
 class WorkdayOutcome:
     tried: int = 0
     filled: int = 0  # reached Review: waiting for my Submit
+    submitted: int = 0  # reached Review and was submitted by the worker (3.8e)
+    held_drafted: int = 0  # ... of the filled: left for me to read a drafted free-text answer
     stopped: int = 0  # stopped on a question or a page it doesn't know (its tab stays open)
     blocked: int = 0  # the account could not be settled
     closed: int = 0  # the posting was gone
@@ -61,8 +65,12 @@ class WorkdayOutcome:
         if not (self.tried or self.closed or self.unavailable):
             return None
         parts = []
+        if self.submitted:
+            parts.append(f"{self.submitted} submitted")
         if self.filled:
             parts.append(f"{self.filled} filled - press Submit")
+        if self.held_drafted:
+            parts.append(f"{self.held_drafted} of them hold a drafted answer to read first")
         if self.stopped:
             parts.append(f"{self.stopped} stopped on a question - tab open")
         if self.blocked:
@@ -103,6 +111,12 @@ class _Run(Protocol):
     def stopped(self) -> str | None: ...
 
 
+class _Submitter(Protocol):
+    def refusal(self, run: Any, *, chosen: int = 0) -> str | None: ...
+
+    def press(self, tab: Any, attempt_id: uuid.UUID) -> str | None: ...
+
+
 class _Filler(Protocol):
     def context(self, job_id: uuid.UUID) -> Any: ...
 
@@ -121,6 +135,7 @@ class WorkdayScheduledService:
         accounts: _Accounts,
         filler: _Filler,
         new_tab: Callable[[], Any],
+        submitter: _Submitter | None = None,
         budget: dt.timedelta = dt.timedelta(minutes=30),
         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
         session_factory: SessionFactory = session_scope,
@@ -131,6 +146,7 @@ class WorkdayScheduledService:
         self._accounts = accounts
         self._filler = filler
         self._new_tab = new_tab
+        self._submitter = submitter
         self._budget = budget
         self._clock = clock
         self._session_factory = session_factory
@@ -186,9 +202,23 @@ class WorkdayScheduledService:
             run = self._filler.run(tab, self._filler.context(job_id))
             attempt = self._filler.record(job_id, url, run)
             if run.status.value == FillStatus.FILLED.value:  # (two enums: compare the word)
-                out.filled += 1
                 tab.mark(f"{TAG_PREFIX}{attempt}")
                 keep_open = True
+                if self._submitter is not None:
+                    why = self._submitter.refusal(run, chosen=out.submitted)
+                    if why is None:
+                        failure = self._submitter.press(tab, attempt)
+                        if (
+                            failure is None
+                        ):  # sent, confirmed and recorded: nothing left to wait for
+                            out.submitted += 1
+                            keep_open = False
+                            return
+                        out.stopped += 1  # pressed, nothing confirmed: marked as needing me
+                        self._count(out, "no confirmation")
+                        return
+                    out.held_drafted += why == "drafted"
+                out.filled += 1
             else:
                 out.stopped += 1
                 self._count(out, (run.stopped or "stopped").split(":")[0])

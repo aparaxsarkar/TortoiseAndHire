@@ -683,3 +683,30 @@ def test_the_forms_that_need_me_are_closed_too_and_zero_turns_the_rule_off(
     db_session.expire_all()
     assert _row(db_session, attempt).status == "failed"
     assert service.close_stale(24) == 0  # nothing left to close
+
+
+def test_a_form_the_worker_submitted_is_recorded_as_submitted_by_auto_and_the_job_applied(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, _ = _open_tabs(session_factory, tmp_path, 1, db_session)
+    job = _job(db_session, fit=90, age_days=0)
+    attempt = _filled(service, job)
+    service.record_auto_submission(attempt, shot="apply/x/03-confirmation.png")
+    db_session.expire_all()
+    row = _row(db_session, attempt)
+    assert (row.status, row.submitted_by, row.verdict) == ("submitted", "auto", None)
+    assert row.confirmation == "apply/x/03-confirmation.png" and row.submitted_at == NOW
+    app = db_session.scalars(select(Application).where(Application.job_id == job)).one()
+    assert app.applied
+
+
+def test_a_form_submitted_with_no_confirmation_page_is_held_for_me_with_the_reason(
+    db_session: Session, session_factory: SessionFactory, tmp_path: Path
+) -> None:
+    service, _ = _open_tabs(session_factory, tmp_path, 1, db_session)
+    attempt = _filled(service, _job(db_session, fit=90, age_days=0))
+    service.hold_for_me(attempt, "no confirmation page after Submit")
+    db_session.expire_all()
+    row = _row(db_session, attempt)
+    assert row.status == "needs_review" and row.error == "no confirmation page after Submit"
+    assert row.submitted_at is None

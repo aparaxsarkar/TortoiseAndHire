@@ -104,6 +104,12 @@ class WorkdayRun:
     stopped: str | None = None  # why it stopped, if it did
     status: AttemptStatus = AttemptStatus.NEEDS_REVIEW
 
+    @property
+    def drafted(self) -> bool:
+        """Did a free-text answer written by the AI go into this form? (Such a form is left for
+        me to read before it is sent - said 2026-12-29, until I say it works well.)"""
+        return any(a.source == "drafted" for a in self.audits)
+
 
 _MORE_DETAILS = re.compile(
     r"please (provide|give)( us( with)?)? (further|more|additional) (details|information)\.?", re.I

@@ -308,6 +308,42 @@ class ApplyService:
         log.info("apply.submitted", attempt_id=str(attempt_id), by="me", verdict=verdict)
         return verdict
 
+    def record_auto_submission(self, attempt_id: uuid.UUID, *, shot: str | None = None) -> None:
+        """The worker pressed Submit on this attempt's form and the confirmation page came
+        (Workday, 3.8e): the attempt is `submitted` by the worker and the job applied."""
+        with self._session_factory() as session:
+            repo = ApplyAttemptRepository(session)
+            attempt = repo.get(attempt_id)
+            if attempt is None:
+                raise ApplyError("no such attempt")
+            repo.save(
+                attempt_id,
+                status=DbStatus.SUBMITTED,
+                fields=attempt.fields,
+                screenshots=attempt.screenshots,
+                error=None,
+                finished_at=self._clock(),
+            )
+            self._after_submit(session, attempt_id, by="auto", verdict=None, shot=shot)
+        log.info("apply.submitted", attempt_id=str(attempt_id), by="auto", verdict=None)
+
+    def hold_for_me(self, attempt_id: uuid.UUID, why: str) -> None:
+        """A form the worker pressed Submit on, with no confirmation page after it: it needs me
+        (the tab stays open; if it did go through, collecting the confirmations finds out)."""
+        with self._session_factory() as session:
+            repo = ApplyAttemptRepository(session)
+            attempt = repo.get(attempt_id)
+            if attempt is None:
+                raise ApplyError("no such attempt")
+            repo.save(
+                attempt_id,
+                status=DbStatus.NEEDS_REVIEW,
+                fields=attempt.fields,
+                screenshots=attempt.screenshots,
+                error=why[:900],
+                finished_at=self._clock(),
+            )
+
     def _after_submit(
         self,
         session: Session,
