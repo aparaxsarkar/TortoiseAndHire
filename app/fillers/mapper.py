@@ -1098,6 +1098,7 @@ def _skills_text(q: Question, c: FillContext, label: str) -> Decision | None:
 
 @rule(
     r"salary|compensation|pay (rate|expect|range)|hourly (rate|wage)|desired pay|rate expect"
+    r"|(expected|desired|target) base pay|base pay (expect|range)"
     r"|\bote\b|on target earnings"
 )
 def _salary(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -1391,7 +1392,7 @@ def _reasons_for_leaving(q: Question, c: FillContext, label: str) -> Decision | 
 
 @rule(
     r"start date|when (can|could|would) you (start|begin|join)|available to start|earliest"
-    r"|how soon (can|could|would|will) you (start|begin|join)"
+    r"|how soon (can|could|would|will) you (be able to )?(start|begin|join)"
     r"|notice period|start working|date available|when are you available|availability"
 )
 def _start(q: Question, c: FillContext, label: str) -> Decision | None:
@@ -2190,7 +2191,7 @@ def _ever_served(q: Question, c: FillContext, label: str) -> Decision | None:
 _NOT_A_VETERAN = (
     r"^(?!.*\b(spouse|but|just|however|except|dependent)\b)(?:"
     r"(?:i am |am |i m )?(?:not|no longer) (?:a )?(?:protected )?veterans?"
-    r"(?: or have any military affiliation| or protected veteran)?"
+    r"(?: or have any military affiliation| or protected veteran| protected or otherwise)?"
     r"|(?:i am )?(?:a )?non ?veterans?"
     r"|i (?:have )?never served(?: in the (?:us |u s )?(?:military|armed forces))?"
     r"|no|no (?:i|we) (?:am|do|have) not[a-z ]*"
@@ -2788,6 +2789,13 @@ def _decide(q: Question, c: FillContext) -> Decision:
             re.search(r"highest (completed )?(degree|level of education)", label)
             and (got := _degree(q, c, label)) is not None
         ):
+            return got
+        if (
+            re.search(
+                r"how soon (can|could|would|will) you (be able to )?(start|begin|join)", label
+            )
+            and (got := _start(q, c, label)) is not None
+        ):  # (a fixed fact, written in a text box)
             return got
         text = c.drafted.get(q.key)
         if text:

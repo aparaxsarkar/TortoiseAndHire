@@ -1410,6 +1410,27 @@ def test_a_member_of_the_lgb_community_is_the_yes_no_answer_not_the_orientation_
     assert _fill(orient, _ctx(eeo=eeo))[0] == "Heterosexual"
 
 
+def test_a_veteran_list_that_says_not_a_veteran_protected_or_otherwise_is_the_profiles_answer() -> (
+    None
+):
+    vet = _q("Veteran Status", Kind.ELIGIBILITY, options=(
+        "I am an Active Duty Wartime/Campaign Badge Veteran",
+        "I am a Veteran, but do not fall into any of the other categories",
+        "I am not a veteran, protected or otherwise",
+        "I do not wish to provide this information"))  # fmt: skip
+    assert _fill(vet)[0] == "I am not a veteran, protected or otherwise"
+
+
+def test_how_soon_would_you_be_able_to_start_and_expected_base_pay_are_the_profiles() -> None:
+    start = _q("If you were to join Acme, how soon would you be able to start?", Kind.ESSAY,
+               types=("textarea",))  # fmt: skip
+    assert decide(start, _ctx()).outcome is Outcome.FILL
+    pay = _q("What is your expected base pay?", Kind.PROFILE, types=("textarea",))
+    assert _fill(pay)[0] == "$40/hour"
+    current = _q("What is your current base pay?", Kind.PROFILE, types=("textarea",))
+    assert decide(current, _ctx()).outcome is not Outcome.FILL or _fill(current)[0] != "$40/hour"
+
+
 def test_an_identity_verification_request_is_agreed_even_when_optional() -> None:
     q = _q("Provectus uses Veriff to confirm candidate identity. Do you agree to complete a quick "
            "ID verification if you move forward?", options=YN, required=False)  # fmt: skip

@@ -79,7 +79,7 @@ _ELIGIBILITY = re.compile(
     r"|government (?:official|employee)|debarred|essential functions|accommodation|disabilit"
     r"|veteran|gender|\brace\b|ethnic|hispanic|latin[oax]|sexual orientation|transgender"
     # (a survey's own wording: "Which categories describe you?", "... (LGB) community?")
-    r"|categories describe you|\blgbt?q?\b|lesbian|bisexual"
+    r"|categories describe you|\blgb(?:tq?\w*)?\b|lesbian|bisexual"
     r"|legally|eligib|age 18|18 years|over the age|drug test|do business with",
     _I,
 )
