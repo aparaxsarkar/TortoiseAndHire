@@ -49,6 +49,10 @@ _VISIBLE_TEXT = """n => {
   return (pop + '\\n' + (document.body?.innerText ?? '')).slice(0, n);
 }"""
 
+# Ashby's own block after a submit: the employer writes what it says ("Thank you for choosing to
+# spend some time embarking on this adventure"), so the words can't be matched
+_ASHBY_SUCCESS = "() => !!document.querySelector('.ashby-application-form-success-container')"
+
 # is the element - and every ancestor - opaque? (Playwright's is_visible() counts opacity 0 as
 # visible; an invisible reCAPTCHA's challenge frame is hidden that way.)
 # the names of the form's required controls that hold nothing (a radio / checkbox group counts
@@ -662,7 +666,8 @@ class PlaywrightFormPage:
             for frame in self._page.frames
             if frame != self._page.main_frame
         )
-        return PageSignals(self._page.url, self._page.title(), str(text), frames)
+        success = bool(self._page.evaluate(_ASHBY_SUCCESS))
+        return PageSignals(self._page.url, self._page.title(), str(text), frames, success)
 
     def bring_to_front(self) -> None:
         """Select this tab and lift Chrome's window above whatever else is open."""

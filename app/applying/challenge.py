@@ -47,6 +47,9 @@ class PageSignals:
     title: str
     text: str = field(default="", repr=False)  # the start of the page's visible text
     frames: tuple[FrameInfo, ...] = ()
+    # the page shows the ATS's own "application received" block (Ashby's success container),
+    # whatever words the employer put in it
+    success: bool = False
 
 
 @dataclass(frozen=True)

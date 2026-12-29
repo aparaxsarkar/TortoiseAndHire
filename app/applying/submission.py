@@ -62,6 +62,8 @@ def detect_confirmation(signals: PageSignals) -> bool:
     url = signals.url.lower().split("?")[0].split("#")[0]
     if any(url.rstrip("/").endswith(path) for path in _CONFIRM_PATHS):
         return True
+    if signals.success:
+        return True  # (Ashby's success block: the employer writes its words - 2026-12-29)
     if signals.title.strip().lower().startswith("congratulations"):
         return True  # (Workday's own title after a submit: Marmon, 2026-12-15 - its address stays)
     text, title = plain(signals.text), plain(signals.title)

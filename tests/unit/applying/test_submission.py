@@ -3,6 +3,7 @@ the driver's Submit step with fake pages."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from app.applying import (
@@ -160,3 +161,10 @@ def test_a_button_that_is_not_there_is_a_failed_job_not_a_guess(tmp_path: Path) 
     page.broken_submit = True
     [result] = _driver(page, Clock()).run([_spec(tmp_path)])
     assert result.status is AttemptStatus.FAILED and "LookupError" in (result.error or "")
+
+
+def test_ashbys_own_success_block_is_a_confirmation_whatever_words_the_employer_put_in_it() -> None:
+    words = "Your time is valuable. Thank you for choosing to spend some time embarking on this."
+    page = PageSignals("https://jobs.ashbyhq.com/acme/1/application", "Engineer @ acme", words)
+    assert not detect_confirmation(page)  # the employer's words alone say nothing we can match
+    assert detect_confirmation(replace(page, success=True))  # ... Ashby's success block does
