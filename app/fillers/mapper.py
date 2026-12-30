@@ -2194,6 +2194,7 @@ _NOT_A_VETERAN = (
     r"(?: or have any military affiliation| or protected veteran| protected or otherwise)?"
     r"|(?:i am )?(?:a )?non ?veterans?"
     r"|i (?:have )?never served(?: in the (?:us |u s )?(?:military|armed forces))?"
+    r"|i have no military service"
     r"|no|no (?:i|we) (?:am|do|have) not[a-z ]*"
     r")$"
 )

@@ -1419,6 +1419,10 @@ def test_a_veteran_list_that_says_not_a_veteran_protected_or_otherwise_is_the_pr
         "I am not a veteran, protected or otherwise",
         "I do not wish to provide this information"))  # fmt: skip
     assert _fill(vet)[0] == "I am not a veteran, protected or otherwise"
+    other = _q("Are you a Protected Veteran?", Kind.ELIGIBILITY, options=(
+        "I am a Protected Veteran", "I have other military service",
+        "I have no military service", "I do not wish to provide this information"))  # fmt: skip
+    assert _fill(other)[0] == "I have no military service"
 
 
 def test_how_soon_would_you_be_able_to_start_and_expected_base_pay_are_the_profiles() -> None:
